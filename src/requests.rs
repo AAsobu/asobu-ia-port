@@ -218,7 +218,8 @@ pub(crate) fn tidied(files: &Files, options: &Options) -> Result<Vec<RequestInfo
 
 /// Everything that was asked and answered ends, but not what the person never wants to be asked.
 pub(crate) fn end_answers(files: &Files) -> Result<(), Fail> {
-    let mut list = files.requests()?;
+    // If it cannot be read, an old yes could be there. Without the blocks, it only asks again.
+    let mut list = files.requests().unwrap_or_default();
     list.retain(RequestInfo::is_block);
     files.save_requests(&list)
 }
@@ -423,5 +424,50 @@ impl Gate<'_> {
         let mut list = self.files.requests()?;
         list.retain(|r| !used.contains(&r.id));
         self.files.save_requests(&list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Store;
+    use std::{
+        env, fs, io,
+        sync::{Arc, Mutex},
+    };
+
+    /// What it was given, and whether reading fails now.
+    #[derive(Clone, Default)]
+    struct Shelf(Arc<Mutex<(Vec<u8>, bool)>>);
+    impl Store for Shelf {
+        fn read(&self, _: &str) -> io::Result<Option<Vec<u8>>> {
+            let shelf = self.0.lock().unwrap();
+            if shelf.1 {
+                return Err(io::ErrorKind::Other.into());
+            }
+            Ok(Some(shelf.0.clone()))
+        }
+        fn write(&self, _: &str, bytes: &[u8]) -> io::Result<()> {
+            self.0.lock().unwrap().0 = bytes.into();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn answers_end_even_if_they_cannot_be_read() {
+        let dir = env::temp_dir().join(format!("ia-port-answers-{}", std::process::id()));
+        let shelf = Shelf::default();
+        let files = Files::open(dir.clone(), false, Some(Box::new(shelf.clone()))).unwrap();
+        let open = files.window().unwrap();
+        block(&files, &Options::new(), "wipe", None).unwrap();
+        end_answers(&files).unwrap();
+        assert_eq!(files.requests().unwrap().len(), 1, "a no stays");
+        shelf.0.lock().unwrap().1 = true;
+        assert!(files.requests().is_err());
+        end_answers(&files).unwrap();
+        shelf.0.lock().unwrap().1 = false;
+        assert!(files.requests().unwrap().is_empty());
+        drop(open);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
