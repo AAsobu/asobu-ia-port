@@ -1,0 +1,56 @@
+{"about": "Undo and waiting", "needs": ["command_line"], "cases": [
+{"name": "undoing", "needs": ["undo"], "app": {"notes": ["a"]}, "steps": [
+  {"ai": ["undo"], "gets": {"ok": false, "error": {"code": "nothing_to_undo"}}},
+  {"ai": ["add", "text=b"], "gets": {"ok": true}},
+  {"ai": ["changes"], "gets": {"data": {"changes": [{"id": {"$save": "c"}, "action": "add", "fields": ["notes"], "by": {"$any": "text"}, "at": {"$any": "number"}}]}}},
+  {"ai": ["undo", "id=${c}"], "gets": {"ok": true, "data": {"undone": "${c}", "not_undone": []}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}},
+  {"ai": ["undo", "id=${c}"], "gets": {"ok": false, "error": {"code": "nothing_to_undo"}}}
+]},
+{"name": "what the person did is not undone, nor what is under it", "needs": ["undo"], "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"person": "adds", "text": "mine"},
+  {"ai": ["undo"], "gets": {"error": {"code": "nothing_to_undo"}}},
+  {"ai": ["add", "text=b"], "gets": {"ok": true}},
+  {"person": "adds", "text": "mine too"},
+  {"ai": ["undo"], "gets": {"error": {"code": "changed_since"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "mine", "b", "mine too"]}}},
+  {"person": "undoes"},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "mine", "b"]}}}
+]},
+{"name": "undoing what the person allowed asks them again", "needs": ["undo"], "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear"},
+  {"ai": ["clear"], "gets": {"ok": true}},
+  {"ai": ["undo"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": []}}},
+  {"person": "yes", "about": "undo"},
+  {"ai": ["undo"], "gets": {"ok": true}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
+]},
+{"name": "undoing what was allowed in the chat asks again too", "needs": ["undo", "mcp", "chat"], "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"isError": false}},
+  {"tool": "undo", "can_ask": true, "gets": {"resultType": "input_required"}},
+  {"ai": ["undo"], "gets": {"error": {"code": "window_closed"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": []}}}
+]},
+{"name": "a secret is not kept to undo it", "needs": ["undo"], "steps": [
+  {"ai": ["set_token", "token=invented-4"], "gets": {"ok": true}},
+  {"ai": ["set_token", "token=invented-5"], "gets": {"ok": true}},
+  {"ai": ["undo"], "gets": {"ok": false, "error": {"code": "holds_secret"}}},
+  {"written_nowhere": "invented"}
+]},
+{"name": "waiting", "needs": ["wait"], "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["wait", "seconds=1"], "gets": {"ok": true, "data": {"changed": false, "mark": {"$save": "m"}, "answered": [], "status": {"phase": "standby"}}}},
+  {"ai": ["add", "text=b"], "gets": {"ok": true}},
+  {"ai": ["wait", "seconds=9", "since=${m}"], "gets": {"data": {"changed": true, "mark": {"$save": "n"}, "status": {"data": {"notes": 2}}}}},
+  {"ai": ["--name", "one", "clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "no", "about": "clear"},
+  {"ai": ["--name", "one", "wait", "since=${n}"], "gets": {"data": {"changed": true, "answered": [{"action": "clear", "answer": "rejected"}]}}},
+  {"ai": ["--name", "two", "wait", "since=${n}"], "gets": {"data": {"changed": true, "answered": []}}},
+  {"ai": ["wait", "seconds=0"], "gets": {"error": {"code": "invalid_argument"}}}
+]}
+]}

@@ -1,0 +1,56 @@
+{"about": "MCP", "needs": ["mcp"], "cases": [
+{"name": "what it offers", "steps": [
+  {"mcp": {"method": "server/discover"}, "gets": {"result": {"resultType": "complete", "supportedVersions": {"$includes": ["2026-07-28"]}, "capabilities": {"tools": {"$any": "object"}}}}},
+  {"mcp": {"method": "tools/list"}, "gets": {"result": {"resultType": "complete", "tools": {"$includes": [
+    {"name": "list", "description": {"$any": "text"}, "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}},
+    {"name": "add", "inputSchema": {"required": ["text"]}, "annotations": {"readOnlyHint": false}}, {"name": "clear"}, {"name": "status"}, {"name": "help"}]}}}},
+  {"mcp": {"method": "tools/list"}, "gets": {"result": {"tools": {"$not": {"$includes": [{"name": "print"}]}}}}},
+  {"mcp": {"method": "tools/list"}, "in": "reader", "read_only": true, "gets": {"result": {"tools": {"$includes": [{"name": "list"}]}}}},
+  {"mcp": {"method": "tools/list"}, "in": "reader", "gets": {"result": {"tools": {"$not": {"$includes": [{"name": "add"}]}}}}},
+  {"mcp": {"method": "tools/list"}, "in": "reader", "gets": {"result": {"tools": {"$not": {"$includes": [{"name": "clear"}]}}}}}
+]},
+{"name": "the same answers as anywhere", "app": {"notes": ["a"]}, "steps": [
+  {"tool": "list", "gets": {"resultType": "complete", "isError": false, "structuredContent": {"ok": true, "data": {"notes": ["a"]}, "revision": {"$save": "r"}}, "content": [{"type": "text", "text": {"$has": ["\"notes\""]}}]}},
+  {"tool": "add", "arguments": {"text": "b", "times": 2, "tags": ["x"], "revision": "${r}"}, "gets": {"isError": false, "structuredContent": {"ok": true, "data": {"args": {"text": "b", "times": 2, "tags": ["x"]}}}}},
+  {"tool": "add", "arguments": {"text": "c", "revision": "${r}"}, "gets": {"isError": true, "structuredContent": {"ok": false, "error": {"code": "revision_changed", "message": {"$any": "text"}}}}},
+  {"tool": "add", "arguments": {"text": "c", "times": "2"}, "gets": {"structuredContent": {"error": {"code": "invalid_argument"}}}},
+  {"tool": "add", "gets": {"structuredContent": {"error": {"code": "missing_argument"}}}},
+  {"tool": "add", "arguments": {"text": "c", "other": 1}, "gets": {"structuredContent": {"error": {"code": "unknown_argument"}}}},
+  {"tool": "print", "gets": {"isError": true, "structuredContent": {"error": {"code": "person_only"}}}},
+  {"tool": "add", "in": "reader", "read_only": true, "arguments": {"text": "c"}, "gets": {"isError": true, "structuredContent": {"error": {"code": "read_only_connection"}}}},
+  {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a", "b", "b"]}}}}
+]},
+{"name": "an action that fails leaves everything as it was, in the same conversation", "app": {"notes": ["a"]}, "steps": [
+  {"tool": "list", "gets": {"structuredContent": {"revision": {"$save": "r"}}}},
+  {"tool": "broken", "gets": {"isError": true, "structuredContent": {"error": {"code": "on_purpose"}}}},
+  {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a"]}, "revision": "${r}"}}},
+  {"tool": "add", "arguments": {"text": "b"}, "gets": {"isError": false}},
+  {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a", "b"]}}}}
+]},
+{"name": "the person is asked in the window", "app": {"notes": ["a"], "yes_in_chat": false}, "steps": [
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "window_closed"}}}},
+  {"person": "opens"},
+  {"tool": "clear", "arguments": {"reason": "too many"}, "can_ask": true, "gets": {"resultType": "complete", "isError": true, "structuredContent": {"error": {"code": "needs_person"}}}},
+  {"person": "looks", "sees": [{"action": "clear", "reason": "too many"}]},
+  {"person": "yes", "about": "clear"},
+  {"tool": "clear", "gets": {"isError": false}},
+  {"tool": "list", "gets": {"structuredContent": {"data": {"notes": []}}}}
+]},
+{"name": "messages that are wrong", "steps": [
+  {"mcp": {"method": "tools/call", "params": {"name": "nothing"}}, "gets": {"error": {"code": -32602, "message": {"$any": "text"}}}},
+  {"mcp": {"method": "tools/call", "params": {"name": "add", "arguments": [1]}}, "gets": {"error": {"code": -32602}}},
+  {"mcp": {"method": "other/thing"}, "gets": {"error": {"code": -32601}}},
+  {"line": "not json", "gets": {"id": null, "error": {"code": -32700}}},
+  {"line": "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/cancelled\"}", "gets": null},
+  {"line": "{\"jsonrpc\": \"2.0\", \"id\": 7, \"method\": \"tools/list\", \"params\": {\"_meta\": {\"io.modelcontextprotocol/protocolVersion\": \"1999-01-01\", \"io.modelcontextprotocol/clientCapabilities\": {}}}}", "gets": {"id": 7, "error": {"code": -32022, "data": {"supported": {"$includes": ["2026-07-28"]}}}}},
+  {"line": "{\"jsonrpc\": \"2.0\", \"id\": 8, \"method\": \"tools/list\"}", "gets": {"id": 8, "error": {"code": -32602}}}
+]},
+{"name": "older programs", "needs": ["old_mcp"], "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
+  {"mcp": {"method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {"elicitation": {}}, "clientInfo": {"name": "x", "version": "1"}}}, "greeted": true, "gets": {"result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {"$any": "object"}}, "serverInfo": {"name": {"$any": "text"}}, "resultType": {"$absent": true}}}},
+  {"line": "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}", "gets": null},
+  {"mcp": {"method": "ping"}, "greeted": true, "gets": {"result": {"$any": "object"}}},
+  {"tool": "list", "greeted": true, "gets": {"structuredContent": {"data": {"notes": ["a"]}}, "resultType": {"$absent": true}}},
+  {"tool": "clear", "greeted": true, "gets": {"isError": true, "structuredContent": {"ok": false}, "inputRequests": {"$absent": true}}},
+  {"tool": "list", "greeted": true, "gets": {"structuredContent": {"data": {"notes": ["a"]}}}}
+]}
+]}

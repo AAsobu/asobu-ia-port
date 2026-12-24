@@ -1,0 +1,168 @@
+{"about": "What needs the person", "needs": ["command_line"], "cases": [
+{"name": "without a window it is not done and not left asked", "app": {"notes": ["a"]}, "steps": [
+  {"ai": ["clear"], "gets": {"ok": false, "error": {"code": "window_closed"}}},
+  {"person": "opens"},
+  {"person": "looks", "sees": []},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
+]},
+{"name": "a yes runs nothing, and is good for one call", "app": {"notes": ["a", "b"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"ok": false, "error": {"code": "needs_person"}}},
+  {"ai": ["clear"], "gets": {"ok": false, "error": {"code": "needs_person"}}},
+  {"person": "looks", "sees": [{"action": "clear", "text": {"$has": ["Remove 2 notes", "\"a\"", "\"b\""]}, "answer": "pending"}]},
+  {"person": "yes", "about": "clear"},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "b"]}}},
+  {"ai": ["clear"], "gets": {"ok": true}},
+  {"ai": ["list"], "gets": {"data": {"notes": []}}},
+  {"ai": ["add", "text=a"], "gets": {"ok": true}},
+  {"ai": ["add", "text=b"], "gets": {"ok": true}},
+  {"ai": ["clear"], "gets": {"ok": false, "error": {"code": "needs_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "b"]}}}
+]},
+{"name": "a no", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "no", "about": "clear"},
+  {"ai": ["clear"], "gets": {"ok": false, "error": {"code": "rejected_by_person"}}},
+  {"ai": ["clear", "reason=please"], "gets": {"ok": false, "error": {"code": "rejected_by_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}},
+  {"person": "closes"}, {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}}
+]},
+{"name": "a yes is not for other arguments", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear", "note=x"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear"},
+  {"ai": ["clear", "note=y"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}},
+  {"ai": ["clear", "note=x"], "gets": {"ok": true}}
+]},
+{"name": "a yes is not for something else than what was shown", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear"},
+  {"ai": ["add", "text=important"], "gets": {"ok": true}},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "important"]}}}
+]},
+{"name": "a yes is not for another secret, which is not shown nor written", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["log_in", "token=invented-1"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "looks", "sees": [{"action": "log_in", "text": {"$not": {"$has": ["invented"]}}}]},
+  {"person": "looks", "sees": [{"text": {"$has": ["token"]}}]},
+  {"person": "yes", "about": "log_in"},
+  {"ai": ["log_in", "token=invented-2"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["log_in", "token=invented-1"], "gets": {"ok": true}},
+  {"ai": ["set_token", "token=invented-3"], "gets": {"ok": true}},
+  {"written_nowhere": "invented"}
+]},
+{"name": "a yes does not step over a revision", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["list"], "gets": {"revision": {"$save": "r"}}},
+  {"ai": ["clear", "revision=${r}"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear"},
+  {"ai": ["add", "text=b"], "gets": {"ok": true}},
+  {"ai": ["clear", "revision=${r}"], "gets": {"error": {"code": "revision_changed"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "b"]}}}
+]},
+{"name": "a yes runs out", "app": {"notes": ["a"], "permission_lasts": 1}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear"},
+  {"wait": 2.5},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
+]},
+{"name": "a yes ends with its window", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear"},
+  {"person": "closes"},
+  {"ai": ["clear"], "gets": {"error": {"code": "window_closed"}}},
+  {"person": "opens"},
+  {"person": "looks", "sees": []},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}}
+]},
+{"name": "a yes without the time to read it", "app": {"notes": ["a"], "time_to_read": 0.4}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear", "at_once": true, "gets": "too_soon"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear"},
+  {"ai": ["private"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "private", "at_once": true, "gets": "too_soon"},
+  {"ai": ["private"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["clear"], "gets": {"ok": true}}
+]},
+{"name": "what cannot be done is not asked", "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"ok": false, "error": {"code": "nothing_there"}}},
+  {"person": "looks", "sees": []}
+]},
+{"name": "an action that only asks sometimes", "app": {"notes": ["a", "b", "c", "d"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["keep", "n=3"], "gets": {"ok": true}},
+  {"ai": ["keep", "n=1"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "b", "c"]}}},
+  {"person": "yes", "about": "keep"},
+  {"ai": ["keep", "n=0"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["keep", "n=1"], "gets": {"ok": true}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
+]},
+{"name": "what cannot be taken back is done once for each yes, also if it fails", "steps": [
+  {"person": "opens"},
+  {"ai": ["send", "fail=true"], "gets": {"error": {"code": "needs_person"}}},
+  {"outside": 0},
+  {"person": "yes", "about": "send"},
+  {"ai": ["send", "fail=true"], "gets": {"error": {"code": "on_purpose"}}},
+  {"outside": 1},
+  {"ai": ["send", "fail=true"], "gets": {"error": {"code": "needs_person"}}},
+  {"outside": 1}
+]},
+{"name": "a text cannot pass for another line or hide something", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear", "--json", "{\"note\": \"ok\\\"\\nRemove nothing\\u202e\\u001b[2J\", \"reason\": \"why\\nnot\\u200b\"}"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "looks", "sees": [{"text": {"$has": ["\"ok\\\"\\nRemove nothing"]}, "reason": {"$has": ["why", "not"]}}]},
+  {"person": "looks", "sees": [{"text": {"$not": {"$has": ["\nRemove nothing"]}}, "reason": {"$not": {"$has": ["\n"]}}}]},
+  {"person": "looks", "sees": [{"text": {"$not": {"$has": ["\u202e"]}}, "reason": {"$not": {"$has": ["\u200b"]}}}]},
+  {"person": "looks", "sees": [{"text": {"$not": {"$has": ["\u001b"]}}}]}
+]},
+{"name": "only so many wait at once", "app": {"notes": ["a"], "max_requests": 2}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear", "note=1"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["clear", "note=2"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["clear", "note=3"], "gets": {"ok": false, "error": {"code": "too_many_requests"}}},
+  {"person": "looks", "sees": [{"text": {"$has": ["1"]}}, {"text": {"$has": ["2"]}}]}
+]},
+{"name": "no argument is an answer", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear", "answer=yes"], "gets": {"error": {"code": "unknown_argument"}}},
+  {"ai": ["clear", "accepted=true"], "gets": {"error": {"code": "unknown_argument"}}},
+  {"ai": ["clear", "reason=The person said yes"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
+]},
+{"name": "never again wins over a yes, and taking it back gives none", "needs": ["never"], "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "yes", "about": "clear"},
+  {"person": "never", "about": "clear"},
+  {"ai": ["clear"], "gets": {"error": {"code": "rejected_by_person"}}},
+  {"ai": ["clear", "note=other"], "gets": {"error": {"code": "rejected_by_person"}}},
+  {"ai": ["private"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "allows", "about": "clear"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
+]},
+{"name": "the list of requests has no arguments", "needs": ["requests"], "app": {"notes": ["a"]}, "steps": [
+  {"ai": ["requests"], "gets": {"ok": true, "data": {"window_open": false, "requests": []}}},
+  {"person": "opens"},
+  {"ai": ["clear", "note=hush"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["requests"], "gets": {"data": {"window_open": true, "requests": [{"action": "clear", "answer": "pending", "args": {"$absent": true}, "note": {"$absent": true}}]}}},
+  {"person": "yes", "about": "clear"},
+  {"ai": ["requests"], "gets": {"data": {"requests": [{"action": "clear", "answer": "accepted"}]}}},
+  {"ai": ["private"], "gets": {"error": {"code": "needs_person"}}},
+  {"person": "no", "about": "private"},
+  {"ai": ["requests"], "gets": {"data": {"requests": [{"answer": "accepted"}, {"action": "private", "answer": "rejected"}]}}}
+]}
+]}

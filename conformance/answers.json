@@ -1,0 +1,91 @@
+{"about": "Answers, arguments and classes, on the command line", "needs": ["command_line"], "cases": [
+{"name": "the form of an answer", "app": {"notes": ["a"]}, "steps": [
+  {"ai": ["list"], "gets": {"ok": true, "data": {"notes": ["a"]}, "revision": {"$save": "r"}, "error": {"$absent": true}}},
+  {"ai": ["nothing"], "gets": {"ok": false, "error": {"code": "unknown_action", "message": {"$any": "text"}}, "data": {"$absent": true}}}
+]},
+{"name": "help, also without an action", "steps": [
+  {"ai": [], "gets": {"ok": true, "data": {"app": {"name": {"$any": "text"}, "version": {"$any": "text"}}, "guide": {"$any": "text"}, "rules": {"$any": "list"},
+    "classes": {"read": {"$any": "text"}, "change": {"$any": "text"}, "ask": {"$any": "text"}, "person_only": {"$any": "text"}}}}},
+  {"ai": ["help"], "gets": {"data": {"actions": {"$includes": [
+    {"name": "list", "class": "read", "help": {"$any": "text"}, "arguments": {"type": "object"}},
+    {"name": "add", "class": "change", "arguments": {"required": ["text"], "properties": {
+      "text": {"type": "string", "maxLength": 20}, "times": {"type": "integer", "minimum": 1, "maximum": 3}, "end": {"type": "boolean"},
+      "place": {"enum": ["first", "last"]}, "tags": {"type": "array"}, "revision": {"$any": "object"}, "reason": {"$any": "object"}}}},
+    {"name": "clear", "class": "ask"}, {"name": "print", "class": "person_only"}, {"name": "status", "class": "read"}, {"name": "help", "class": "read"}]}}}}
+]},
+{"name": "status", "app": {"notes": ["a", "b"]}, "steps": [
+  {"ai": ["status"], "gets": {"ok": true, "data": {"app": {"name": {"$any": "text"}}, "phase": "standby", "can_now": {"change": true}, "window_open": false, "waiting_for_person": 0, "data": {"notes": 2}, "cannot_change_because": {"$absent": true}}}},
+  {"person": "opens"},
+  {"ai": ["clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["status"], "gets": {"data": {"window_open": true, "waiting_for_person": 1}}}
+]},
+{"name": "arguments get their type", "steps": [
+  {"ai": ["add", "text=5", "--times", "2", "end=true", "place=last", "tags=x", "tags=y"], "gets": {"ok": true, "data": {"args": {"text": "5", "times": 2, "end": true, "place": "last", "tags": ["x", "y"]}}}},
+  {"ai": ["add", "--json", "{\"text\": \"a=b \\\"c\\\"\", \"times\": null}"], "gets": {"ok": true, "data": {"args": {"text": "a=b \"c\"", "times": {"$absent": true}}}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["5", "5", "a=b \"c\""]}}}
+]},
+{"name": "what does not fit is refused and nothing changes", "app": {"notes": ["a"]}, "steps": [
+  {"ai": ["add", "text=x", "other=1"], "gets": {"ok": false, "error": {"code": "unknown_argument"}}},
+  {"ai": ["add"], "gets": {"ok": false, "error": {"code": "missing_argument"}}},
+  {"ai": ["add", "text=x", "times=4"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["add", "text=x", "times=two"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["add", "text=x", "place=middle"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["add", "text=123456789012345678901"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["add", "text=x", "text=y"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["add", "--json", "{\"text\": 5}"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["add", "--json", "[]"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["--other", "add", "text=x"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
+]},
+{"name": "only for the person", "steps": [
+  {"person": "opens"},
+  {"ai": ["print"], "gets": {"ok": false, "error": {"code": "person_only"}}},
+  {"person": "looks", "sees": []}
+]},
+{"name": "a read-only connection changes nothing and asks nothing", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["--read-only", "add", "text=x"], "gets": {"ok": false, "error": {"code": "read_only_connection"}}},
+  {"ai": ["--read-only", "clear"], "gets": {"ok": false, "error": {"code": "read_only_connection"}}},
+  {"ai": ["--read-only", "status"], "gets": {"ok": true, "data": {"can_now": {"change": false}, "cannot_change_because": {"code": "read_only_connection", "message": {"$any": "text"}}}}},
+  {"person": "looks", "sees": []},
+  {"ai": ["--read-only", "list"], "gets": {"ok": true, "data": {"notes": ["a"]}}}
+]},
+{"name": "an app that only reads", "app": {"notes": ["a"], "read_only": true}, "steps": [
+  {"ai": ["add", "text=x"], "gets": {"ok": false, "error": {"code": "read_only_connection"}}},
+  {"ai": ["list"], "gets": {"ok": true, "data": {"notes": ["a"]}}}
+]},
+{"name": "an app that cannot change now", "app": {"notes": ["a"], "working": true}, "steps": [
+  {"person": "opens"},
+  {"ai": ["add", "text=x"], "gets": {"ok": false, "error": {"code": "job_running"}}},
+  {"ai": ["clear"], "gets": {"ok": false, "error": {"code": "job_running"}}},
+  {"ai": ["status"], "gets": {"data": {"can_now": {"change": false}, "cannot_change_because": {"code": "job_running"}}}},
+  {"person": "looks", "sees": []},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
+]},
+{"name": "an action that fails leaves everything as it was", "app": {"notes": ["a"]}, "steps": [
+  {"ai": ["list"], "gets": {"revision": {"$save": "r"}}},
+  {"ai": ["broken"], "gets": {"ok": false, "error": {"code": "on_purpose"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}, "revision": "${r}"}}
+]},
+{"name": "a revision that is not the one now", "app": {"notes": ["a"]}, "steps": [
+  {"ai": ["list"], "gets": {"revision": {"$save": "r"}}},
+  {"ai": ["add", "text=b", "revision=${r}"], "gets": {"ok": true, "revision": {"$save": "s"}}},
+  {"ai": ["list"], "gets": {"revision": "${s}"}},
+  {"ai": ["add", "text=c", "revision=${r}"], "gets": {"ok": false, "error": {"code": "revision_changed"}}},
+  {"ai": ["add", "text=c", "revision=never seen"], "gets": {"ok": false, "error": {"code": "revision_changed"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "b"]}}},
+  {"ai": ["add", "text=c"], "gets": {"ok": true, "revision": {"$not": "${s}"}}}
+]},
+{"name": "what the person does counts as a change", "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["list"], "gets": {"revision": {"$save": "r"}}},
+  {"person": "adds", "text": "mine"},
+  {"ai": ["add", "text=b", "revision=${r}"], "gets": {"error": {"code": "revision_changed"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a", "mine"]}}}
+]},
+{"name": "an app that needs the revision", "app": {"revision_needed": true}, "steps": [
+  {"ai": ["add", "text=b"], "gets": {"ok": false, "error": {"code": "revision_needed"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": []}, "revision": {"$save": "r"}}},
+  {"ai": ["add", "text=b", "revision=${r}"], "gets": {"ok": true}}
+]}
+]}
