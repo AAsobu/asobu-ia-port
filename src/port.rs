@@ -268,6 +268,11 @@ impl<S: State + 'static> Port<S> {
     ) -> Result<Done, Fail> {
         self.call_from(app, who, action, args, None)
     }
+    /// What came out of [`call`](Port::call), as the command line and MCP write it, to carry it to an
+    /// assistant in a way of your own. It runs nothing.
+    pub fn answer(&self, result: &Result<Done, Fail>) -> Value {
+        self.inner.options.answer(result)
+    }
     /// The same, for a call that can ask in the chat.
     pub(crate) fn call_from(
         &self,

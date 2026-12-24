@@ -20,6 +20,8 @@ The answer is the same by both ways:
 
 The assistant decides by `code`. Keys that it does not know are ignored, so a version can add others. All text is JSON in UTF-8, or in ASCII with `\u` escapes. Nothing else goes to that output.
 
+In Rust, to carry calls in a way of your own, `port.answer(&port.call(...))` is this same JSON.
+
 - **`help`** gives `app`, `guide`, `classes`, `rules` and `actions`, each with `name`, `class`, `help` and `arguments` (a JSON Schema).
 - **`status`** gives `app`, `phase` (`standby`, `live` or `unknown`, and `closed` if the data is only in memory and there is no window), `can_now.change`, `window_open`, `waiting_for_person` and `data`. If this assistant can change nothing now, `cannot_change_because` has the `code` and the `message`.
 

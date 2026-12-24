@@ -4158,6 +4158,24 @@ fn reloading_from_the_desk() {
     assert_eq!(fs::read_to_string(r.dir.join("data.json")).unwrap(), "{");
 }
 
+/// The same as MCP gives, with the words of the app.
+#[test]
+fn an_answer_for_another_way_of_calling() {
+    let r = Rig::new("port_answer");
+    let p = r.port_with(options().words([("needs_person", "ask_user"), ("revision", "seen")]));
+    let _desk = p.desk().unwrap();
+    let mut s = p.session(false);
+    for action in ["wipe", "show", "sell"] {
+        let m = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": action, "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}});
+        let v: Value =
+            serde_json::from_str(&s.handle(&mut r.app(), &m.to_string()).unwrap()).unwrap();
+        let mine = p.answer(&p.call(&mut r.app(), &Caller::new(None, "x"), action, Map::new()));
+        assert_eq!(mine, v["result"]["structuredContent"], "{action}");
+        assert_eq!(mine["ok"], action == "show");
+    }
+}
+
 /// It can be a change that the person had not seen.
 #[test]
 fn a_console_says_what_it_undid() {
