@@ -3997,3 +3997,28 @@ fn every_character_that_does_not_show_is_written_out() {
         assert_eq!(shown, format!("Ana{}", c.escape_unicode()));
     }
 }
+
+/// By MCP too, the code of the app gets there as it is.
+#[test]
+fn an_app_can_say_that_an_action_of_its_own_is_unknown() {
+    let r = Rig::new("own_unknown");
+    let p = Port::new("t", "1", r.dir.join("port"))
+        .action(
+            read("macro", "")
+                .run(|_: &App, _| Err(Fail::new("unknown_action", "There is no macro 7."))),
+        )
+        .build()
+        .unwrap();
+    let mut s = p.session(false);
+    let mut say = |name: &str| -> Value {
+        let m = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}});
+        serde_json::from_str(&s.handle(&mut r.app(), &m.to_string()).unwrap()).unwrap()
+    };
+    let v = say("macro");
+    assert_eq!(
+        v["result"]["structuredContent"]["error"]["code"], "unknown_action",
+        "{v}"
+    );
+    assert_eq!(say("nothing")["error"]["code"], -32602);
+}

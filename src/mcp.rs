@@ -253,8 +253,10 @@ impl<S: State + 'static> Session<S> {
         } else {
             self.port.call(app, &who, name, args)
         };
+        // Not when it is what an action of the app says.
         if let Err(e) = &r
             && e.code == "unknown_action"
+            && !self.port.inner.actions.iter().any(|a| a.base.name == name)
         {
             return Err(wrong(-32602, e.message.clone()));
         }
