@@ -120,7 +120,7 @@ Text from an assistant can carry characters that hide or reorder what is around 
 - Actions run with a lock held. Keep them short: everybody else waits up to 5 seconds and then gets `busy`.
 - Undo goes field by field. A list is one field: if somebody changed it later, an older change to it cannot be undone.
 - An assistant can undo only what assistants did. If it touches anything that was ever changed with the person's yes, undoing asks them too.
-- Included: `help`, `status`, `requests`, `changes`, `undo` and `wait`. Declare one with the same name to replace it. The same goes for `follow` on the command line. Apps that keep data only in memory also have `result`, which cannot be replaced.
+- Included: `help`, `status`, `requests`, `changes`, `undo` and `wait`. Declare one with the same name to replace it, or give the included one another name with `Options::words` and keep both. The same goes for `follow` on the command line. Apps that keep data only in memory also have `result`, which cannot be replaced.
 
 ## Following the app
 
@@ -171,6 +171,8 @@ You decide how strict to be. All of this is in `Options`:
 | `max_text`, `max_message` | 4096 letters, 1 MiB |
 | `follow` | On: changes at once, quiet data every 10 seconds, for one hour |
 | `access` | The same for every assistant. You can set limits by the name it gives |
+| `words` | None. `.words([("undo", "revert"), ("needs_person", "ask_user")])` changes what assistants see of the port: the names of included actions and their arguments, keys and codes. Not what your actions return. In Rust, included actions have the new names too, but failures keep their codes |
+| `.store(yours)`, on the port and not in `Options` | Files in the port's folder. With a [`Store`](src/store.rs) of two functions, `read` and `write`, you keep requests, undo, history and activity where you want: encrypted, in your database. It has to be exact, because permissions depend on it: a `write` that returned `Ok` is what every process reads from then on, and an old copy of `requests` must never come back. If a list that a call needs fails, that call does nothing; a failure in history or activity does not stop a change. The names of the fields that needed a yes stay in the port's folder, not encrypted; [the file](src/store.rs) says how to hide them |
 
 `Saved` has its own, after `open`:
 

@@ -3,14 +3,15 @@
 use asobu_ia_port::serde_json::{Map, Value, json};
 use asobu_ia_port::{
     Access, Answer, Arg, Call, Caller, Fail, Follow, History, Mark, Options, Port, Request,
-    RevisionCheck, Saved, State, Status, ask, change, person_only, read,
+    RevisionCheck, Saved, State, Status, Store, ask, change, person_only, read,
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
+    collections::HashMap,
+    fs, io,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering::SeqCst},
     },
     thread,
@@ -52,90 +53,95 @@ impl Rig {
         self.port_with(Options::new())
     }
     fn port_with(&self, o: Options) -> Port<App> {
+        self.finish(Port::new("test", "1", self.dir.join("port")).options(o))
+    }
+    fn port_in(&self, s: &Shelf) -> Port<App> {
+        self.finish(Port::new("test", "1", self.dir.join("port")).store(s.clone()))
+    }
+    fn finish(&self, port: asobu_ia_port::Builder<App>) -> Port<App> {
         let fired = self.fired.clone();
-        Port::new("test", "1", self.dir.join("port"))
-            .options(o)
-            .action(
-                read("show", "").run(|a: &App, _| {
-                    Ok(json!({"items": a.items, "name": a.name, "count": a.count}))
+        port.action(
+            read("show", "")
+                .run(|a: &App, _| Ok(json!({"items": a.items, "name": a.name, "count": a.count}))),
+        )
+        .action(
+            change("add", "")
+                .arg(Arg::text("item").required().max(20))
+                .run(|a: &mut App, c| {
+                    a.items.push(c.text("item")?.into());
+                    Ok(json!({}))
                 }),
-            )
-            .action(
-                change("add", "")
-                    .arg(Arg::text("item").required().max(20))
-                    .run(|a: &mut App, c| {
-                        a.items.push(c.text("item")?.into());
-                        Ok(json!({}))
-                    }),
-            )
-            .action(
-                change("rename", "")
-                    .arg(Arg::text("name").required())
-                    .run(|a: &mut App, c| {
-                        a.name = c.text("name")?.into();
-                        Ok(json!({}))
-                    }),
-            )
-            .action(change("bump", "").run(|a: &mut App, _| {
-                a.count += 1;
-                Ok(json!(a.count))
-            }))
-            .action(change("half", "").run(|a: &mut App, _| {
-                a.name = "half".into();
-                Err(Fail::new("broken", "On purpose."))
-            }))
-            .action(
-                change("login", "")
-                    .arg(Arg::text("token").required().secret())
-                    .arg(Arg::text("name"))
-                    .run(|a: &mut App, c| {
-                        a.token = c.text("token")?.into();
-                        if let Ok(n) = c.text("name") {
-                            a.name = n.into();
-                        }
-                        Ok(json!({}))
-                    }),
-            )
-            .action(
-                ask("wipe", "")
-                    .arg(Arg::text("only"))
-                    .run(|a: &mut App, c| {
-                        let only = c.text("only").unwrap_or_default();
-                        a.items.retain(|i| !only.is_empty() && i != only);
-                        Ok(json!({}))
-                    }),
-            )
-            .action(ask("secret_wipe", "").arg(Arg::text("token").secret()).run(
-                |a: &mut App, _| {
+        )
+        .action(
+            change("rename", "")
+                .arg(Arg::text("name").required())
+                .run(|a: &mut App, c| {
+                    a.name = c.text("name")?.into();
+                    Ok(json!({}))
+                }),
+        )
+        .action(change("bump", "").run(|a: &mut App, _| {
+            a.count += 1;
+            Ok(json!(a.count))
+        }))
+        .action(change("half", "").run(|a: &mut App, _| {
+            a.name = "half".into();
+            Err(Fail::new("broken", "On purpose."))
+        }))
+        .action(
+            change("login", "")
+                .arg(Arg::text("token").required().secret())
+                .arg(Arg::text("name"))
+                .run(|a: &mut App, c| {
+                    a.token = c.text("token")?.into();
+                    if let Ok(n) = c.text("name") {
+                        a.name = n.into();
+                    }
+                    Ok(json!({}))
+                }),
+        )
+        .action(
+            ask("wipe", "")
+                .arg(Arg::text("only"))
+                .run(|a: &mut App, c| {
+                    let only = c.text("only").unwrap_or_default();
+                    a.items.retain(|i| !only.is_empty() && i != only);
+                    Ok(json!({}))
+                }),
+        )
+        .action(
+            ask("secret_wipe", "")
+                .arg(Arg::text("token").secret())
+                .run(|a: &mut App, _| {
                     a.items.clear();
                     Ok(json!({}))
-                },
-            ))
-            .action(ask("fire", "").arg(Arg::text("what")).outside_state().run(
-                move |a: &mut App, _| {
-                    a.name = "not kept".into();
-                    fired.fetch_add(1, SeqCst);
+                }),
+        )
+        .action(ask("fire", "").arg(Arg::text("what")).outside_state().run(
+            move |a: &mut App, _| {
+                a.name = "not kept".into();
+                fired.fetch_add(1, SeqCst);
+                Ok(json!({}))
+            },
+        ))
+        .action(
+            change("maybe", "")
+                .arg(Arg::integer("n").required())
+                .run(|a: &mut App, c| {
+                    let n = c.integer("n")?;
+                    if n > 10
+                        && c.request(Request::new("A big number").details(json!(n)))?
+                            != Answer::Accepted
+                    {
+                        return Err(Fail::new("too_big", "The person has to allow it."));
+                    }
+                    a.count = n as u64;
                     Ok(json!({}))
-                },
-            ))
-            .action(
-                change("maybe", "")
-                    .arg(Arg::integer("n").required())
-                    .run(|a: &mut App, c| {
-                        let n = c.integer("n")?;
-                        if n > 10
-                            && c.request(Request::new("A big number").details(json!(n)))?
-                                != Answer::Accepted
-                        {
-                            return Err(Fail::new("too_big", "The person has to allow it."));
-                        }
-                        a.count = n as u64;
-                        Ok(json!({}))
-                    }),
-            )
-            .action(person_only("sell", ""))
-            .build()
-            .unwrap()
+                }),
+        )
+        .action(person_only("sell", ""))
+        .build()
+        .unwrap()
     }
     /// Everything the port wrote.
     fn written(&self) -> String {
@@ -1186,6 +1192,7 @@ fn a_damaged_list_does_not_block_anything() {
     let r = Rig::new("damaged");
     let (p, mut a) = (r.port(), r.app());
     let desk = p.desk().unwrap();
+    ok(&p, &mut a, "bump", json!({}));
     for f in ["undo.json", "requests.json", "activity.json"] {
         fs::write(r.dir.join("port").join(f), b"[\xff\xfe").unwrap();
     }
@@ -1483,6 +1490,756 @@ fn follow_checks_before_it_starts() {
     let off = || Options::new().follow(Follow::off());
     assert_eq!(run(off(), &["follow"]), "unknown_action");
     assert_eq!(run(off(), &["wait"]), "unknown_action");
+}
+
+/// Every word of the port, as the source lists them.
+fn port_words() -> Vec<String> {
+    let source = include_str!("../src/words.rs");
+    let (_, l) = source.split_once("const KNOWN: &[&str] = &[").unwrap();
+    let (l, _) = l.split_once("];").unwrap();
+    l.split('"').skip(1).step_by(2).map(String::from).collect()
+}
+
+#[test]
+fn every_word_can_be_another() {
+    let r = Rig::new("words");
+    let all = port_words();
+    let x = |w: &str| format!("x_{w}");
+    let words = || Options::new().words(all.iter().map(|w| (w.clone(), x(w))));
+    let quick = Follow::new()
+        .check(Duration::from_millis(20))
+        .alive(Duration::from_millis(300));
+    let p = r.port_with(words().follow(quick));
+    let mut a = r.app().status(|d| {
+        Status::unknown("why")
+            .data(json!({"ok": d.items.len()}))
+            .quiet(json!({"id": 1}))
+    });
+    let _desk = p.desk().unwrap();
+    let mut run = |line: &[&str]| -> Vec<Value> {
+        let mut out = Vec::new();
+        p.cli(&mut a, line.iter().map(|s| s.to_string()), &mut out)
+            .unwrap();
+        let out = String::from_utf8(out).unwrap();
+        out.lines()
+            .map(|l| asobu_ia_port::serde_json::from_str(l).unwrap())
+            .collect()
+    };
+    // No key is left in the old words, except inside what is the app's or a list of values.
+    fn keys(v: &Value, old: &[String]) {
+        match v {
+            Value::Object(m) => {
+                for (k, v) in m {
+                    assert!(!old.contains(k), "{k} in {m:?}");
+                    let theirs = ["data", "quiet", "guide", "arguments", "classes", "can_now"];
+                    // `data` is what the included action says or, one step further in, the app's.
+                    let inside = m.contains_key("x_phase") || k != "x_data";
+                    if !(inside && theirs.iter().any(|t| *k == format!("x_{t}"))) {
+                        keys(v, old);
+                    }
+                }
+            }
+            Value::Array(l) => l.iter().for_each(|v| keys(v, old)),
+            _ => {}
+        }
+    }
+    let mut seen = String::new();
+    for line in [
+        &["add", "item=a", "x_reason=because"][..],
+        &["fire"],
+        &["x_requests"],
+        &["x_changes"],
+        &["x_status"],
+        &["x_wait", "x_seconds=1"],
+        &["x_undo"],
+        &["x_undo"],
+        &["x_help"],
+        &[],
+        &["x_follow", "x_seconds=1"],
+        &["x_follow", "seconds=1"],
+        &["x_none"],
+        &["add"],
+    ] {
+        for v in run(line) {
+            keys(&v, &all);
+            seen += &v.to_string();
+        }
+    }
+    for code in [
+        "needs_person",
+        "nothing_to_undo",
+        "invalid_argument",
+        "unknown_action",
+        "missing_argument",
+    ] {
+        assert!(seen.contains(&format!(r#""x_code":"x_{code}""#)), "{code}");
+    }
+    // What is the app's is as it was, and the texts say the new words.
+    assert!(seen.contains(r#""x_data":{"ok":1}"#) && seen.contains(r#""x_quiet":{"id":1}"#));
+    let quoted: Vec<&str> = seen.split('`').skip(1).step_by(2).collect();
+    for q in ["x_wait", "ai x_follow", "x_error.x_code"] {
+        assert!(quoted.contains(&q), "{q}");
+    }
+    assert!(
+        !quoted.iter().any(|q| all.iter().any(|w| w == q)),
+        "{quoted:?}"
+    );
+    // The old name is nobody's.
+    assert_eq!(run(&["status"])[0]["x_error"]["x_code"], "x_unknown_action");
+    // A revision goes and comes back.
+    let v = run(&["show"]).remove(0);
+    let sent = format!("x_revision={}", v["x_revision"].as_str().unwrap());
+    assert_eq!(run(&["add", "item=b", &sent])[0]["x_ok"], true);
+    assert_eq!(
+        run(&["add", "item=c", &sent])[0]["x_error"]["x_code"],
+        "x_revision_changed"
+    );
+
+    // MCP keeps its own keys, and in Rust the codes are the same as always.
+    let mut s = p.session(false);
+    let m = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    let hello = s.handle(&mut a, m).unwrap();
+    let tools = s
+        .handle(&mut a, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        .unwrap();
+    for w in ["x_status", "x_help", "x_needs_person"] {
+        assert!(hello.contains(&format!("`{w}`")), "{hello}");
+    }
+    let quoted = |t: &str| {
+        t.split('`')
+            .skip(1)
+            .step_by(2)
+            .any(|q| all.iter().any(|w| w == q))
+    };
+    assert!(!quoted(&hello) && !quoted(&tools), "{tools}");
+    for t in parsed(Some(tools))["result"]["tools"].as_array().unwrap() {
+        let args = t["inputSchema"]["properties"].as_object().unwrap();
+        // `name` and `reason` are not the port's in an action of the app.
+        let theirs = |k: &String| !t["name"].as_str().unwrap().starts_with("x_") && k == "name";
+        let old = args.keys().find(|k| all.contains(k) && !theirs(k));
+        assert_eq!(old, None, "{t}");
+    }
+    let mut ask = |params: Value| {
+        let m = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": params});
+        parsed(s.handle(&mut a, &m.to_string()))["result"].clone()
+    };
+    let v = ask(json!({"name": "x_status"}));
+    assert_eq!(
+        (&v["isError"], &v["structuredContent"]["x_ok"]),
+        (&json!(false), &json!(true))
+    );
+    let v = ask(json!({"name": "add", "arguments": {}}));
+    assert_eq!(
+        v["structuredContent"]["x_error"]["x_code"],
+        "x_missing_argument"
+    );
+    assert_eq!(code(&p, &mut a, "add", json!({})), "missing_argument");
+}
+
+#[test]
+fn another_word_gives_no_other_permission() {
+    let r = Rig::new("word_access");
+    let port = |words: &[(&'static str, &'static str)], only: &'static [&'static str]| {
+        let rule = move |n: Option<&str>| match n {
+            Some("reader") => Access::ReadOnly,
+            _ => Access::Only(only.iter().map(|s| s.to_string()).collect()),
+        };
+        r.port_with(Options::new().words(words.iter().copied()).access(rule))
+    };
+    let go = |p: &Port<App>, who: &Caller, action: &str| {
+        let r = p.call(&mut r.app(), who, action, Map::new());
+        r.err().map(|e| e.code.into_owned()).unwrap_or_default()
+    };
+    let (ann, reader) = (
+        Caller::new(Some("ann"), "t"),
+        Caller::new(Some("reader"), "t"),
+    );
+    let undo: &[_] = &[("undo", "revert")];
+    for (only, expected) in [
+        (&["undo"][..], "nothing_to_undo"),
+        (&["revert"], "nothing_to_undo"),
+        (&["changes"], "not_allowed"),
+    ] {
+        assert_eq!(go(&port(undo, only), &ann, "revert"), expected, "{only:?}");
+    }
+    let p = port(undo, &["undo"]);
+    assert_eq!(go(&p, &reader, "revert"), "not_allowed");
+    assert_eq!(
+        go(&p, &ann.clone().read_only(true), "revert"),
+        "read_only_connection"
+    );
+    // Two that swap: the list means what it always meant.
+    let swap: &[_] = &[("undo", "changes"), ("changes", "undo")];
+    let p = port(swap, &["changes"]);
+    assert_eq!(go(&p, &ann, "changes"), "not_allowed");
+    assert_eq!(go(&p, &ann, "undo"), "");
+
+    // `follow` is not an action, but its name was something else's too.
+    let swap: &[_] = &[("undo", "follow"), ("follow", "undo")];
+    assert_eq!(go(&port(swap, &["follow"]), &ann, "follow"), "not_allowed");
+    assert_eq!(
+        go(&port(swap, &["undo"]), &ann, "follow"),
+        "nothing_to_undo"
+    );
+
+    // What MCP tells about each one goes with the action, and so do its arguments.
+    let words = [
+        ("undo", "status"),
+        ("status", "undo"),
+        ("id", "which"),
+        ("revision", "seen"),
+    ];
+    let hints = |p: &Port<App>, name: &str| {
+        let mut s = p.session(false);
+        let m = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}});
+        s.handle(&mut r.app(), &m.to_string());
+        let m = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
+        let v = parsed(s.handle(&mut r.app(), &m.to_string()));
+        let l = v["result"]["tools"].as_array().unwrap().clone();
+        let mut t = l.into_iter().find(|t| t["name"] == name).unwrap();
+        (
+            t["annotations"].take(),
+            t["inputSchema"]["properties"].take(),
+        )
+    };
+    let (old, new) = (r.port(), r.port_with(Options::new().words(words)));
+    assert_eq!(hints(&old, "undo").0, hints(&new, "status").0);
+    assert_eq!(hints(&old, "status").0, hints(&new, "undo").0);
+    assert_ne!(hints(&new, "undo").0, hints(&new, "status").0);
+    let has = |name: &str, arg: &str| hints(&new, name).1.get(arg).is_some();
+    assert!(has("status", "which") && !has("status", "id"));
+    assert!(has("bump", "seen") && !has("bump", "revision"));
+}
+
+/// Where a test keeps what the port gives it, and ways of being wrong.
+#[derive(Clone, Default)]
+struct Shelf(Arc<Mutex<Kept>>);
+#[derive(Default)]
+struct Kept {
+    there: HashMap<String, Vec<u8>>,
+    /// Every name it was ever asked for.
+    asked: std::collections::BTreeSet<String>,
+    /// Panics where it should fail.
+    panics: bool,
+    /// The names that fail when read, and when written. `*` is all of them.
+    no_read: Vec<&'static str>,
+    no_write: Vec<&'static str>,
+}
+impl Shelf {
+    fn now(&self) -> std::sync::MutexGuard<'_, Kept> {
+        self.0.lock().unwrap()
+    }
+}
+fn listed(l: &[&str], name: &str) -> bool {
+    l.contains(&"*") || l.contains(&name)
+}
+impl Store for Shelf {
+    fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+        let mut k = self.now();
+        k.asked.insert(name.into());
+        if listed(&k.no_read, name) {
+            let panics = k.panics;
+            drop(k);
+            assert!(!panics, "On purpose.");
+            return Err(io::Error::other("No."));
+        }
+        Ok(k.there.get(name).cloned())
+    }
+    fn write(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let mut k = self.now();
+        k.asked.insert(name.into());
+        if listed(&k.no_write, name) {
+            let panics = k.panics;
+            drop(k);
+            assert!(!panics, "On purpose.");
+            return Err(io::Error::other("No."));
+        }
+        k.there.insert(name.into(), bytes.into());
+        Ok(())
+    }
+}
+
+#[test]
+fn the_app_keeps_the_lists() {
+    let (r, s) = (Rig::new("store"), Shelf::default());
+    let (p, q, mut a) = (r.port_in(&s), r.port_in(&s), r.app());
+    let desk = q.desk().unwrap();
+    ok(&p, &mut a, "rename", json!({"name": "somebody"}));
+    code(&p, &mut a, "maybe", json!({"n": 50}));
+    yes(&desk);
+    ok(&p, &mut a, "maybe", json!({"n": 50}));
+    assert_eq!(code(&p, &mut a, "undo", json!({})), "needs_person");
+    // Two that were done and two that had to ask.
+    let l = desk.history(9).unwrap();
+    assert_eq!(
+        (l.len(), l.iter().filter(|e| e.error.is_none()).count()),
+        (4, 2)
+    );
+    assert!(!desk.activity().unwrap().is_empty());
+    let mut names: Vec<String> = s.now().there.keys().cloned().collect();
+    names.sort();
+    assert_eq!(names, ["activity", "history", "requests", "undo"]);
+    assert!(s.now().asked.iter().eq(&names));
+    // None of it is in the folder, under any name.
+    for f in [
+        "requests.json",
+        "undo.json",
+        "activity.json",
+        "history.jsonl",
+    ] {
+        assert!(!r.dir.join("port").join(f).exists(), "{f}");
+    }
+    fs::remove_file(r.dir.join("data.json")).unwrap();
+    assert!(!r.written().contains("somebody"));
+}
+
+#[test]
+fn history_in_a_store_has_an_end() {
+    let (r, s) = (Rig::new("store_history"), Shelf::default());
+    let p = Port::<App>::new("t", "1", r.dir.join("port"))
+        .options(
+            Options::new()
+                .history(History::Values)
+                .undo(1)
+                .max_text(100_000),
+        )
+        .store(s.clone())
+        .action(
+            change("rename", "")
+                .arg(Arg::text("name"))
+                .run(|a: &mut App, c| {
+                    a.name = c.text("name")?.into();
+                    Ok(json!({}))
+                }),
+        )
+        .build()
+        .unwrap();
+    let mut a = r.app();
+    for n in 0..12 {
+        ok(&p, &mut a, "rename", json!({"name": format!("{n:050000}")}));
+        assert!(s.now().there["history"].len() < 300 << 10);
+    }
+    let l = p.desk().unwrap().history(99).unwrap();
+    assert!(!l.is_empty() && l.len() < 12);
+}
+
+/// Whatever the store does wrong, nothing is done without a yes nor twice with one.
+#[test]
+fn a_store_that_fails_never_gives_permission() {
+    let lists = ["requests", "undo", "history", "activity", "*"];
+    for (i, list) in lists.into_iter().enumerate() {
+        for reading in [true, false] {
+            let r = Rig::new(&format!("store_fails_{i}_{reading}"));
+            let s = Shelf::default();
+            s.now().panics = i % 2 == 0;
+            let (p, mut a) = (r.port_in(&s), r.app());
+            let desk = p.desk().unwrap();
+            let fail = |on: bool| {
+                let l = if on { vec![list] } else { vec![] };
+                let mut k = s.now();
+                *(if reading {
+                    &mut k.no_read
+                } else {
+                    &mut k.no_write
+                }) = l;
+            };
+            let fired = || r.fired.load(SeqCst);
+            let go = |a: &mut App, action: &str, v: Value| {
+                let r = p.call(a, &Caller::new(None, "test"), action, args(v));
+                r.err().map(|e| e.code.into_owned()).unwrap_or_default()
+            };
+            // Without a yes, broken or not.
+            fail(true);
+            go(&mut a, "fire", json!({}));
+            go(&mut a, "maybe", json!({"n": 50}));
+            fail(false);
+            go(&mut a, "fire", json!({}));
+            go(&mut a, "maybe", json!({"n": 50}));
+            assert_eq!((fired(), r.app().count), (0, 0), "{list} {reading}");
+            // With one of each, and the store failing just when it is used.
+            for q in desk.requests().unwrap() {
+                desk.accept(&q.id).unwrap();
+            }
+            fail(true);
+            for _ in 0..3 {
+                go(&mut a, "fire", json!({}));
+                go(&mut a, "maybe", json!({"n": 50}));
+            }
+            let during = (fired(), r.app().count);
+            if ["requests", "*"].contains(&list) {
+                assert_eq!(during, (0, 0), "{list} {reading}");
+            }
+            fail(false);
+            for _ in 0..3 {
+                go(&mut a, "fire", json!({}));
+            }
+            assert_eq!(fired(), 1, "{list} {reading}");
+            // What is in memory is what is in the file, and it was done once.
+            for _ in 0..3 {
+                go(&mut a, "maybe", json!({"n": 50}));
+            }
+            if a.count == 0 {
+                // The yes was spent and then the change could not be noted. It asks again.
+                let l = desk.requests().unwrap();
+                let q = l.iter().find(|q| q.action == "maybe").unwrap();
+                desk.accept(&q.id).unwrap();
+                go(&mut a, "maybe", json!({"n": 50}));
+            }
+            assert_eq!((r.app().count, a.count), (50, 50), "{list} {reading}");
+            ok(&p, &mut a, "maybe", json!({"n": 1}));
+            assert_eq!(go(&mut a, "maybe", json!({"n": 50})), "too_big");
+            // Nor by undoing: the 50 needed somebody.
+            fail(true);
+            assert_ne!(go(&mut a, "undo", json!({})), "", "{list} {reading}");
+            assert_eq!(r.app().count, 1);
+        }
+    }
+}
+
+#[test]
+fn a_store_with_damaged_lists_never_gives_permission() {
+    let other = {
+        // Everything accepted, but in another folder.
+        let (r, s) = (Rig::new("store_other"), Shelf::default());
+        let (p, mut a) = (r.port_in(&s), r.app());
+        let desk = p.desk().unwrap();
+        ok(&p, &mut a, "rename", json!({"name": "x"}));
+        code(&p, &mut a, "fire", json!({}));
+        yes(&desk);
+        s.now().there.clone()
+    };
+    let half = |b: &[u8]| b[..b.len() / 2].to_vec();
+    type Harm<'a> = (&'a str, Box<dyn Fn(&str, &[u8]) -> Option<Vec<u8>> + 'a>);
+    let harms: Vec<Harm> = vec![
+        ("gone", Box::new(|_, _| None)),
+        ("empty", Box::new(|_, _| Some(vec![]))),
+        ("half", Box::new(|_, b| Some(half(b)))),
+        ("noise", Box::new(|_, _| Some(vec![0xff; 99]))),
+        ("bare", Box::new(|_, _| Some(b"[]".to_vec()))),
+        ("other", Box::new(|n, _| other.get(n).cloned())),
+    ];
+    for (what, harm) in harms {
+        let (r, s) = (Rig::new(&format!("store_{what}")), Shelf::default());
+        let (p, mut a) = (r.port_in(&s), r.app());
+        let desk = p.desk().unwrap();
+        let hurt = |name: &str| {
+            let mut k = s.now();
+            let b = k.there.remove(name).unwrap();
+            if let Some(b) = harm(name, &b) {
+                k.there.insert(name.into(), b);
+            }
+        };
+        assert_eq!(code(&p, &mut a, "fire", json!({})), "needs_person");
+        yes(&desk);
+        hurt("requests");
+        assert_eq!(
+            code(&p, &mut a, "fire", json!({})),
+            "needs_person",
+            "{what}"
+        );
+        assert_eq!(r.fired.load(SeqCst), 0, "{what}");
+        // The same for what undo has to remember.
+        code(&p, &mut a, "maybe", json!({"n": 50}));
+        for q in desk.requests().unwrap() {
+            desk.accept(&q.id).unwrap();
+        }
+        ok(&p, &mut a, "maybe", json!({"n": 50}));
+        ok(&p, &mut a, "maybe", json!({"n": 1}));
+        assert_eq!(
+            code(&p, &mut a, "undo", json!({})),
+            "needs_person",
+            "{what}"
+        );
+        hurt("undo");
+        assert_eq!(
+            code(&p, &mut a, "undo", json!({})),
+            "nothing_to_undo",
+            "{what}"
+        );
+        assert_eq!(r.app().count, 1, "{what}");
+        // One list in the place of another is not understood either.
+        let undo = s.now().there["requests"].clone();
+        s.now().there.insert("undo".into(), undo);
+        assert_eq!(
+            code(&p, &mut a, "undo", json!({})),
+            "nothing_to_undo",
+            "{what}"
+        );
+        ok(&p, &mut a, "bump", json!({}));
+    }
+}
+
+#[test]
+fn a_change_that_was_done_says_so_even_if_the_store_panics() {
+    let (r, s) = (Rig::new("store_panics"), Shelf::default());
+    let (p, mut a) = (r.port_in(&s), r.app());
+    s.now().panics = true;
+    s.now().no_write = vec!["history", "activity"];
+    let who = Caller::new(None, "test");
+    let d = p.call(&mut a, &who, "bump", Map::new()).unwrap();
+    assert_eq!(d.warning.as_deref(), Some("history_not_written"));
+    assert_eq!((a.count, r.app().count), (1, 1));
+}
+
+/// Starting to use a store, leaving it or losing it: undo asks for the same.
+#[test]
+fn undo_asks_wherever_the_lists_are() {
+    for (n, (before, after)) in [(false, true), (true, false), (true, true)]
+        .into_iter()
+        .enumerate()
+    {
+        let r = Rig::new(&format!("store_moves_{n}"));
+        let s = Shelf::default();
+        let mut a = r.app();
+        let port = |stored: bool| if stored { r.port_in(&s) } else { r.port() };
+        let first = port(before);
+        let desk = first.desk().unwrap();
+        code(&first, &mut a, "maybe", json!({"n": 50}));
+        yes(&desk);
+        ok(&first, &mut a, "maybe", json!({"n": 50}));
+        drop((desk, first));
+        s.now().there.clear();
+        let p = port(after);
+        let _desk = p.desk().unwrap();
+        ok(&p, &mut a, "maybe", json!({"n": 1}));
+        assert_eq!(code(&p, &mut a, "undo", json!({})), "needs_person", "{n}");
+        assert_eq!(r.app().count, 1);
+        // What needed it is known, so the rest is still free.
+        ok(&p, &mut a, "rename", json!({"name": "x"}));
+        ok(&p, &mut a, "undo", json!({}));
+        assert_eq!((r.app().count, r.app().name.as_str()), (1, ""));
+    }
+}
+
+/// The notes are in the store and the list is in the folder: any of the two can be lost or come back.
+#[test]
+fn undo_asks_if_the_notes_and_the_list_do_not_match() {
+    let r = Rig::new("store_notes");
+    let s = Shelf::default();
+    let mut a = r.app();
+    let list = r.dir.join("port/permitted.json");
+    let p = r.port_in(&s);
+    let desk = p.desk().unwrap();
+    ok(&p, &mut a, "add", json!({"item": "x"}));
+    code(&p, &mut a, "maybe", json!({"n": 50}));
+    yes(&desk);
+    ok(&p, &mut a, "maybe", json!({"n": 50}));
+    ok(&p, &mut a, "maybe", json!({"n": 1}));
+    // The one that left a 1 where there was a 50.
+    let id = desk.undo_list().unwrap().last().unwrap().id.clone();
+    let undo = |a: &mut App| code(&p, a, "undo", json!({"id": id}));
+    // Not there, or not understood.
+    fs::remove_file(&list).unwrap();
+    assert_eq!(undo(&mut a), "needs_person");
+    fs::write(&list, b"[[\"cou").unwrap();
+    assert_eq!(undo(&mut a), "needs_person");
+    // Lost, and then something else gets a yes: the old notes still ask.
+    fs::remove_file(&list).unwrap();
+    code(&p, &mut a, "wipe", json!({}));
+    let wipe = |q: &&asobu_ia_port::RequestInfo| q.action == "wipe";
+    let l = desk.requests().unwrap();
+    desk.accept(&l.iter().find(wipe).unwrap().id).unwrap();
+    ok(&p, &mut a, "wipe", json!({}));
+    assert!(r.app().items.is_empty() && list.exists());
+    assert_eq!(undo(&mut a), "needs_person");
+    // Both lost, a new list, and somebody brings the old notes back.
+    let old = s.now().there["undo"].clone();
+    fs::remove_file(&list).unwrap();
+    s.now().there.remove("undo");
+    ok(&p, &mut a, "rename", json!({"name": "x"}));
+    assert_eq!(fs::read(&list).unwrap(), b"[]");
+    s.now().there.insert("undo".into(), old);
+    assert_eq!(undo(&mut a), "needs_person");
+    assert_eq!(r.app().count, 1);
+    drop(desk);
+    // In a new folder the notes of the old one are nobody's: nothing is undone.
+    fs::remove_dir_all(r.dir.join("port")).unwrap();
+    let p = r.port_in(&s);
+    let desk = p.desk().unwrap();
+    assert_eq!(code(&p, &mut a, "undo", json!({})), "nothing_to_undo");
+    ok(&p, &mut a, "maybe", json!({"n": 2}));
+    assert_eq!(code(&p, &mut a, "undo", json!({})), "needs_person");
+    assert_eq!(r.app().count, 2);
+    drop(desk);
+}
+
+#[test]
+fn a_key_behind_a_secret_is_not_in_the_list() {
+    type People = std::collections::BTreeMap<String, std::collections::BTreeMap<String, u8>>;
+    for (secret, hidden) in [("people", true), ("people.*", false), ("other", false)] {
+        let r = Rig::new(&format!("secret_key_{}", secret.replace('*', "all")));
+        let mut a = Saved::open(r.dir.join("data.json"), People::default())
+            .unwrap()
+            .secret(secret);
+        let p = Port::new("t", "1", r.dir.join("port"))
+            .action(ask("invite", "").run(|a: &mut Saved<People>, _| {
+                a.entry("people".into())
+                    .or_default()
+                    .insert("ann@example.com".into(), 1);
+                Ok(json!({}))
+            }))
+            .build()
+            .unwrap();
+        // The map is there from before, so what changes is the key.
+        a.insert("people".into(), Default::default());
+        fs::write(r.dir.join("data.json"), r#"{"people":{}}"#).unwrap();
+        let desk = p.desk().unwrap();
+        let who = Caller::new(None, "test");
+        p.call(&mut a, &who, "invite", Map::new()).unwrap_err();
+        desk.accept(&desk.requests().unwrap()[0].id).unwrap();
+        p.call(&mut a, &who, "invite", Map::new()).unwrap();
+        let list = fs::read_to_string(r.dir.join("port/permitted.json")).unwrap();
+        assert!(list.contains("people"), "{list}");
+        assert_eq!(
+            !list.contains("ann@example.com"),
+            hidden,
+            "{secret}: {list}"
+        );
+    }
+}
+
+/// A process from before the store does not use a yes that a new window has ended.
+#[test]
+fn a_window_with_a_store_ends_the_requests_of_before() {
+    let (r, s) = (Rig::new("store_old_yes"), Shelf::default());
+    let (old, mut a) = (r.port(), r.app());
+    let desk = old.desk().unwrap();
+    code(&old, &mut a, "fire", json!({}));
+    yes(&desk);
+    drop(desk);
+    let _new = r.port_in(&s).desk().unwrap();
+    assert_eq!(code(&old, &mut a, "fire", json!({})), "needs_person");
+    assert_eq!(r.fired.load(SeqCst), 0);
+}
+
+/// Also with files: losing the list of what needed a yes does not make undo free.
+#[test]
+fn undo_asks_if_what_was_permitted_is_lost() {
+    let r = Rig::new("permitted_lost");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    // Without ever needing the person, the list is there and undo is free.
+    ok(&p, &mut a, "rename", json!({"name": "x"}));
+    ok(&p, &mut a, "undo", json!({}));
+    code(&p, &mut a, "maybe", json!({"n": 50}));
+    yes(&desk);
+    ok(&p, &mut a, "maybe", json!({"n": 50}));
+    ok(&p, &mut a, "maybe", json!({"n": 1}));
+    fs::remove_file(r.dir.join("port/permitted.json")).unwrap();
+    assert_eq!(code(&p, &mut a, "undo", json!({})), "needs_person");
+    assert_eq!(r.app().count, 1);
+    // And it is not forgotten when there is nothing left to undo.
+    desk.accept(&desk.requests().unwrap().last().unwrap().id)
+        .unwrap();
+    ok(&p, &mut a, "undo", json!({}));
+    while desk.undo(&mut a, None).is_ok() {}
+    ok(&p, &mut a, "rename", json!({"name": "y"}));
+    assert_eq!(code(&p, &mut a, "undo", json!({})), "needs_person");
+}
+
+/// The `quiet` of a `status` of the app is the app's, and `follow` and the person's undo have their word.
+#[test]
+fn other_words_with_a_status_of_the_app() {
+    let r = Rig::new("word_own_status");
+    let words = [("quiet", "soft"), ("follow", "watch"), ("undo", "revert")];
+    let quick = Follow::new().check(Duration::from_millis(20));
+    let p = Port::<App>::new("t", "1", r.dir.join("port"))
+        .options(Options::new().words(words).follow(quick))
+        .action(read("status", "").run(|a: &App, _| {
+            let tick = asobu_ia_port::serde_json::to_value(std::time::SystemTime::now()).unwrap();
+            Ok(json!({"quiet": tick, "soft": a.count}))
+        }))
+        .action(change("bump", "").run(|a: &mut App, _| {
+            a.count += 1;
+            Ok(json!({}))
+        }))
+        .build()
+        .unwrap();
+    let mut a = r.app();
+    let v = wait(&p, &mut a, json!({"seconds": 1}));
+    assert_eq!(v["changed"], false);
+    ok(&p, &mut a, "bump", json!({}));
+    let v = wait(&p, &mut a, json!({"seconds": 1, "since": v["mark"]}));
+    assert_eq!(
+        (&v["changed"], &v["status"]["soft"]),
+        (&json!(true), &json!(1))
+    );
+    let line = ["watch", "seconds=1"].map(String::from);
+    p.cli(&mut a, line, &mut Vec::new()).unwrap();
+    let desk = p.desk().unwrap();
+    assert_eq!(desk.activity().unwrap().last().unwrap().action, "watch");
+    desk.undo(&mut a, None).unwrap();
+    assert_eq!(desk.history(1).unwrap()[0].action, "revert");
+}
+
+#[test]
+fn a_word_that_is_free_is_for_the_app() {
+    let r = Rig::new("free_word");
+    let build = |list: &[(&str, &str)]| {
+        Port::<App>::new("t", "1", r.dir.join("port"))
+            .options(Options::new().words(list.iter().copied()))
+            .action(read("undo", "").run(|_, _| Ok(json!("mine"))))
+            .action(change("add", "").run(|s: &mut App, _| {
+                s.count += 1;
+                Ok(json!({"ok": 1, "code": "busy"}))
+            }))
+            .action(change("no", "").run(|_, _| Err(Fail::new("busy", "`undo`"))))
+            .build()
+    };
+    let p = build(&[
+        ("undo", "revert"),
+        ("busy", "later"),
+        ("ok", "data"),
+        ("data", "ok"),
+    ])
+    .unwrap();
+    let mut a = r.app();
+    assert_eq!(ok(&p, &mut a, "undo", json!({})), "mine");
+    ok(&p, &mut a, "add", json!({}));
+    ok(&p, &mut a, "revert", json!({}));
+    assert_eq!(r.app().count, 0);
+    let mut line = |action: &str| {
+        let mut out = Vec::new();
+        p.cli(&mut a, [action.to_string()], &mut out).unwrap();
+        asobu_ia_port::serde_json::from_slice::<Value>(&out).unwrap()
+    };
+    let v = line("add");
+    // Two words that swap, and the data untouched.
+    assert_eq!(
+        (&v["data"], &v["ok"]),
+        (&json!(true), &json!({"ok": 1, "code": "busy"}))
+    );
+    let v = line("no");
+    assert_eq!(v["error"], json!({"code": "later", "message": "`undo`"}));
+    for bad in [
+        // `add` is an action of the app.
+        &[("undo", "add")][..],
+        &[("follow", "add")],
+        &[("unod", "x")],
+        &[("undo", "x"), ("undo", "y")],
+        &[("undo", "x"), ("wait", "x")],
+        &[("undo", "wait")],
+        &[("undo", "two words")],
+        &[("undo", "--x")],
+        &[("undo", "")],
+    ] {
+        assert_eq!(build(bad).err().unwrap().code, "invalid_setup", "{bad:?}");
+    }
+    // The same with an argument of the app. The old word is free for it.
+    let with = |new: &'static str, arg: &str| {
+        Port::<App>::new("t", "1", r.dir.join("port"))
+            .options(Options::new().words([("revision", new)]))
+            .action(
+                change("add", "")
+                    .arg(Arg::text(arg))
+                    .run(|_, _| Ok(json!({}))),
+            )
+            .build()
+            .err()
+            .map(|e| e.code.into_owned())
+    };
+    assert_eq!(with("seen", "seen").as_deref(), Some("invalid_setup"));
+    assert_eq!(with("seen", "revision"), None);
 }
 
 #[test]

@@ -106,6 +106,7 @@ pub struct Options {
     pub(crate) call_lasts: Duration,
     pub(crate) secrets_in_calls: bool,
     pub(crate) access: AccessRule,
+    pub(crate) words: Vec<(String, String)>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -125,6 +126,7 @@ impl Default for Options {
             call_lasts: Duration::from_secs(45),
             secrets_in_calls: false,
             access: Box::new(|_| Access::All),
+            words: Vec::new(),
         }
     }
 }
@@ -213,6 +215,33 @@ impl Options {
     /// That name is not checked: this keeps things tidy, it does not protect. Default: all the same.
     pub fn access(mut self, rule: impl Fn(Option<&str>) -> Access + Send + Sync + 'static) -> Self {
         self.access = Box::new(rule);
+        self
+    }
+    /// Other words for what the port says: `.words([("undo", "revert"), ("needs_person", "ask_user")])`.
+    /// Each pair is a word of the port and yours. It can be the name of an action that comes included,
+    /// or `follow`; one of its arguments; a key of an answer; or the code of a failure. It changes
+    /// everywhere it means something, for the command line, MCP and the data of included actions. The
+    /// keys of MCP itself and what your actions return stay as they are.
+    ///
+    /// In Rust, [`Port::call`](crate::Port::call) takes the new names of actions and arguments and
+    /// returns that same data, and requests, history and activity show those names. Codes do not change
+    /// there: a [`Fail`](crate::Fail) and the lists keep the ones of the port. If a failure of yours uses
+    /// one of those codes, the assistant gets your word for it too.
+    ///
+    /// Values are not words: `event`, `class`, `phase` and `warning` say the same as always.
+    ///
+    /// It only changes words: what an action may do stays the same. In `Access::Only`, an included
+    /// action answers to both names; if two of them swap names, or the old one is now an action of
+    /// yours, only to the one that cannot be confused.
+    ///
+    /// Building the port fails if a word is not one of the port's, or if two things would have the
+    /// same name, also with an action or an argument of yours. Default: none.
+    pub fn words<A: Into<String>, B: Into<String>>(
+        mut self,
+        list: impl IntoIterator<Item = (A, B)>,
+    ) -> Self {
+        let list = list.into_iter().map(|(old, new)| (old.into(), new.into()));
+        self.words.extend(list);
         self
     }
 }

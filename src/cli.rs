@@ -1,4 +1,4 @@
-use crate::{Caller, Fail, Port, State, mcp};
+use crate::{Caller, Fail, Port, State};
 use serde_json::{Map, Value};
 use std::{
     io::{self, Write},
@@ -52,7 +52,7 @@ impl<S: State + 'static> Port<S> {
             let own = self.inner.actions.iter().any(|a| a.base.name == action);
             (
                 who,
-                action == "follow" && !own && self.inner.options.follow.on,
+                action == self.inner.options.word("follow") && !own && self.inner.options.follow.on,
                 action,
                 args,
             )
@@ -67,7 +67,11 @@ impl<S: State + 'static> Port<S> {
             Ok((who, _, action, args)) => self.call(app, &who, &action, args),
             Err(e) => Err(e),
         };
-        writeln!(out, "{}", mcp::line(&r))?;
+        writeln!(
+            out,
+            "{}",
+            crate::util::ascii(&self.inner.options.answer(&r))
+        )?;
         out.flush()?;
         Ok(r.is_ok())
     }
@@ -80,7 +84,7 @@ impl<S: State + 'static> Port<S> {
         let (mut name, mut read_only) = (None, false);
         let action = loop {
             match args.next() {
-                None => break "help".to_owned(),
+                None => break self.inner.options.word("help").to_owned(),
                 Some(a) if a == "--read-only" => read_only = true,
                 Some(a) if a == "--name" => {
                     name = Some(

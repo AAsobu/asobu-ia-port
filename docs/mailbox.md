@@ -33,7 +33,9 @@ Everything is UTF-8 JSON. Read and delete only names made of an id and one of th
  "via": "cli", "read_only": false, "action": "add", "args": {"text": "buy milk"}}
 ```
 
-`kind` is `call`, or `look`: the same as `status`, but the window does not write it in its activity list, and the answer also has a `mark` that is different when anything has changed. `wait` and `follow` use it, so it is always the caller who waits.
+`action` and `args` have the names that the app gives them, also for the included ones if it changed them with `words`, and so does the `data` of the answer. Everything else has always the words written here. The caller and the window are the same app: if an update changes names, close the window first.
+
+`kind` is `call`, or `look`: the same as `status`, but the window does not write it in its activity list, and the answer also has a `mark` that is different when anything has changed. Its `action` is always `status`, whatever the app calls it, and the window does not read it. `wait` and `follow` use it, so it is always the caller who waits.
 
 ## An answer
 

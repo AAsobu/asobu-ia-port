@@ -1,10 +1,11 @@
 use crate::{
-    Answer, Fail, RequestInfo,
+    Answer, Fail, RequestInfo, Store,
     desk::{Activity, Connection, HistoryEntry},
     diff::Field,
     util,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::{
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, Write},
@@ -16,10 +17,22 @@ use std::{
 
 const STATE: &str = "state.lock";
 const WINDOW: &str = "window.lock";
-const HISTORY: &str = "history.jsonl";
+/// The names of the fields that needed the person. Always here, with the locks: a store that lost it or
+/// went back to an old one would make undo free.
 const PERMITTED: &str = "permitted.json";
+/// The four things that a [`Store`] can be asked for. Never anything that comes from a call.
+const REQUESTS: &str = "requests";
+const UNDO: &str = "undo";
+const ACTIVITY: &str = "activity";
+const HISTORY: &str = "history";
+/// Changes when something is written in a store: there is no file to look at.
+const STORED: &str = "stored";
+const HISTORY_FILE: &str = "history.jsonl";
+
 const PERMITTED_MAX: usize = 1000;
 const HISTORY_MAX: u64 = 2 << 20;
+/// A store gets all of it each time.
+const HISTORY_STORED: usize = 256 << 10;
 
 /// Everything the port keeps, in one folder. Locks are empty files of their own, because on Windows
 /// a locked file cannot be read.
@@ -28,6 +41,27 @@ pub(crate) struct Files {
     key: String,
     /// Where the lists are if the app keeps its data in memory: they hold parts of it.
     memory: Option<Mutex<Lists>>,
+    store: Option<Box<dyn Store>>,
+}
+/// How a list travels to a store. A file does not need it: it is known by its place.
+#[derive(Serialize, Deserialize)]
+struct Kept<L> {
+    version: u32,
+    name: String,
+    folder: String,
+    list: L,
+}
+/// A store that panics is one that fails: it must not cut a change in half, nor make one that was done
+/// look as if it was not.
+fn careful<T>(f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    catch_unwind(AssertUnwindSafe(f))
+        .unwrap_or_else(|_| Err(io::Error::other("The store panicked.")))
+}
+/// Not being there is not the same as not being understood.
+enum Found<T> {
+    Nothing,
+    Damaged,
+    List(Vec<T>),
 }
 #[derive(Default)]
 pub(crate) struct Lists {
@@ -55,10 +89,18 @@ pub(crate) struct Undo {
     pub person: bool,
     pub action: String,
     pub fields: Vec<Field>,
+    /// Something in it had needed the person, then or before. It goes with the note, in case an old
+    /// one comes back when the list of what was permitted is another.
+    #[serde(default)]
+    pub asked: bool,
 }
 
 impl Files {
-    pub fn open(dir: PathBuf, in_memory: bool) -> Result<Self, Fail> {
+    pub fn open(
+        dir: PathBuf,
+        in_memory: bool,
+        store: Option<Box<dyn Store>>,
+    ) -> Result<Self, Fail> {
         let mut make = fs::DirBuilder::new();
         make.recursive(true);
         #[cfg(unix)]
@@ -71,6 +113,7 @@ impl Files {
             dir,
             key: String::new(),
             memory: in_memory.then(Mutex::default),
+            store,
         };
         let path = files.dir.join("key");
         files.key = match util::read_text(&path)? {
@@ -157,20 +200,60 @@ impl Files {
         held(&self.lock_file(WINDOW)?).map_err(Into::into)
     }
 
+    /// Whose they are, so that what another folder left in the store is not taken for this one's.
+    fn owner(&self) -> String {
+        util::mark(&self.key, &"store".into())
+    }
+    fn find<T: DeserializeOwned>(&self, name: &str) -> Result<Found<T>, Fail> {
+        let Some(store) = &self.store else {
+            return Ok(match util::read(&self.dir.join(format!("{name}.json")))? {
+                None => Found::Nothing,
+                Some(b) => serde_json::from_slice(&b).map_or(Found::Damaged, Found::List),
+            });
+        };
+        let Some(b) = careful(|| store.read(name))? else {
+            return Ok(Found::Nothing);
+        };
+        Ok(match serde_json::from_slice::<Kept<Vec<T>>>(&b) {
+            Ok(k) if k.version == 1 && k.name == name && k.folder == self.owner() => {
+                Found::List(k.list)
+            }
+            _ => Found::Damaged,
+        })
+    }
     /// A list that cannot be understood counts as empty: no permission comes out of it.
     fn list<T: DeserializeOwned>(&self, name: &str) -> Result<Vec<T>, Fail> {
-        Ok(util::read(&self.dir.join(name))?
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default())
+        Ok(match self.find(name)? {
+            Found::List(l) => l,
+            _ => Vec::new(),
+        })
     }
     fn save_list<T: Serialize>(&self, name: &str, list: &[T], sure: bool) -> Result<(), Fail> {
-        let bytes = serde_json::to_vec(list).map_err(|e| Fail::new("io_error", e.to_string()))?;
-        Ok(util::write_whole(&self.dir.join(name), &bytes, sure)?)
+        let bad = |e: serde_json::Error| Fail::new("io_error", e.to_string());
+        let Some(store) = &self.store else {
+            let bytes = serde_json::to_vec(list).map_err(bad)?;
+            let path = self.dir.join(format!("{name}.json"));
+            return Ok(util::write_whole(&path, &bytes, sure)?);
+        };
+        let kept = Kept {
+            version: 1,
+            name: name.into(),
+            folder: self.owner(),
+            list,
+        };
+        let bytes = serde_json::to_vec(&kept).map_err(bad)?;
+        careful(|| store.write(name, &bytes))?;
+        // Only so that the window draws again.
+        let _ = self.stamp(STORED);
+        Ok(())
+    }
+    fn stamp(&self, name: &str) -> io::Result<()> {
+        util::write_whole(&self.dir.join(name), util::random_id().as_bytes(), false)
     }
     pub fn requests(&self) -> Result<Vec<RequestInfo>, Fail> {
         match self.lists() {
             Some(m) => Ok(m.requests.clone()),
-            None => self.list("requests.json"),
+            None => self.list(REQUESTS),
         }
     }
     pub fn save_requests(&self, l: &[RequestInfo]) -> Result<(), Fail> {
@@ -180,24 +263,50 @@ impl Files {
                 m.changes += 1;
                 Ok(())
             }
-            None => self.save_list("requests.json", l, true),
+            None => self.save_list(REQUESTS, l, true),
         }
     }
+    /// When a window opens, every request before it ends: also those from when the app had no store,
+    /// because a process from then may still be running.
+    pub fn end_requests(&self) -> Result<(), Fail> {
+        let old = self.dir.join("requests.json");
+        if self.store.is_some() && self.memory.is_none() && old.try_exists()? {
+            util::write_whole(&old, b"[]", true)?;
+        }
+        self.save_requests(&[])
+    }
     /// Every field that was ever changed with a permission. Undo looks here, because its own list
-    /// forgets. An empty path stands for all of them: too many to list, or a list that cannot be read.
+    /// forgets. An empty path stands for all of them: too many to list, or a list that was lost or cannot be read.
     pub fn permitted(&self) -> Result<Vec<Vec<String>>, Fail> {
         if let Some(m) = self.lists() {
             return Ok(m.permitted.clone());
         }
         Ok(match util::read(&self.dir.join(PERMITTED))? {
-            None => Vec::new(),
             Some(b) => serde_json::from_slice(&b).unwrap_or_else(|_| vec![Vec::new()]),
+            None if self.nothing_to_undo()? => Vec::new(),
+            None => vec![Vec::new()],
+        })
+    }
+    /// From the first change on there is always a list, even if it is empty: so not being there while
+    /// there is something to undo means that it was lost, and that is written down too.
+    fn note_permitted(&self) -> Result<(), Fail> {
+        if self.memory.is_some() || self.dir.join(PERMITTED).try_exists()? {
+            return Ok(());
+        }
+        self.save_permitted(&self.permitted()?)
+    }
+    fn nothing_to_undo(&self) -> Result<bool, Fail> {
+        Ok(match self.find::<Undo>(UNDO)? {
+            Found::Nothing => true,
+            Found::List(l) => l.is_empty(),
+            Found::Damaged => false,
         })
     }
     pub fn add_permitted<'a>(
         &self,
         paths: impl IntoIterator<Item = &'a [String]>,
     ) -> Result<(), Fail> {
+        self.note_permitted()?;
         let mut list = self.permitted()?;
         let old = list.len();
         for path in paths {
@@ -215,12 +324,16 @@ impl Files {
             m.permitted = list;
             return Ok(());
         }
-        self.save_list(PERMITTED, &list, true)
+        self.save_permitted(&list)
+    }
+    fn save_permitted(&self, list: &[Vec<String>]) -> Result<(), Fail> {
+        let b = serde_json::to_vec(list).map_err(|e| Fail::new("io_error", e.to_string()))?;
+        Ok(util::write_whole(&self.dir.join(PERMITTED), &b, true)?)
     }
     pub fn undo(&self) -> Result<Vec<Undo>, Fail> {
         match self.lists() {
             Some(m) => Ok(m.undo.clone()),
-            None => self.list("undo.json"),
+            None => self.list(UNDO),
         }
     }
     pub fn save_undo(&self, l: &[Undo]) -> Result<(), Fail> {
@@ -230,11 +343,14 @@ impl Files {
                 m.changes += 1;
                 Ok(())
             }
-            None => self.save_list("undo.json", l, true),
+            None => {
+                self.note_permitted()?;
+                self.save_list(UNDO, l, true)
+            }
         }
     }
     pub fn activity(&self) -> Result<Vec<Activity>, Fail> {
-        self.list("activity.json")
+        self.list(ACTIVITY)
     }
     /// Repeating the same call only counts it, so that polling does not push everything else out.
     pub fn log_activity(&self, new: Activity, keep: usize) -> Result<(), Fail> {
@@ -255,12 +371,24 @@ impl Files {
             _ => list.push(new),
         }
         list.drain(..list.len().saturating_sub(keep));
-        self.save_list("activity.json", &list, false)
+        self.save_list(ACTIVITY, &list, false)
     }
 
     /// Called with the lock held.
     pub fn log_history(&self, e: &HistoryEntry) -> Result<(), Fail> {
-        let path = self.dir.join(HISTORY);
+        if self.store.is_some() {
+            let mut list: Vec<HistoryEntry> = self.list(HISTORY)?;
+            list.push(e.clone());
+            let size = |e: &HistoryEntry| serde_json::to_vec(e).map_or(0, |b| b.len() + 1);
+            let mut total: usize = list.iter().map(size).sum();
+            let mut old = 0;
+            while total > HISTORY_STORED && old + 1 < list.len() {
+                total -= size(&list[old]);
+                old += 1;
+            }
+            return self.save_list(HISTORY, &list[old..], false);
+        }
+        let path = self.dir.join(HISTORY_FILE);
         if fs::metadata(&path).is_ok_and(|m| m.len() > HISTORY_MAX) {
             fs::rename(&path, self.dir.join("history.old.jsonl"))?;
         }
@@ -275,20 +403,20 @@ impl Files {
     }
     pub fn history(&self, max: usize) -> Result<Vec<HistoryEntry>, Fail> {
         let mut all = Vec::new();
-        for name in ["history.old.jsonl", HISTORY] {
-            let text = util::read_text(&self.dir.join(name))?.unwrap_or_default();
-            all.extend(text.lines().filter_map(|l| serde_json::from_str(l).ok()));
+        if self.store.is_some() {
+            all = self.list(HISTORY)?;
+        } else {
+            for name in ["history.old.jsonl", HISTORY_FILE] {
+                let text = util::read_text(&self.dir.join(name))?.unwrap_or_default();
+                all.extend(text.lines().filter_map(|l| serde_json::from_str(l).ok()));
+            }
         }
         all.drain(..all.len().saturating_sub(max));
         Ok(all)
     }
     /// Lets the window know that the state is not what it read.
     pub fn touch(&self) -> Result<(), Fail> {
-        Ok(util::write_whole(
-            &self.dir.join("last_change"),
-            util::random_id().as_bytes(),
-            false,
-        )?)
+        Ok(self.stamp("last_change")?)
     }
     pub fn last_change(&self) -> Option<String> {
         util::read_text(&self.dir.join("last_change")).ok()?
@@ -299,8 +427,9 @@ impl Files {
             "requests.json",
             "undo.json",
             "activity.json",
-            HISTORY,
+            HISTORY_FILE,
             "connections",
+            STORED,
         ]
         .iter()
         .map(|n| {

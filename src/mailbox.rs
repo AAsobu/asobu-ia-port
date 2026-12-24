@@ -2,7 +2,7 @@
 //! other languages too: keep both the same.
 
 use crate::{
-    Arg, Caller, Desk, Fail, State,
+    Arg, Caller, Desk, Fail, Options, State,
     action::{Action, Builtin, Run},
     files::{Files, Lock, held},
     follow::Look,
@@ -447,11 +447,11 @@ impl<S: State + 'static> Inner<S> {
             .post(who, "look", "status", Map::new())
             .and_then(open_answer)
         {
-            Ok((done, mark)) => Ok(Look::new(done, mark)),
+            Ok((done, mark)) => Ok(Look::new(done, mark, self.quiet_key())),
             Err(e) if e.code == "window_closed" => {
                 let done = self.closed_status();
                 let mark = util::mark(self.files.key(), &done.data);
-                Ok(Look::new(done, mark))
+                Ok(Look::new(done, mark, self.options.word("quiet")))
             }
             Err(e) => Err(e),
         }
@@ -460,7 +460,7 @@ impl<S: State + 'static> Inner<S> {
     fn closed_status(&self) -> Done {
         let e = closed();
         Done {
-            data: json!({
+            data: self.options.said(json!({
                 "phase": "closed",
                 "can_now": {"read": false, "change": false},
                 "cannot_change_because": {"code": e.code, "message": e.message},
@@ -468,7 +468,7 @@ impl<S: State + 'static> Inner<S> {
                 "window_open": false,
                 "waiting_for_person": 0,
                 "data": null,
-            }),
+            })),
             revision: None,
             warning: None,
         }
@@ -545,7 +545,7 @@ impl<S: State + 'static> Inner<S> {
                 }
             }
             match taken {
-                Some(t) if t.elapsed() >= options.call_lasts => return Err(running(&id)),
+                Some(t) if t.elapsed() >= options.call_lasts => return Err(running(&id, options)),
                 None if start.elapsed() >= options.window_answers => {
                     if files.take_back(&id) {
                         return Err(Fail::new(
@@ -557,7 +557,8 @@ impl<S: State + 'static> Inner<S> {
                         return Err(Fail::new(
                             "not_known",
                             format!(
-                                "Another program has the file of this call open, so it is not known whether it will be done. Look before repeating it, or ask for its answer later with `result` and the id {id}."
+                                "Another program has the file of this call open, so it is not known whether it will be done. Look before repeating it, or ask for its answer later with `{}` and the id {id}.",
+                                options.word("result")
                             ),
                         ));
                     }
@@ -602,11 +603,17 @@ impl<S: State + 'static> Inner<S> {
         let Some(b) = util::read(&self.files.letter(id, "taken"))? else {
             // It may have ended between the two looks, or somebody has it open.
             let there = !matches!(self.files.letter(id, "answer").try_exists(), Ok(false));
-            return ready().unwrap_or_else(|| Err(if there { running(id) } else { none() }));
+            return ready().unwrap_or_else(|| {
+                Err(if there {
+                    running(id, &self.options)
+                } else {
+                    none()
+                })
+            });
         };
         let l: Value = serde_json::from_slice(&b).unwrap_or_default();
         if self.files.window_id()?.as_deref() == l["window"].as_str() {
-            return Err(running(id));
+            return Err(running(id, &self.options));
         }
         // It may have answered just before closing.
         ready().unwrap_or_else(|| {
@@ -616,11 +623,12 @@ impl<S: State + 'static> Inner<S> {
     }
 }
 
-fn running(id: &str) -> Fail {
+fn running(id: &str, options: &Options) -> Fail {
     Fail::new(
         "still_running",
         format!(
-            "It started and it has not finished. Do not call it again: ask for its answer later with `result` and the id {id}."
+            "It started and it has not finished. Do not call it again: ask for its answer later with `{}` and the id {id}.",
+            options.word("result")
         ),
     )
 }

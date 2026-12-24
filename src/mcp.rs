@@ -1,6 +1,4 @@
-use crate::{
-    Caller, Connection, Fail, Port, State, action::Run, files::Presence, port::Done, util,
-};
+use crate::{Caller, Connection, Port, State, action::Run, files::Presence, util};
 use serde_json::{Map, Value, json};
 use std::io::{self, BufRead, Read, Write};
 
@@ -177,10 +175,14 @@ impl<S: State + 'static> Session<S> {
         json!({"name": self.port.inner.name, "version": self.port.inner.version})
     }
     fn instructions(&self) -> String {
+        let word = |w| self.port.inner.options.word(w);
         format!(
-            "Controls {} on this computer, under the limits its owner set. Call `status` first; `help` has the guide. \
-             If something answers `needs_person`, tell the person what to accept in the app, and call again once they have.",
-            self.port.inner.name
+            "Controls {} on this computer, under the limits its owner set. Call `{}` first; `{}` has the guide. \
+             If something answers `{}`, tell the person what to accept in the app, and call again once they have.",
+            self.port.inner.name,
+            word("status"),
+            word("help"),
+            word("needs_person")
         )
     }
 
@@ -232,7 +234,7 @@ impl<S: State + 'static> Session<S> {
         {
             return Err(wrong(-32602, e.message.clone()));
         }
-        let v = Done::json(&r);
+        let v = self.port.inner.options.answer(&r);
         Ok(
             json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": r.is_err()}),
         )
@@ -341,9 +343,4 @@ fn skip_line(input: &mut impl BufRead) -> io::Result<()> {
             return Ok(());
         }
     }
-}
-
-/// So that a failure to read arguments looks like any other.
-pub(crate) fn line(r: &Result<Done, Fail>) -> String {
-    util::ascii(&Done::json(r))
 }

@@ -495,6 +495,10 @@ fn waiting_does_not_stop_the_window_nor_fill_its_lists() {
             call(&p, "wait", json!({"seconds": 30, "since": v["mark"]})).unwrap()
         });
         let start = Instant::now();
+        // The window sleeps until it is told that there is something to do.
+        while woken.load(SeqCst) == 0 && start.elapsed() < ms(1000) {
+            thread::sleep(ms(2));
+        }
         let mut longest = Duration::ZERO;
         while !t.is_finished() && start.elapsed() < ms(20_000) {
             let turn = Instant::now();
@@ -974,4 +978,67 @@ fn a_failed_replacement_in_a_state_of_the_app() {
     assert_eq!(run("swap"), "on_purpose");
     assert_eq!(run("up"), "");
     assert_eq!(a.1, 1);
+}
+
+#[test]
+fn other_words_through_the_window() {
+    let r = Rig::new("words");
+    let o = || {
+        Rig::options().words([
+            ("status", "how"),
+            ("phase", "moment"),
+            ("result", "collect"),
+            ("still_running", "not_yet"),
+            ("window_closed", "shut"),
+            ("data", "content"),
+        ])
+    };
+    // Only the slow call is made by one that gives up soon.
+    let (p, hasty) = (r.port(o()), r.port(o().call_lasts(ms(100))));
+    let by = |p: &Port<App>, args: &[&str]| -> Value {
+        let mut out = Vec::new();
+        p.cli(&mut app(), args.iter().map(|a| a.to_string()), &mut out)
+            .unwrap();
+        from_slice(&out).unwrap()
+    };
+    let line = |args: &[&str]| by(&p, args);
+    // Closed, the answer is made here; open, by the window. Both say the same words.
+    let v = line(&["how"]);
+    assert_eq!(v["content"]["moment"], "closed");
+    assert_eq!(v["content"]["cannot_change_because"]["code"], "shut");
+    assert_eq!(line(&["show"])["error"]["code"], "shut");
+    let desk = r.port(o()).desk().unwrap();
+    let end = AtomicBool::new(false);
+    thread::scope(|s| {
+        s.spawn(|| {
+            let mut a = app();
+            while !end.load(Relaxed) {
+                desk.serve(&mut a).unwrap();
+                thread::sleep(ms(2));
+            }
+        });
+        let how = line(&["how"]);
+        let wait = line(&["wait", "seconds=1"]);
+        let slow = by(&hasty, &["slow", "ms=1000"]);
+        let said = slow["error"]["message"].as_str().unwrap_or_default();
+        let id = said.rsplit(' ').next().unwrap().trim_end_matches('.');
+        let late = (0..500)
+            .map(|_| {
+                thread::sleep(ms(20));
+                line(&["collect", &format!("id={id}")])
+            })
+            .find(|v| v["error"]["code"] != "not_yet")
+            .unwrap_or_default();
+        end.store(true, Relaxed);
+        assert_eq!(how["content"]["moment"], "standby");
+        assert_eq!(wait["content"]["how"]["moment"], "standby");
+        assert_eq!(slow["error"]["code"], "not_yet");
+        assert!(
+            slow["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("`collect`")
+        );
+        assert_eq!(late["content"], "done");
+    });
 }

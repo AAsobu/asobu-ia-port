@@ -1,5 +1,5 @@
 use crate::{
-    Caller, Connection, Fail, Port, State,
+    Caller, Connection, Fail, Options, Port, State,
     action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
@@ -22,8 +22,9 @@ pub(crate) struct Look {
 }
 
 impl Look {
-    pub fn new(done: Done, mark: String) -> Self {
-        let quiet = done.data.get("quiet").cloned().unwrap_or_default();
+    /// `key` is how the quiet data is called in there.
+    pub fn new(done: Done, mark: String, key: &str) -> Self {
+        let quiet = done.data.get(key).cloned().unwrap_or_default();
         Self { done, mark, quiet }
     }
 }
@@ -32,13 +33,20 @@ impl<S: State + 'static> Inner<S> {
     /// An app can have a `status` of its own, and not only for reading: that one is not run to look.
     fn looks_with(&self) -> Option<&Action<S>> {
         self.actions.iter().find(|a| {
-            a.base.name == Builtin::Status.name()
+            a.base.name == self.options.word(Builtin::Status.name())
                 && matches!(a.run, Run::Read(_) | Run::Builtin(_))
                 && a.check(Map::new(), &self.options).is_ok()
         })
     }
+    /// What a `status` of the app says is in its own words.
+    pub(crate) fn quiet_key(&self) -> &str {
+        match self.looks_with().map(|a| &a.run) {
+            Some(Run::Read(_)) => "quiet",
+            _ => self.options.word("quiet"),
+        }
+    }
     pub(crate) fn look(&self, app: &mut S, who: &Caller) -> Result<Look, Fail> {
-        let included = Action::builtin(Builtin::Status);
+        let included = Action::builtin(Builtin::Status, &self.options);
         let a = self.looks_with().unwrap_or(&included);
         self.admit(who, a, Map::new())?;
         if self.away(app) {
@@ -60,7 +68,7 @@ impl<S: State + 'static> Inner<S> {
         let (answers, last_change) = around;
         let mut still = done.data.clone();
         if let Some(m) = still.as_object_mut() {
-            m.remove("quiet");
+            m.remove(self.quiet_key());
         }
         let revision = done.revision.clone().or_else(|| {
             // Not offered to the assistant, but it still tells one state from another.
@@ -69,7 +77,7 @@ impl<S: State + 'static> Inner<S> {
                 .or_else(|| last_change.map(Value::from))
         });
         let mark = util::mark(self.files.key(), &json!([still, revision, answers]));
-        Ok(Look::new(done, mark))
+        Ok(Look::new(done, mark, self.quiet_key()))
     }
 
     /// What can change without this process doing anything: the answers of the person, and the last
@@ -90,7 +98,8 @@ impl<S: State + 'static> Inner<S> {
         who: &Caller,
         args: &Map<String, Value>,
     ) -> Result<Done, Fail> {
-        let seconds = args.get("seconds").and_then(Value::as_u64);
+        let word = |w| self.options.word(w);
+        let seconds = args.get(word("seconds")).and_then(Value::as_u64);
         // The window itself never waits: it would stop.
         let window = S::in_memory() && !self.away(app);
         let seconds = if who.can_wait && !window {
@@ -100,7 +109,7 @@ impl<S: State + 'static> Inner<S> {
         };
         let end = Instant::now() + Duration::from_secs(seconds);
         let mut now = self.look(app, who)?;
-        let since = match args.get("since").and_then(Value::as_str) {
+        let since = match args.get(word("since")).and_then(Value::as_str) {
             Some(s) => s.to_owned(),
             None => now.mark.clone(),
         };
@@ -108,7 +117,7 @@ impl<S: State + 'static> Inner<S> {
             let left = end.saturating_duration_since(Instant::now());
             if now.mark != since || left.is_zero() {
                 return Ok(Done {
-                    data: json!({"changed": now.mark != since, "mark": now.mark, "status": now.done.data}),
+                    data: json!({word("changed"): now.mark != since, word("mark"): now.mark, word("status"): now.done.data}),
                     ..now.done
                 });
             }
@@ -134,15 +143,15 @@ impl<S: State + 'static> Port<S> {
     ) -> io::Result<bool> {
         let i = &*self.inner;
         let times: &Follow = &i.options.follow;
-        let included = Action::builtin(Builtin::Status);
+        let included = Action::builtin(Builtin::Status, &i.options);
         let status = i.looks_with().unwrap_or(&included);
-        let first =
-            seconds(args, times.longest).and_then(|t| i.admit(who, status, Map::new()).map(|_| t));
+        let first = seconds(args, times.longest, &i.options)
+            .and_then(|t| i.admit(who, status, Map::new()).map(|_| t));
         let entry = Activity {
             at: util::now(),
             by: who.shown().into(),
             via: who.via.clone(),
-            action: "follow".into(),
+            action: i.options.word("follow").into(),
             error: first.as_ref().err().map(|e| e.code.to_string()),
             times: 1,
         };
@@ -151,7 +160,7 @@ impl<S: State + 'static> Port<S> {
         let time = match first {
             Ok(x) => x,
             Err(e) => {
-                out(&event("error", &Err(e)))?;
+                out(&event("error", &Err(e), &i.options))?;
                 return Ok(false);
             }
         };
@@ -164,12 +173,12 @@ impl<S: State + 'static> Port<S> {
         // What was told last: the mark, and the quiet data.
         let mut seen = match i.look(app, who) {
             Ok(l) => {
-                out(&event("start", &Ok(l.done)))?;
+                out(&event("start", &Ok(l.done), &i.options))?;
                 (l.mark, l.quiet)
             }
             Err(e) => {
                 let mark = format!("error {}", e.code);
-                out(&event("error", &Err(e)))?;
+                out(&event("error", &Err(e), &i.options))?;
                 (mark, Value::Null)
             }
         };
@@ -177,7 +186,9 @@ impl<S: State + 'static> Port<S> {
         loop {
             let left = time.saturating_sub(start.elapsed());
             if left.is_zero() {
-                out(&json!({"ok": true, "event": "end", "at": util::now(), "because": "time"}))?;
+                out(&i.options.outside(
+                    json!({"ok": true, "event": "end", "at": util::now(), "because": "time"}),
+                ))?;
                 return Ok(true);
             }
             sleep(times.check.min(left));
@@ -204,35 +215,44 @@ impl<S: State + 'static> Port<S> {
                 }
             };
             if !what.is_empty() {
-                out(&event(what, &r))?;
+                out(&event(what, &r, &i.options))?;
                 (sent, sent_data) = (Instant::now(), Instant::now());
             } else if sent.elapsed() >= times.alive {
-                out(&json!({"ok": true, "event": "alive", "at": util::now()}))?;
+                out(&i
+                    .options
+                    .outside(json!({"ok": true, "event": "alive", "at": util::now()})))?;
                 sent = Instant::now();
             }
         }
     }
 }
 
-fn event(what: &str, r: &Result<Done, Fail>) -> Value {
+fn event(what: &str, r: &Result<Done, Fail>, options: &Options) -> Value {
     let mut v = Done::json(r);
     v["event"] = what.into();
     v["at"] = util::now().into();
-    v
+    options.outside(v)
 }
 
-fn seconds(args: &Map<String, Value>, longest: Duration) -> Result<Duration, Fail> {
-    let max = longest.as_secs().max(1);
+fn seconds(
+    args: &Map<String, Value>,
+    longest: Duration,
+    options: &Options,
+) -> Result<Duration, Fail> {
+    let (max, name) = (longest.as_secs().max(1), options.word("seconds"));
     let bad = || {
         Fail::new(
             "invalid_argument",
-            format!("`follow` takes only `seconds`, from 1 to {max}."),
+            format!(
+                "`{}` takes only `{name}`, from 1 to {max}.",
+                options.word("follow")
+            ),
         )
     };
-    if args.keys().any(|k| k != "seconds") {
+    if args.keys().any(|k| k != name) {
         return Err(bad());
     }
-    match args.get("seconds") {
+    match args.get(name) {
         None => Ok(longest),
         Some(v) => v
             .as_u64()

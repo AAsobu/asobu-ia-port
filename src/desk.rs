@@ -120,7 +120,7 @@ impl<S: State + 'static> Desk<S> {
             (lock, files.window()?)
         };
         files.forget_lists();
-        files.save_requests(&[])?;
+        files.end_requests()?;
         let serving = if S::in_memory() {
             Some(Mutex::new(Serving::start(files)?))
         } else {
@@ -206,9 +206,10 @@ impl<S: State + 'static> Desk<S> {
     pub fn undo(&self, app: &mut S, id: Option<&str>) -> Result<Vec<String>, Fail> {
         self.port.inner.adopt(app)?;
         let (none, chosen) = (Map::new(), RefCell::default());
+        let word = self.port.inner.options.word("undo");
         let job = Job {
             undoing: Some(&chosen),
-            ..person("undo", &none)
+            ..person(word, &none)
         };
         Ok(self.port.inner.undo(app, job, id)?.value)
     }

@@ -28,7 +28,9 @@ mod port;
 mod requests;
 mod saved;
 mod state;
+mod store;
 mod util;
+mod words;
 
 pub use action::{Action, Arg, Ask, Asked, Call, Change, Read, ask, change, person_only, read};
 pub use desk::{Activity, Connection, Desk, HistoryEntry, Mark, UndoInfo};
@@ -40,6 +42,7 @@ pub use port::{Builder, Caller, Done, Port};
 pub use requests::{Answer, Request, RequestInfo};
 pub use saved::Saved;
 pub use state::{Phase, Revision, State, Status};
+pub use store::Store;
 pub use util::visible;
 
 /// Used in every signature that takes or returns JSON.

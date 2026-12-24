@@ -71,8 +71,8 @@ impl Arg {
     pub fn texts(name: &str) -> Self {
         Self::new(name, Kind::Texts)
     }
-    pub(crate) fn revision(required: bool) -> Self {
-        let a = Self::new("revision", Kind::Revision)
+    pub(crate) fn revision(name: &str, required: bool) -> Self {
+        let a = Self::new(name, Kind::Revision)
             .help("The revision you last read. The change is refused if the state changed since.");
         Self { required, ..a }
     }
@@ -302,6 +302,15 @@ pub(crate) enum Builtin {
     Result,
 }
 impl Builtin {
+    pub const ALL: [Self; 7] = [
+        Self::Help,
+        Self::Status,
+        Self::Requests,
+        Self::Changes,
+        Self::Undo,
+        Self::Wait,
+        Self::Result,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Self::Help => "help",
@@ -329,7 +338,9 @@ pub struct Action<S> {
     pub(crate) run: Run<S>,
 }
 impl<S> Action<S> {
-    pub(crate) fn builtin(b: Builtin) -> Self {
+    pub(crate) fn builtin(b: Builtin, options: &Options) -> Self {
+        let word = |w| options.word(w);
+        let text;
         let help = match b {
             Builtin::Help => "How this app works: its guide and every action.",
             Builtin::Status => "What the app is doing now, and whether it can be changed.",
@@ -341,40 +352,43 @@ impl<S> Action<S> {
                 "Undoes the last change made by an assistant, or the one you name. It never touches a field that changed later."
             }
             Builtin::Result => {
-                "The answer of a call that said `still_running`. It can be read once."
+                text = format!(
+                    "The answer of a call that said `{}`. It can be read once.",
+                    word("still_running")
+                );
+                &text
             }
             Builtin::Wait => {
                 "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of asking again and again."
             }
         };
-        let mut base = Base::new(b.name(), help);
+        let mut base = Base::new(word(b.name()), help);
         if b == Builtin::Result {
-            base.args.push(
-                Arg::text("id")
-                    .required()
-                    .max(64)
-                    .help("The one that came with `still_running`."),
-            );
+            base.args
+                .push(Arg::text(word("id")).required().max(64).help(&format!(
+                    "The one that came with `{}`.",
+                    word("still_running")
+                )));
         }
         if b == Builtin::Wait {
             base.args.push(
-                Arg::integer("seconds")
+                Arg::integer(word("seconds"))
                     .min(1)
                     .max(WAIT_MAX)
                     .help(&format!("How long at most. Without it, {WAIT_DEFAULT}.")),
             );
-            base.args.push(
-                Arg::text("since")
-                    .max(64)
-                    .help("The `mark` of the last `wait`, so that nothing in between is missed."),
-            );
+            base.args
+                .push(Arg::text(word("since")).max(64).help(&format!(
+                    "The `{}` of the last `{}`, so that nothing in between is missed.",
+                    word("mark"),
+                    word("wait")
+                )));
         }
         if b == Builtin::Undo {
-            base.args.push(
-                Arg::text("id")
-                    .max(64)
-                    .help("From `changes`. Without it, the last one."),
-            );
+            base.args.push(Arg::text(word("id")).max(64).help(&format!(
+                "From `{}`. Without it, the last one.",
+                word("changes")
+            )));
         }
         Self {
             base,
@@ -439,7 +453,7 @@ impl<S> Action<S> {
                 None if a.required && a.kind == Kind::Revision => {
                     return Err(Fail::new(
                         "revision_needed",
-                        "Read first, and send the `revision` you got.",
+                        format!("Read first, and send the `{}` you got.", a.name),
                     ));
                 }
                 None if a.required => return Err(missing(&a.name)),
@@ -465,14 +479,9 @@ impl<S> Action<S> {
             .collect()
     }
     /// Mistakes in the declaration, found when the app starts and not when an assistant calls.
-    pub(crate) fn mistake(&self) -> Option<String> {
+    pub(crate) fn mistake(&self, options: &Options) -> Option<String> {
         let name = &self.base.name;
-        let good = |s: &str| {
-            !s.is_empty()
-                && s.len() <= 64
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
-        };
+        let good = good_name;
         if !good(name) {
             return Some(format!(
                 "`{name}`: a name takes 1 to 64 letters without accents, digits, `_`, `-` or `.`."
@@ -485,7 +494,7 @@ impl<S> Action<S> {
                     a.name
                 ));
             }
-            if ["revision", "reason"].contains(&a.name.as_str()) {
+            if [options.word("revision"), options.word("reason")].contains(&a.name.as_str()) {
                 return Some(format!("`{name}`: the port already uses `{}`.", a.name));
             }
             if self.base.args[..i].iter().any(|b| b.name == a.name) {
@@ -499,6 +508,13 @@ impl<S> Action<S> {
         }
         None
     }
+}
+
+pub(crate) fn good_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
 }
 
 pub(crate) struct Base {
