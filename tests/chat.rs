@@ -93,6 +93,13 @@ impl Rig {
                 a.items.clear();
                 Ok(json!({}))
             }))
+            .action(change("big", "").run(|a: &mut App, c| {
+                if c.request(Request::new("All of it"))? != asobu_ia_port::Answer::Accepted {
+                    return Err(Fail::new("too_big", "The person has to allow it."));
+                }
+                a.items.clear();
+                Ok(json!({}))
+            }))
             .action(change("or_else", "").run(|a: &mut App, c| {
                 let answer = c.request(Request::new("Maybe"))?;
                 a.items.push(format!("{answer:?}"));
@@ -556,4 +563,19 @@ fn off_by_default() {
         (h.len(), h[0].action.as_str(), &h[0].yes_in),
         (2, "old", &None)
     );
+}
+
+/// Like with a window: what the app says meanwhile does not take the question away.
+#[test]
+fn a_question_is_sent_whatever_code_the_app_uses() {
+    let r = Rig::new("own_code");
+    let mut c = r.chat();
+    let q = c.call("big", json!({}));
+    assert!(asks(&q), "{q}");
+    assert_eq!(c.items(), 2);
+    assert_eq!(code(&c.back("big", json!({}), &q, yes())), "ok");
+    assert_eq!(c.items(), 0);
+    let q = c.call("big", json!({}));
+    let no = json!({"action": "decline"});
+    assert_eq!(code(&c.back("big", json!({}), &q, no)), "too_big");
 }

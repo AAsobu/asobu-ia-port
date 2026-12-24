@@ -125,7 +125,7 @@ impl Chat {
         asking
     }
 
-    /// If the call ended because it needs the person, what to send so that they are asked.
+    /// If the call failed after asking the person, what to send so that they are asked.
     pub fn ask(
         &mut self,
         asking: Asking,
@@ -134,10 +134,9 @@ impl Chat {
         error: Option<&Fail>,
     ) -> Option<Value> {
         let (question, message) = asking.question.into_inner()?;
-        if error.is_none_or(|e| e.code != "needs_person") {
-            // The app did something else instead, so there is nothing to ask.
-            return None;
-        }
+        // If it went well, the app did something else instead and there is nothing to ask. If not, its
+        // code can be any: an action can look at the answer by itself.
+        error?;
         let id = util::random_id();
         self.sent.push(Sent {
             id: id.clone(),
