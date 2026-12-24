@@ -232,7 +232,10 @@ pub(crate) fn tidied(files: &Files, options: &Options) -> Result<Vec<RequestInfo
 /// Everything that was asked and answered ends, but not what the person never wants to be asked.
 pub(crate) fn end_answers(files: &Files) -> Result<(), Fail> {
     // If it cannot be read, an old yes could be there. Without the blocks, it only asks again.
-    let mut list = files.requests().unwrap_or_default();
+    let mut list = match files.requests() {
+        Err(e) if e.code == "other_version" => return Err(e),
+        l => l.unwrap_or_default(),
+    };
     list.retain(RequestInfo::is_block);
     files.save_requests(&list)
 }

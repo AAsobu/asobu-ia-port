@@ -5,6 +5,7 @@ use crate::{
     util,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::{
     fs::{self, File, OpenOptions, TryLockError},
@@ -28,6 +29,11 @@ const HISTORY: &str = "history";
 /// Changes when something is written in a store: there is no file to look at.
 const STORED: &str = "stored";
 const HISTORY_FILE: &str = "history.jsonl";
+/// The version of all that is in the folder, a space and 32 letters. Every version has to keep that first
+/// number there: it is how the others know that the rest is not for them.
+const KEY: &str = "key";
+/// Another one for any change after which this version could misread something.
+const VERSION: u32 = 1;
 
 const PERMITTED_MAX: usize = 1000;
 const HISTORY_MAX: u64 = 2 << 20;
@@ -46,7 +52,9 @@ pub(crate) struct Files {
 /// How a list travels to a store. A file does not need it: it is known by its place.
 #[derive(Serialize, Deserialize)]
 struct Kept<L> {
-    version: u32,
+    /// Of any kind: another version could write it in another way.
+    #[serde(default)]
+    version: Value,
     name: String,
     folder: String,
     list: L,
@@ -101,6 +109,8 @@ impl Files {
         in_memory: bool,
         store: Option<Box<dyn Store>>,
     ) -> Result<Self, Fail> {
+        // Before touching anything.
+        let there = read_key(&dir)?;
         let mut make = fs::DirBuilder::new();
         make.recursive(true);
         #[cfg(unix)]
@@ -115,16 +125,19 @@ impl Files {
             memory: in_memory.then(Mutex::default),
             store,
         };
-        let path = files.dir.join("key");
-        files.key = match util::read_text(&path)? {
-            Some(k) if !k.is_empty() => k,
-            _ => {
+        files.key = match there {
+            Some(k) => k,
+            None => {
                 let _lock = files.lock()?;
-                match util::read_text(&path)? {
-                    Some(k) if !k.is_empty() => k,
-                    _ => {
-                        let k = util::random_id();
-                        util::write_whole(&path, k.as_bytes(), true)?;
+                match read_key(&files.dir)? {
+                    Some(k) => k,
+                    None => {
+                        let (k, path) = (util::random_id(), files.dir.join(KEY));
+                        // With another key no request that is there matches, so none is a yes.
+                        if let Some(b) = util::read(&path)? {
+                            files.put_aside(KEY, &b)?;
+                        }
+                        util::write_whole(&path, format!("{VERSION} {k}").as_bytes(), true)?;
                         k
                     }
                 }
@@ -197,7 +210,10 @@ impl Files {
     pub fn lock(&self) -> Result<Lock, Fail> {
         // With the data in memory only the window comes here, and it cannot stop.
         let long = if self.memory.is_some() { 100 } else { 5000 };
-        self.wait_lock(STATE, Duration::from_millis(long))
+        let lock = self.wait_lock(STATE, Duration::from_millis(long))?;
+        // A newer program may have taken the folder while this one was open.
+        read_key(&self.dir)?;
+        Ok(lock)
     }
     /// Held by the window while it is open. Take [`Files::lock`] first, unless the lists are in memory.
     pub fn window(&self) -> Result<Lock, Fail> {
@@ -216,21 +232,40 @@ impl Files {
         util::mark(&self.key, &"store".into())
     }
     fn find<T: DeserializeOwned>(&self, name: &str) -> Result<Found<T>, Fail> {
+        read_key(&self.dir)?;
         let Some(store) = &self.store else {
-            return Ok(match util::read(&self.dir.join(format!("{name}.json")))? {
-                None => Found::Nothing,
-                Some(b) => serde_json::from_slice(&b).map_or(Found::Damaged, Found::List),
-            });
+            let file = format!("{name}.json");
+            let Some(b) = util::read(&self.dir.join(&file))? else {
+                return Ok(Found::Nothing);
+            };
+            if let Ok(l) = serde_json::from_slice(&b) {
+                return Ok(Found::List(l));
+            }
+            // The next one takes its place.
+            self.put_aside(&file, &b)?;
+            return Ok(Found::Damaged);
         };
         let Some(b) = careful(|| store.read(name))? else {
             return Ok(Found::Nothing);
         };
-        Ok(match serde_json::from_slice::<Kept<Vec<T>>>(&b) {
-            Ok(k) if k.version == 1 && k.name == name && k.folder == self.owner() => {
-                Found::List(k.list)
-            }
-            _ => Found::Damaged,
-        })
+        let Ok(k) = serde_json::from_slice::<Kept<Value>>(&b) else {
+            return Ok(Found::Damaged);
+        };
+        if k.name != name || k.folder != self.owner() {
+            return Ok(Found::Damaged);
+        }
+        if k.version != VERSION {
+            return Err(other_version("What the store has"));
+        }
+        Ok(serde_json::from_value(k.list).map_or(Found::Damaged, Found::List))
+    }
+    /// Keeps what cannot be understood, the last one of each name.
+    fn put_aside(&self, file: &str, bytes: &[u8]) -> io::Result<()> {
+        let path = self.dir.join(format!("{file}.damaged"));
+        if util::read(&path)?.as_deref() == Some(bytes) {
+            return Ok(());
+        }
+        util::write_whole(&path, bytes, true)
     }
     /// A list that cannot be understood counts as empty: no permission comes out of it.
     fn list<T: DeserializeOwned>(&self, name: &str) -> Result<Vec<T>, Fail> {
@@ -247,7 +282,7 @@ impl Files {
             return Ok(util::write_whole(&path, &bytes, sure)?);
         };
         let kept = Kept {
-            version: 1,
+            version: Value::from(VERSION),
             name: name.into(),
             folder: self.owner(),
             list,
@@ -283,6 +318,13 @@ impl Files {
         let old = self.dir.join("requests.json");
         if self.store.is_some() && self.memory.is_none() && old.try_exists()? {
             util::write_whole(&old, b"[]", true)?;
+        }
+        // Only to see whose it is: if it cannot be read, an old yes could be there.
+        if self.memory.is_none()
+            && let Err(e) = self.find::<RequestInfo>(REQUESTS)
+            && e.code == "other_version"
+        {
+            return Err(e);
         }
         self.save_requests(&[])
     }
@@ -504,6 +546,36 @@ impl Files {
     pub fn waiting(list: &[RequestInfo]) -> usize {
         list.iter().filter(|r| r.answer == Answer::Pending).count()
     }
+}
+
+/// The key of a folder, or `None` if it has no good one. Fails if another version wrote it: then nothing
+/// in it is read, and so no permission comes out of it, and nothing is written.
+fn read_key(dir: &Path) -> Result<Option<String>, Fail> {
+    let Some(text) = util::read_text(&dir.join(KEY))? else {
+        return Ok(None);
+    };
+    let (version, key) = match text.split_once(' ') {
+        Some((v, k)) => (v.parse::<i64>().ok(), k),
+        // Before there were versions.
+        None if util::is_id(&text) => (Some(0), ""),
+        None => (None, ""),
+    };
+    match version {
+        Some(v) if v == i64::from(VERSION) => Ok(util::is_id(key).then(|| key.to_owned())),
+        Some(_) => Err(other_version(&format!(
+            "`{}`",
+            util::visible(&dir.display().to_string())
+        ))),
+        None => Ok(None),
+    }
+}
+fn other_version(what: &str) -> Fail {
+    Fail::new(
+        "other_version",
+        format!(
+            "{what} was written by another version of this app. Nothing was done, and nothing in it was used or changed. Use that version. If you do not need its undo and history, close the app and remove it: the app's own data is not there."
+        ),
+    )
 }
 
 /// Whether somebody holds it. Several can look at once.

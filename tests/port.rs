@@ -3521,3 +3521,150 @@ fn help_asks_for_a_revision_only_if_it_is_used() {
     assert!(rules(options()).contains("`revision`"));
     assert!(!rules(options().revision(RevisionCheck::Off)).contains("`revision`"));
 }
+
+#[test]
+fn a_folder_of_another_version_is_left_alone() {
+    let r = Rig::new("other_version");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "add", json!({"item": "x"})), "ok");
+    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "needs_person");
+    desk.accept(&desk.requests().unwrap()[0].id).unwrap();
+    let key = r.dir.join("port/key");
+    let ours = fs::read_to_string(&key).unwrap();
+    let id = ours.strip_prefix("1 ").expect("the version goes first");
+    // All of it but the empty files of the locks.
+    let all = |r: &Rig| {
+        let l = fs::read_dir(r.dir.join("port"))
+            .unwrap()
+            .map(|e| e.unwrap());
+        let l =
+            l.filter(|e| e.path().is_file() && e.path().extension().is_none_or(|x| x != "lock"));
+        let mut l: Vec<_> = l
+            .map(|e| (e.file_name(), fs::read(e.path()).unwrap()))
+            .collect();
+        l.sort();
+        l
+    };
+    let open = || Port::<App>::new("t", "1", r.dir.join("port")).build();
+    let others = ["2", "10", "0", "-1"].map(|v| format!("{v} {id}"));
+    for other in others.into_iter().chain([id.into(), "2 {}".into()]) {
+        fs::write(&key, &other).unwrap();
+        let before = all(&r);
+        let e = open().err().expect("another version");
+        assert_eq!(e.code, "other_version", "{other}");
+        assert!(e.message.contains("port"), "it says which folder: {e}");
+        // Nor does a program that was already open go on, with a yes that is there.
+        assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "other_version");
+        assert_eq!(
+            code_or_ok(&p, &mut a, "add", json!({"item": "y"})),
+            "other_version"
+        );
+        assert_eq!(
+            code_or_ok(&p, &mut a, "requests", json!({})),
+            "other_version"
+        );
+        assert!(desk.accept("x").is_err() && desk.requests().is_err());
+        let mine = desk.change(&mut a, "mine", |a| {
+            a.items.clear();
+            Ok(())
+        });
+        assert_eq!(mine.unwrap_err().code, "other_version");
+        assert_eq!(before, all(&r), "{other}");
+    }
+    assert_eq!(
+        r.app().items,
+        ["x"],
+        "the data of the app is not of the port"
+    );
+    fs::write(&key, &ours).unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "ok");
+}
+
+#[test]
+fn a_list_of_another_version_in_a_store_is_left_alone() {
+    for (n, other) in [json!(2), json!(0), json!(-1), json!("2"), Value::Null]
+        .iter()
+        .enumerate()
+    {
+        for list in ["requests", "undo", "activity", "history"] {
+            let (r, s) = (Rig::new(&format!("store_version_{n}")), Shelf::default());
+            let (p, mut a) = (r.port_in(&s), r.app());
+            let desk = p.desk().unwrap();
+            ok(&p, &mut a, "bump", json!({}));
+            assert_eq!(code_or_ok(&p, &mut a, "fire", json!({})), "needs_person");
+            yes(&desk);
+            let mut v: Value = serde_json::from_slice(&s.now().there[list]).unwrap();
+            v["version"] = other.clone();
+            if other.is_null() {
+                v.as_object_mut().unwrap().remove("version");
+            }
+            let bytes = serde_json::to_vec(&v).unwrap();
+            s.now().there.insert(list.into(), bytes.clone());
+            let fired = usize::from(list != "requests");
+            let got = code_or_ok(&p, &mut a, "fire", json!({}));
+            assert_eq!(got == "ok", fired == 1, "{list} {other}: {got}");
+            assert_eq!(r.fired.load(SeqCst), fired);
+            let got = code_or_ok(&p, &mut a, "bump", json!({}));
+            assert_eq!(got == "ok", list != "undo", "{list} {other}: {got}");
+            // Nor when a window closes and another opens.
+            drop(desk);
+            assert_eq!(p.desk().is_ok(), list != "requests");
+            assert_eq!(s.now().there[list], bytes, "{list} {other}");
+        }
+    }
+}
+
+#[test]
+fn a_damaged_key_does_not_stop_the_app() {
+    let r = Rig::new("damaged_key");
+    let key = r.dir.join("port/key");
+    drop(r.port());
+    let ours = fs::read_to_string(&key).unwrap();
+    let mut a = r.app();
+    for bad in ["", "1 ", "1", &ours[..20], &ours[2..20], "x y", "\0\0"] {
+        fs::write(&key, &ours).unwrap();
+        let old = r.port();
+        let desk = old.desk().unwrap();
+        assert_eq!(code_or_ok(&old, &mut a, "wipe", json!({})), "needs_person");
+        desk.accept(&desk.requests().unwrap()[0].id).unwrap();
+        fs::write(&key, bad).unwrap();
+        let p = r.port();
+        assert_eq!(
+            code_or_ok(&p, &mut a, "wipe", json!({})),
+            "needs_person",
+            "{bad}"
+        );
+        assert_eq!(code_or_ok(&p, &mut a, "add", json!({"item": "x"})), "ok");
+        assert_ne!(fs::read_to_string(&key).unwrap(), ours);
+        assert_eq!(
+            fs::read_to_string(r.dir.join("port/key.damaged")).unwrap(),
+            bad
+        );
+    }
+}
+
+#[test]
+fn what_is_damaged_is_kept_aside() {
+    let r = Rig::new("damaged_aside");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "add", json!({"item": "x"})), "ok");
+    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "needs_person");
+    desk.accept(&desk.requests().unwrap()[0].id).unwrap();
+    let file = |f: &str| r.dir.join("port").join(f);
+    for f in ["requests.json", "undo.json", "activity.json"] {
+        let all = fs::read(file(f)).unwrap();
+        fs::write(file(f), &all[..all.len() / 2]).unwrap();
+        assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "needs_person");
+        assert_eq!(code_or_ok(&p, &mut a, "add", json!({"item": "x"})), "ok");
+        let kept = fs::read(file(&format!("{f}.damaged"))).unwrap();
+        assert_eq!(kept, all[..all.len() / 2], "{f}");
+        assert!(serde_json::from_slice::<Value>(&fs::read(file(f)).unwrap()).is_ok());
+    }
+    // Also if the first to find it is a window that opens.
+    drop(desk);
+    fs::write(file("requests.json"), "[{").unwrap();
+    let _desk = p.desk().unwrap();
+    assert_eq!(fs::read(file("requests.json.damaged")).unwrap(), b"[{");
+}
