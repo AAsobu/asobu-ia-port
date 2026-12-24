@@ -124,7 +124,7 @@ For what does not live in your state, such as opening a program, add `.outside_s
 | `Arg::texts("a")` | `call.texts("a")`, empty if it was not sent |
 
 - Add `.required()`, `.secret()`, `.help("...")`, `.min(1)` and `.max(200)`. Limits are included, and count letters or items where it is not a number. They take whole numbers of up to 32 bits, or `f64`.
-- For an optional argument, `call.get("a")` gives `None` when it is missing, and the others fail with `missing_argument`.
+- For an optional argument, `call.get("a")` gives `None` when it is missing. `text`, `integer` and `number` fail with `missing_argument`.
 - To refuse, return `Err(Fail::new("no_such_note", "There is no note 7."))`. The assistant sees both; choose any code. Nothing is saved.
 
 ## What it does not protect from

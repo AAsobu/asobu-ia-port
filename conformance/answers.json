@@ -62,6 +62,13 @@
   {"person": "looks", "sees": []},
   {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
 ]},
+{"name": "what comes first when several things are wrong", "app": {"revision_needed": true, "working": true}, "steps": [
+  {"ai": ["--read-only", "print", "other=1"], "gets": {"error": {"code": "person_only"}}},
+  {"ai": ["--read-only", "add", "other=1"], "gets": {"error": {"code": "read_only_connection"}}},
+  {"ai": ["add", "other=1"], "gets": {"error": {"code": "unknown_argument"}}},
+  {"ai": ["add", "text=b"], "gets": {"error": {"code": "revision_needed"}}},
+  {"ai": ["add", "text=b", "revision=never seen"], "gets": {"error": {"code": "job_running"}}}
+]},
 {"name": "an action that fails leaves everything as it was", "app": {"notes": ["a"]}, "steps": [
   {"ai": ["list"], "gets": {"revision": {"$save": "r"}}},
   {"ai": ["broken"], "gets": {"ok": false, "error": {"code": "on_purpose"}}},

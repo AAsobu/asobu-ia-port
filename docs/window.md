@@ -11,7 +11,7 @@
 | For | Use |
 |---|---|
 | Saving what the person does | `desk.change(&mut app, "add", \|app\| { ...; Ok(()) })`. The text is only a label for the history |
-| What is waiting | `desk.requests()`: show `r.text()` in full, and `r.reason` as the assistant's own words. `r.asked_by()` has the names of all who asked for exactly the same: one yes is good for one call, by any of them |
+| What is waiting | `desk.requests()`: show `r.action` and `r.text()` in full, and `r.reason` as the assistant's own words. `r.asked_by()` has the names of all who asked for exactly the same: one yes is good for one call, by any of them |
 | Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again. After a no, asking exactly the same gives it `rejected_by_person` until the desk closes, and the person is not asked |
 | Undo | `desk.undo(&mut app, None)` undoes the last change, by anyone. It returns the names of the secret fields that it had to leave as they are, almost always none. `desk.undo_list()` gives the ids for `Some(id)` |
 | What to draw | `desk.connections()`, `desk.activity()`, `desk.history(50)` |
@@ -25,7 +25,7 @@ Text from an assistant can carry characters that hide or reorder what is around 
 
 - **Double clicks.** A yes counts only when `desk.requests()` has given the same requests for 0.8 seconds, so a second click cannot accept the next one, unread. Before that, `accept` fails with `too_soon` and nothing changes. In a window, enable the button with `desk.can_accept(&r.id)`.
 - **While you draw.**
-  - Call `requests()` only while you draw it, not while it is hidden: `changed_since`, a few times a second, is enough to know that something is waiting. The port cannot know that another window covers yours.
+  - Call `requests()` only while you draw it, not while it is hidden: `changed_since`, a few times a second, says that something changed, but not that it is a request, so tell the person only that there may be something to see. The port cannot know that another window covers yours.
   - While a request is waiting, draw again a few times a second. If your window sleeps until something happens, the button would never turn on.
   - Show the whole text with the buttons under it, and let the list scroll as one. In a small box that scrolls by itself, somebody can accept without having seen the end.
   - Put names and reasons in quotes, also in the history. The assistant chooses both, and it can call itself `you`.

@@ -21,7 +21,7 @@ The answer is the same by both ways:
 The assistant decides by `code`. Keys that it does not know are ignored, so a version can add others. All text is JSON in UTF-8, or in ASCII with `\u` escapes. Nothing else goes to that output.
 
 - **`help`** gives `app`, `guide`, `classes`, `rules` and `actions`, each with `name`, `class`, `help` and `arguments` (a JSON Schema).
-- **`status`** gives `app`, `phase` (`standby`, `live` or `unknown`), `can_now.change`, `window_open`, `waiting_for_person` and `data`. If this assistant can change nothing now, `cannot_change_because` has the `code` and the `message`.
+- **`status`** gives `app`, `phase` (`standby`, `live` or `unknown`, and `closed` if the data is only in memory and there is no window), `can_now.change`, `window_open`, `waiting_for_person` and `data`. If this assistant can change nothing now, `cannot_change_because` has the `code` and the `message`.
 
 ## Must: the four classes
 
@@ -36,9 +36,9 @@ In this order, and before the code of the action runs:
 
 1. `unknown_action`, `person_only`.
 2. For what changes something, `read_only_connection` if the connection or the app only reads.
-3. The arguments: `unknown_argument`, then `missing_argument` or `invalid_argument`. Nothing is guessed: a text is not a number, except on the command line. A `null` is as if it was not sent.
+3. The arguments: `unknown_argument`, then `missing_argument` or `invalid_argument`, and `revision_needed` if the app needs a `revision` and there is none. Nothing is guessed: a text is not a number, except on the command line. A `null` is as if it was not sent.
 4. The app's own refusal for now, with a code of the app.
-5. `revision_changed`, if a `revision` came and it is not that of the state now. Anything that changes something takes `revision`, always optional unless the app needs it: then, without it, `revision_needed`. The number or text means nothing to the assistant. It is another one when the state is another one.
+5. `revision_changed`, if a `revision` came and it is not that of the state now. Anything that changes something takes `revision`, always optional unless the app needs it. The number or text means nothing to the assistant. It is another one when the state is another one.
 
 Two changes never run at once. If the turn does not come in a few seconds, `busy`. If the code of the action fails, the state goes back to what it was, and its code gets to the assistant as it is.
 
@@ -69,7 +69,7 @@ A version says which of these it has. If it has one, this is how it works. What 
 | `ai follow` | A line for each thing that happens: `start`, `change`, `data`, `alive`, `error` and `end`, in `event` |
 | Never again | The person says no to all that one action asks, until the window closes or they take it back. It wins over a yes that is there already, and taking it back gives no yes. It is kept as a no, so that a version that does not know it does not find a yes |
 | Asking in the chat | See below |
-| Data only in memory | [The mailbox](mailbox.md) |
+| Data only in memory | [The mailbox](mailbox.md). `result`, with the `id` of a `still_running`, gives that answer later |
 | Older MCP | The greeting of 2024-11-05 to 2025-11-25 |
 | History, activity, limits for each name, other words | What they are is up to each version. None of them can give a permission |
 
