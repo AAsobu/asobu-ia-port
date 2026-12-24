@@ -3,6 +3,7 @@ name = "asobu-ia-port"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
+license = "MIT"
 publish = false
 description = "Let a person's AI assistant use your app, under rules your app enforces."
 

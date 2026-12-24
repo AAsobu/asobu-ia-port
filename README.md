@@ -184,4 +184,8 @@ Revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25. Only tools: no r
 
 ## State of this
 
-First version. Not published, without a licence yet. Meant for Windows, Linux and macOS, but only tested on Windows. Needs Rust 1.89.
+First version, not published yet. Meant for Windows, Linux and macOS, but only tested on Windows. Needs Rust 1.89.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
