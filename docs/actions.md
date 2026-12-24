@@ -4,7 +4,7 @@
 
 - `.outside_state()` is for things that do not live in your state, such as opening a program. There is no undo for them, so consider `ask`. They can ask the person only once.
 - To ask only sometimes, call `call.need_yes(Request::new("..."))?` inside a `change`, before doing anything.
-- Actions run with a lock held. Keep them short: everybody else waits up to 5 seconds and then gets `busy`.
+- Actions that change something run with a lock held. Keep them short: other changes wait up to 5 seconds and then get `busy`.
 - Undo goes field by field. A list is one field: if somebody changed it later, an older change to it cannot be undone.
 - An assistant can undo only what assistants did. If it touches anything that was ever changed with the person's yes, undoing asks them too, after checking your rules.
 - Included: `help`, `status`, `requests`, `changes`, `undo` and `wait`. Declare one with the same name to replace it, or give the included one another name with `Options::words` and keep both. The same goes for `follow` on the command line. Apps that keep data only in memory also have `result`, which cannot be replaced.

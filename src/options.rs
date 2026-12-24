@@ -31,7 +31,7 @@ pub enum Access {
     All,
     /// Only actions that read.
     ReadOnly,
-    /// Only these actions.
+    /// Only these actions, and the included `help`, `status`, `wait` and `result`.
     Only(Vec<String>),
     /// Nothing.
     Nothing,

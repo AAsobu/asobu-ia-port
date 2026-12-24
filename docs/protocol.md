@@ -47,7 +47,7 @@ Two changes never run at once. If the turn does not come in a few seconds, `busy
 ## Must: permissions
 
 - A call that needs the person and has no answer does nothing and says `needs_person`. The person sees it. **A yes runs nothing**: the assistant calls again.
-- **What a yes is for:** one call, with that action, those arguments and exactly what was shown. If anything of that is different, it is asked again. `reason`, a text that everything that changes something takes, is shown to the person as the assistant's words, and does not count as an argument here.
+- **What a yes is for:** one call, with that action, those arguments and exactly what was shown. If anything of that is different, it is asked again. `reason`, a text that everything that changes something takes, is shown to the person as the assistant's words, and does not count as an argument here. In a window, neither does `revision`.
 - **Once.** It is spent before or together with the change, never after. If the state is saved, that yes is gone. If the action may have done something outside the state, it is gone even when it fails. After any other failure, a version can keep it or not.
 - **It runs out**, in minutes, and when the window closes. Opening a window starts without any.
 - **No** is `rejected_by_person`, for exactly the same, until the window closes.

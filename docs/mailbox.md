@@ -46,7 +46,7 @@ Everything is UTF-8 JSON. Read and delete only names made of an id and one of th
 
 ## The caller
 
-1. If there is no window, stop: `window_closed`. Only `status`, `wait` and `ai follow` answer without one, with the phase `closed` and no data.
+1. If there is no window, stop: `window_closed`. `help` needs none, and `status`, `wait` and `ai follow` answer with the phase `closed` and no data.
 2. Refuse secret arguments, unless the author of the app allows them: they would go through the disk.
 3. Create and lock `<id>.lock`. After that, write `<id>.call` whole.
 4. Look for `<id>.answer` every few milliseconds. When it is there, read it, delete it and delete the lock.
