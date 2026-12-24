@@ -18,7 +18,7 @@
 | What to draw | `desk.connections()`, `desk.activity()`, `desk.history(50)` |
 | When to draw again | `desk.changed_since(&mut mark)`, with `mark` starting as `Mark::default()` |
 
-All of these but `changed_since` return a `Result`, and nothing fails quietly: an id that is gone or having nothing to undo is an `Err`. In a loop, print it (`println!("{e}")`) and go on. A request stays on the list until it is used, runs out or the desk closes; `r.answer` says how it is.
+All of these but `changed_since` return a `Result`, and nothing fails quietly: an id that is gone or having nothing to undo is an `Err`. In a loop, print it (`println!("{e}")`) and go on. A request stays on the list until it is used, runs out or the desk closes; `r.answer` says how it is. Only `Answer::Accepted` is a yes: treat any other, also one that a later version adds, as no yes.
 
 `desk.change` reads the file again before running your code. Your code gets `&mut App`, runs once, and can fail: then nothing changes. If it changes nothing, there is nothing to undo.
 
