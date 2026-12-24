@@ -49,7 +49,7 @@ impl Request {
 
 /// What the person has said. Only `Accepted` is a yes: treat any other, also one that you do not know,
 /// as no yes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Answer {
@@ -103,6 +103,13 @@ pub struct RequestInfo {
 }
 // See `ActivityFile`.
 #[derive(Deserialize)]
+#[serde(remote = "Answer", rename_all = "snake_case")]
+enum AnswerFile {
+    Pending,
+    Accepted,
+    Rejected,
+}
+#[derive(Deserialize)]
 #[serde(remote = "RequestInfo")]
 struct RequestFile {
     id: String,
@@ -118,6 +125,7 @@ struct RequestFile {
     via: String,
     #[serde(default)]
     also: Vec<(String, String)>,
+    #[serde(with = "AnswerFile")]
     answer: Answer,
     asked_at: u64,
     #[serde(default)]
