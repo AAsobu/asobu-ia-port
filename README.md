@@ -133,9 +133,13 @@ For what does not live in your state, such as opening a program, add `.outside_s
 - **Files your action creates or renames by itself.** They do not go back.
 - **Two versions of your app on the same file.** The old one drops the fields it does not know. `#[serde(deny_unknown_fields)]` on your type makes it refuse instead.
 
-## If you need more
+## What people ask
 
-None of this is needed for a simple app.
+- **Does it see my account or my API key?** No. The assistant's program opens the app on your computer, and the port asks for neither. What the app answers does reach the company of that assistant.
+- **Does it cost tokens?** The port, no. The assistant spends them reading the actions and their answers, so keep both short.
+- **What stops an assistant that goes too far?** It has only the actions you declare, each of [its kind](#the-four-kinds-of-action). Read also [what the port does not protect from](#what-it-does-not-protect-from).
+
+## If you need more
 
 | | |
 |---|---|
@@ -148,9 +152,7 @@ None of this is needed for a simple app.
 
 ## State of this
 
-First version, not published yet. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works.
-
-Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console and a graphical window.
+First version, not published yet. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console and a graphical window.
 
 ## License
 
