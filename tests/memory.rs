@@ -1128,6 +1128,13 @@ fn a_no_to_everything_outlives_the_document() {
         "that yes was for the other one"
     );
     assert_eq!(run("up"), "rejected_by_person");
+    // Now it is the window that shows another one.
+    let mut b = Own(3, 0);
+    desk.serve(&mut b).unwrap();
+    assert!(desk.requests().unwrap().is_empty());
+    let who = Caller::new(None, "test");
+    let e = p.call(&mut b, &who, "up", Map::new()).unwrap_err();
+    assert_eq!(e.code, "rejected_by_person");
 
     // It has its own limit.
     for n in 1..100 {

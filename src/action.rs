@@ -629,18 +629,33 @@ impl Change {
         }
     }
 }
+/// What [`Ask::request`] can return: a [`Request`], or a `Result` with one.
+pub trait IntoRequest {
+    /// The request, or why it cannot be asked.
+    fn into_request(self) -> Result<Request, Fail>;
+}
+impl IntoRequest for Request {
+    fn into_request(self) -> Result<Request, Fail> {
+        Ok(self)
+    }
+}
+impl IntoRequest for Result<Request, Fail> {
+    fn into_request(self) -> Result<Request, Fail> {
+        self
+    }
+}
 impl Ask {
     /// What the person will see, besides the name of the action and its arguments. If it is
     /// different when the assistant calls again, the person is asked again.
     ///
-    /// Return a failure for what cannot be done, such as a name that does not exist: the assistant
-    /// gets it and the person is never asked. It is checked again when the assistant calls after a
+    /// It can return a [`Request`], or a `Result` to refuse what cannot be done, such as a name that
+    /// does not exist: then the assistant gets the failure and the person is never asked. It is checked again when the assistant calls after a
     /// yes, and a failure then does not use the yes up.
-    pub fn request<S>(
+    pub fn request<S, R: IntoRequest>(
         self,
-        f: impl Fn(&S, &Call<'_>) -> Result<Request, Fail> + Send + Sync + 'static,
+        f: impl Fn(&S, &Call<'_>) -> R + Send + Sync + 'static,
     ) -> Asked<S> {
-        Asked(self.0, Box::new(f))
+        Asked(self.0, Box::new(move |s, c| f(s, c).into_request()))
     }
     /// Your code. It runs once for each time the person accepts.
     pub fn run<S>(
@@ -648,7 +663,7 @@ impl Ask {
         f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
     ) -> Action<S> {
         let help = self.0.help.clone();
-        self.request(move |_: &S, _| Ok(Request::new(help.clone())))
+        self.request(move |_: &S, _| Request::new(help.clone()))
             .run(f)
     }
 }

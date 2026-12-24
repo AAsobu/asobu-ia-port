@@ -90,9 +90,7 @@ Arguments are `text="Buy milk"` or `--text "Buy milk"`. Windows PowerShell 5 tak
 
 That PowerShell also turns accents into `?` there. Written as `\u00e9`, they arrive. `help` tells assistants all this.
 
-**4. Connect an assistant.** In its MCP settings, the command is your executable and the only argument is `mcp`. Add `--read-only` for a connection that can never change anything.
-
-If your app already uses `ai` or `mcp` as its first argument, choose others with `Options::start_words("robot", "robot-mcp")`.
+**4. Connect an assistant.** In its MCP settings, the command is your executable and the only argument is `mcp`. Add `--read-only` for a connection that can never change anything. If your app already uses `ai` or `mcp` for something else, see `start_words` in [Settings](#settings).
 
 **5. Give the person their side.** Call `port.desk()` once and keep it while your window is open, or for the whole loop of a console app. If another window of the app is open, it fails with `window_open`. Without a desk, `ask` actions can never run. Its type is `Desk<App>`, if you pass it around.
 
@@ -100,13 +98,12 @@ If your app already uses `ai` or `mcp` as its first argument, choose others with
 |---|---|
 | Saving what the person does | `desk.change(&mut app, "add", \|app\| { ...; Ok(()) })`. The text is only a label for the history |
 | What is waiting | `desk.requests()`: show `r.text()` in full, and `r.reason` as the assistant's own words. `r.asked_by()` has the names of all who asked for exactly the same: one yes is good for one call, by any of them |
-| Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again. A yes counts only when the requests on the screen have been the same for 0.8 seconds; before that it fails with `too_soon`, so that a double click never accepts the next one. Draw the button by `desk.can_accept(&r.id)`. A no always counts |
-| Not being asked again | `desk.block(&r.action, r.topic.as_deref())` says no to everything an action asks, or to one topic of it, until the window closes. `desk.blocked()` lists it and `desk.unblock(&b.id)` takes it back: then it can be asked again, and it never becomes a yes |
+| Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again |
 | Undo | `desk.undo(&mut app, None)` undoes the last change, by anyone. `desk.undo_list()` gives the ids for `Some(id)` |
 | What to draw | `desk.connections()`, `desk.activity()`, `desk.history(50)` |
 | When to draw again | `desk.changed_since(&mut mark)`, with `mark` starting as `Mark::default()` |
 
-All of these but `changed_since` return a `Result`, and nothing fails quietly: an id that is gone or having nothing to undo is an `Err`. In a loop, print it (`println!("{e}")`) and go on. A request stays on the list until it is used, runs out or the desk closes; `r.answer` says how it is. Call `requests()` only when you draw them, not while the window is hidden: that is when the person starts to read. To know that something is waiting, `changed_since` is enough.
+All of these but `changed_since` return a `Result`, and nothing fails quietly: an id that is gone or having nothing to undo is an `Err`. In a loop, print it (`println!("{e}")`) and go on. A request stays on the list until it is used, runs out or the desk closes; `r.answer` says how it is.
 
 Two rules keep your window and an assistant from overwriting each other:
 
@@ -130,7 +127,7 @@ Text from an assistant can carry characters that hide or reorder what is around 
 - To ask only sometimes, call `call.need_yes(Request::new("..."))?` inside a `change`, before doing anything.
 - Actions run with a lock held. Keep them short: everybody else waits up to 5 seconds and then gets `busy`.
 - Undo goes field by field. A list is one field: if somebody changed it later, an older change to it cannot be undone.
-- An assistant can undo only what assistants did. If it touches anything that was ever changed with the person's yes, undoing asks them too, after checking your rules. They see each field, now and after undoing; if a value says little by itself, such as the name of a profile, add what it means with `.undo_details(...)`.
+- An assistant can undo only what assistants did. If it touches anything that was ever changed with the person's yes, undoing asks them too, after checking your rules.
 - Included: `help`, `status`, `requests`, `changes`, `undo` and `wait`. Declare one with the same name to replace it, or give the included one another name with `Options::words` and keep both. The same goes for `follow` on the command line. Apps that keep data only in memory also have `result`, which cannot be replaced.
 
 ## Following the app
@@ -164,9 +161,17 @@ Both look at `status` once a second and hold no lock. What moves all the time, s
 - Add `.required()`, `.secret()`, `.help("...")`, `.min(1)` and `.max(200)`. Limits are included, and count letters or items where it is not a number. They take whole numbers of up to 32 bits, or `f64`.
 - For an optional argument, `call.get("a")` gives `None` when it is missing, and the others fail with `missing_argument`.
 - To refuse, return `Err(Fail::new("no_such_note", "There is no note 7."))`. The assistant sees both; choose any code. Nothing is saved.
-- To say exactly what an `ask` will do, put `.request(|app: &App, call| Ok(Request::new("Remove 3 notes").details(json!(app.notes))))` before `.run(...)`. `r.text()` shows both. If either changes before the assistant calls again, the person is asked again.
-- Check there too that it can be done, and return `Err(Fail::new("no_such_profile", "..."))` if not: the assistant gets it, and the person is never asked for something impossible. In a `change` that asks, do it before `call.need_yes(...)`.
-- `Request::new("...").topic("night")` says what it is about, so that the person can refuse all of it with one no, and not only that exact request. Take it from your own data, after checking the arguments: if it is a text that the assistant can write in several ways, it gets around the no.
+- To say exactly what an `ask` will do, put `.request(|app: &App, call| Request::new("Remove 3 notes").details(json!(app.notes)))` before `.run(...)`. `r.text()` shows both. If either changes before the assistant calls again, the person is asked again.
+
+## Asking the person well
+
+None of this is needed for a simple app.
+
+- **Refuse the impossible first.** `.request(...)` can also return a `Result`: with `Err(Fail::new("no_such_profile", "..."))` the assistant gets that and the person is not asked. In a `change` that asks, check before `call.need_yes(...)`.
+- **Double clicks.** A yes counts only when `desk.requests()` has given the same requests for 0.8 seconds, so a second click cannot accept the next one, unread. Before that, `accept` fails with `too_soon` and nothing changes. Somebody who reads and types never notices it. In a window, enable the button with `desk.can_accept(&r.id)`, and call `requests()` only while you draw it, not while it is hidden: `changed_since` is enough to know that something is waiting.
+- **Enough of that.** A no is for one exact request. `desk.block(&r.action, None)` says no to everything that action asks, until the window closes. `desk.blocked()` lists it and `desk.unblock(&b.id)` takes it back: then it can be asked again, and it never becomes a yes.
+- **Only about one thing.** With `Request::new("...").topic("night")`, `desk.block(&r.action, r.topic.as_deref())` refuses only that topic. Take it from your own data, after checking the arguments: if it is a text that the assistant can write in several ways, it gets around the no.
+- **What undoing means.** The person sees each field, now and after undoing. If a value says little by itself, such as the name of a profile, add what it holds with `.undo_details(|now, then| json!(...))` on `Saved` or `Memory`. It is kept in a file, so leave secrets out.
 - `call.reason()` is why the assistant wants it, in its own words. Nobody checked them.
 
 ## Settings
@@ -180,7 +185,7 @@ You decide how strict to be. All of this is in `Options`:
 | `undo` | The last 30 changes |
 | `max_requests`, `max_reason` | 10 waiting, 200 letters |
 | `permission_lasts` | 10 minutes, and only while that window is open |
-| `yes_after` | 0.8 seconds with the same requests on the screen before a yes counts. Zero takes away the protection from double clicks |
+| `yes_after` | 0.8 seconds. Zero takes away the protection from double clicks: it is for tests |
 | `history` | Who, what, when and which fields. `Values` adds the values |
 | `activity` | The last 20 calls, without arguments or values |
 | `max_text`, `max_message` | 4096 letters, 1 MiB |
@@ -199,7 +204,6 @@ You decide how strict to be. All of this is in `Options`:
 | `.unwatched("percent")` | A field that moves by itself. It does not make another revision |
 | `.keep(\|old, new\| new.draft = old.draft.clone())` | Only for fields with `#[serde(skip)]`. Undo and reading the file make your type again from JSON, and without this those fields come out empty |
 | `.check(\|s\| ...)` | Return an error to refuse saving a state that makes no sense |
-| `.undo_details(\|now, then\| json!(...))` | What else the person sees before letting an assistant undo something: what `then` would mean. The yes is tied to it. It is kept in a file, so leave secrets out |
 | `.status(\|s\| Status::live().data(json!(...)))` | What `status` answers: `standby()`, `live()` or `unknown("why")` |
 
 For full control, implement `State` for your own type.

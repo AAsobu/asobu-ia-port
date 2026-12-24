@@ -164,6 +164,17 @@ impl Files {
             };
         }
     }
+    /// The window shows another state. What it never wants to be asked is not about one of them.
+    pub fn forget_state(&self) {
+        let blocks = self.lists().map(|mut l| {
+            l.requests.retain(RequestInfo::is_block);
+            std::mem::take(&mut l.requests)
+        });
+        self.forget_lists();
+        if let (Some(mut l), Some(b)) = (self.lists(), blocks) {
+            l.requests = b;
+        }
+    }
     pub fn wait_lock(&self, name: &str, wait: Duration) -> Result<Lock, Fail> {
         let (f, end) = (self.lock_file(name)?, Instant::now() + wait);
         loop {

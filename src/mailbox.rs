@@ -387,7 +387,7 @@ impl<S: State + 'static> Inner<S> {
         let _lock = self.files.lock()?;
         let old = self.here().replace(app.identity());
         if old.is_some_and(|o| o != NOT_KNOWN) {
-            self.files.forget_lists();
+            self.files.forget_state();
         }
         Ok(())
     }

@@ -118,7 +118,11 @@ impl RequestInfo {
         }
         l
     }
-    fn is_block(&self) -> bool {
+    /// What takes place on the screen and can change: if it does, something may be somewhere else.
+    pub(crate) fn drawn(&self) -> (String, Answer, usize) {
+        (self.id.clone(), self.answer, self.also.len())
+    }
+    pub(crate) fn is_block(&self) -> bool {
         self.blocked_by.as_ref() == Some(&self.id)
     }
     /// Whether this is a no to everything like that.

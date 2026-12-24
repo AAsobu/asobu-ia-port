@@ -89,6 +89,8 @@ pub struct UndoInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Mark(Vec<Option<(SystemTime, u64)>>);
 
+type Shown = (Vec<(String, Answer, usize)>, Instant);
+
 /// The person's side: keep it while your window is open. Dropping it, or the program being cut,
 /// ends every request and permission.
 ///
@@ -98,7 +100,7 @@ pub struct Desk<S> {
     /// If the data is in memory.
     pub(crate) serving: Option<Mutex<Serving>>,
     /// The requests on the screen, and since when they are exactly these.
-    shown: Mutex<(Vec<String>, Instant)>,
+    shown: Mutex<Shown>,
     _open: Lock,
 }
 impl<S> Drop for Desk<S> {
@@ -175,22 +177,23 @@ impl<S: State + 'static> Desk<S> {
     /// [`Options::yes_after`](crate::Options::yes_after).
     pub fn requests(&self) -> Result<Vec<RequestInfo>, Fail> {
         let list = self.list()?;
+        let drawn: Vec<_> = list.iter().map(RequestInfo::drawn).collect();
         let mut shown = self.shown();
-        if !shown.0.iter().eq(list.iter().map(|r| &r.id)) {
-            // One came or went, so another may be under the pointer now.
-            *shown = (list.iter().map(|r| r.id.clone()).collect(), Instant::now());
+        if shown.0 != drawn {
+            // Something came, went or takes more place, so another may be under the pointer now.
+            *shown = (drawn, Instant::now());
         }
         drop(shown);
         Ok(list)
     }
-    fn shown(&self) -> MutexGuard<'_, (Vec<String>, Instant)> {
+    fn shown(&self) -> MutexGuard<'_, Shown> {
         self.shown.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// Whether a yes to this request would count now, to draw the button. After an answer, or when a
     /// request comes or goes, it is no for a moment.
     pub fn can_accept(&self, id: &str) -> bool {
         let shown = self.shown();
-        shown.1.elapsed() >= self.port.inner.options.yes_after && shown.0.iter().any(|x| x == id)
+        shown.1.elapsed() >= self.port.inner.options.yes_after && shown.0.iter().any(|x| x.0 == id)
     }
     fn list(&self) -> Result<Vec<RequestInfo>, Fail> {
         let i = &self.port.inner;
@@ -236,7 +239,8 @@ impl<S: State + 'static> Desk<S> {
 
     /// The person says no to everything that this action asks, or only about one topic, until this window
     /// closes: they are not asked again. It takes back a yes that was not used. What is not asked, such as
-    /// a plain `change`, goes on as always.
+    /// a plain `change`, goes on as always. If a process with an older version of the port, without this,
+    /// writes the list meanwhile, the block is lost: it asks again, and it never becomes a yes.
     ///
     /// For a button next to a request: `desk.block(&r.action, r.topic.as_deref())`. Fails with
     /// `unknown_action` if nothing is called like that.
@@ -256,7 +260,10 @@ impl<S: State + 'static> Desk<S> {
             ));
         }
         let _lock = i.files.lock()?;
-        requests::block(&i.files, &i.options, action, topic)
+        let done = requests::block(&i.files, &i.options, action, topic);
+        // What was pressed next is for what was there.
+        self.shown().1 = Instant::now();
+        done
     }
     /// What is blocked, oldest first. Show it, so that the person can take it back.
     pub fn blocked(&self) -> Result<Vec<Block>, Fail> {

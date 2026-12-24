@@ -51,9 +51,10 @@ impl<S: State + 'static> Port<S> {
     /// it does that and returns how to end; otherwise it returns `None` and your app goes on.
     /// For other words, see [`Options::start_words`](crate::Options::start_words).
     pub fn run_from_args(&self, app: &mut S) -> Option<ExitCode> {
-        let mut args = std::env::args_os()
-            .skip(1)
-            .map(|a| a.to_string_lossy().into_owned());
+        let args = std::env::args_os().skip(1);
+        self.start(app, args.map(|a| a.to_string_lossy().into_owned()))
+    }
+    fn start(&self, app: &mut S, mut args: impl Iterator<Item = String>) -> Option<ExitCode> {
         let [ai, mcp] = &self.inner.options.start;
         let done = match args.next()? {
             a if a == *ai => self.cli(app, args, io::stdout().lock()),
@@ -253,5 +254,48 @@ mod tests {
                 .unwrap_err()
                 .contains("99 bytes")
         );
+    }
+}
+
+#[cfg(test)]
+mod starting {
+    use crate::{Memory, Options, Port, change, read};
+    use serde_json::json;
+    use std::{env, fs};
+
+    #[test]
+    fn other_words_give_no_other_permission() {
+        let dir = env::temp_dir().join(format!("ia-port-words-{}", std::process::id()));
+        let port = |o| {
+            Port::<Memory<u32>>::new("t", "1", &dir)
+                .options(o)
+                .action(change("up", "").run(|n: &mut Memory<u32>, _| {
+                    **n += 1;
+                    Ok(json!({}))
+                }))
+                .action(read("show", "").run(|_, c| Ok(json!(c.by()))))
+                .build()
+                .unwrap()
+        };
+        let p = port(Options::new().start_words("robot", "robot-mcp"));
+        let mut n = Memory::new(0);
+        let desk = p.desk().unwrap();
+        desk.serve(&mut n).unwrap();
+        let mut start = |line: &str| {
+            let args = line.split(' ').map(String::from);
+            p.start(&mut n, args).map(|_| *n)
+        };
+        assert_eq!(start("robot --read-only up"), Some(0));
+        assert_eq!(start("robot --name x up"), Some(1));
+        assert_eq!(start("robot-mcp up"), Some(1), "that is not how it is used");
+        for line in ["ai up", "mcp", "up", "--read-only robot up"] {
+            assert_eq!(start(line), None, "{line}");
+        }
+        let tried = desk.activity().unwrap();
+        let errors: Vec<_> = tried.iter().map(|a| a.error.as_deref()).collect();
+        assert_eq!(errors, [Some("read_only_connection"), None]);
+        assert_eq!(tried[1].by, "x");
+        drop(desk);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

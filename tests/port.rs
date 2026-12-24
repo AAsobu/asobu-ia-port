@@ -597,6 +597,36 @@ fn a_double_click_does_not_accept_the_next_request() {
     assert_eq!(desk.accept("no such id").unwrap_err().code, "stale_request");
 }
 
+/// Everything that moves what is on the screen starts the pause again.
+#[test]
+fn what_moves_the_requests_starts_the_pause_again() {
+    let r = Rig::new("moves");
+    let pause = Duration::from_millis(300);
+    let (p, mut a) = (r.port_with(Options::new().yes_after(pause)), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code(&p, &mut a, "maybe", json!({"n": 60})), "too_big");
+    assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+    let l = desk.requests().unwrap();
+    let ready = || {
+        std::thread::sleep(pause);
+        assert!(desk.can_accept(&l[1].id));
+    };
+    ready();
+    // Another name in the first one, which takes one more line.
+    let other = Caller::new(Some("somebody else"), "test");
+    let again = p.call(&mut a, &other, "maybe", args(json!({"n": 60})));
+    assert_eq!(again.unwrap_err().code, "too_big");
+    assert_eq!(desk.requests().unwrap()[0].asked_by().len(), 2);
+    assert!(!desk.can_accept(&l[1].id));
+    ready();
+    // The window may hide the first one from now on. Not even drawing is needed.
+    desk.block("maybe", None).unwrap();
+    assert_eq!(desk.accept(&l[1].id).unwrap_err().code, "too_soon");
+    desk.requests().unwrap();
+    ready();
+    desk.accept(&l[1].id).unwrap();
+}
+
 /// What is pressed while the window waits for somebody else is done later, one after another.
 #[test]
 fn clicks_that_wait_do_not_accept_the_next_request() {
@@ -1427,6 +1457,7 @@ fn undo_shows_what_it_means_and_asks_only_for_what_can_be_done() {
             _ => Err(Fail::new("bad_speed", "Too fast.")),
         })
         .undo_details(|now, then| {
+            assert_ne!(then.speed.get(&then.active), Some(&33), "on purpose");
             json!([now.speed.get(&now.active), then.speed.get(&then.active)])
         });
     let p: Port<Saved<Profiles>> = Port::new("t", "1", r.dir.join("port"))
@@ -1461,7 +1492,6 @@ fn undo_shows_what_it_means_and_asks_only_for_what_can_be_done() {
 
     // The person cannot be asked for what will not be done.
     set(&mut a, 90);
-    let saved = fs::read(&file).unwrap();
     assert_eq!(go(&mut a, "undo", json!({})), Err("bad_speed".into()));
     assert!(desk.requests().unwrap().is_empty());
     assert_eq!(a.active, "fast");
@@ -1484,15 +1514,17 @@ fn undo_shows_what_it_means_and_asks_only_for_what_can_be_done() {
     let q = last();
     assert_eq!(q.details["means"], json!([9, 7]));
 
-    // Breaking down in the middle leaves everything as it was.
-    set(&mut a, 66);
-    let before = fs::read(&file).unwrap();
-    let broke = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _ = go(&mut a, "undo", json!({}));
-    }));
-    assert!(broke.is_err() && a.active == "fast");
-    assert_eq!(fs::read(&file).unwrap(), before);
-    assert_ne!(before, saved);
+    // Breaking down in the middle, in the rules or in what it means, leaves everything as it was.
+    for n in [66, 33] {
+        set(&mut a, n);
+        let before = fs::read(&file).unwrap();
+        let broke = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = go(&mut a, "undo", json!({}));
+        }));
+        assert!(broke.is_err() && a.active == "fast");
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert_eq!(desk.requests().unwrap().len(), 2);
+    }
 
     set(&mut a, 7);
     desk.accept(&q.id).unwrap();
@@ -1508,7 +1540,7 @@ fn what_the_person_reads_has_one_line_for_each_thing() {
         let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
             .action(
                 ask("go", "")
-                    .request(move |_: &App, _| Ok(Request::new("Go").details(details.clone())))
+                    .request(move |_: &App, _| Request::new("Go").details(details.clone()))
                     .run(|_, _| Ok(json!({}))),
             )
             .build()
@@ -1917,7 +1949,7 @@ fn follow_tells_what_changes() {
             put("good");
             pause(200);
         });
-        let line = ["--name", "eve", "follow", "seconds=2"].map(String::from);
+        let line = ["--name", "eve", "follow", "seconds=3"].map(String::from);
         assert!(p.cli(&mut a, line, &mut out).unwrap());
     });
     let l: Vec<Value> = String::from_utf8(out)

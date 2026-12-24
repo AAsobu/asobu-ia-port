@@ -32,7 +32,9 @@ mod store;
 mod util;
 mod words;
 
-pub use action::{Action, Arg, Ask, Asked, Call, Change, Read, ask, change, person_only, read};
+pub use action::{
+    Action, Arg, Ask, Asked, Call, Change, IntoRequest, Read, ask, change, person_only, read,
+};
 pub use desk::{Activity, Connection, Desk, HistoryEntry, Mark, UndoInfo};
 pub use fail::Fail;
 pub use mcp::Session;
