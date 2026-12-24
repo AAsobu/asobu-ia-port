@@ -3463,29 +3463,7 @@ fn a_console_needs_a_person() {
     assert!(out.contains("1 passed"), "{out}");
 }
 
-#[test]
-fn undo_can_say_why() {
-    let r = Rig::new("undo_reason");
-    let (p, mut a) = (r.port(), r.app());
-    let desk = p.desk().unwrap();
-    assert_eq!(code_or_ok(&p, &mut a, "add", json!({"item": "x"})), "ok");
-    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "needs_person");
-    desk.accept(&desk.requests().unwrap()[0].id).unwrap();
-    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "ok");
-    let why = json!({"reason": "it was a mistake"});
-    assert_eq!(code_or_ok(&p, &mut a, "undo", why), "needs_person");
-    let q = desk.requests().unwrap().remove(0);
-    assert_eq!((&*q.action, &*q.reason), ("undo", "it was a mistake"));
-    assert!(!q.text().contains("mistake"), "they are its own words");
-    // Another reason is the same request, also after a no.
-    desk.reject(&q.id).unwrap();
-    let other = json!({"reason": "please ".repeat(100)});
-    assert_eq!(code_or_ok(&p, &mut a, "undo", other), "rejected_by_person");
-    assert_eq!(desk.requests().unwrap().len(), 1);
-    desk.accept(&q.id).unwrap();
-    assert_eq!(code_or_ok(&p, &mut a, "undo", json!({"reason": "x"})), "ok");
-}
-
+/// `status` is for whoever asks: it cannot say yes to what will be refused.
 #[test]
 fn status_counts_what_the_app_lets_each_one_do() {
     let r = Rig::new("status_access");
@@ -3511,6 +3489,29 @@ fn status_counts_what_the_app_lets_each_one_do() {
 }
 
 #[test]
+fn undo_can_say_why() {
+    let r = Rig::new("undo_reason");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "add", json!({"item": "x"})), "ok");
+    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "needs_person");
+    desk.accept(&desk.requests().unwrap()[0].id).unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "ok");
+    let why = json!({"reason": "it was a mistake"});
+    assert_eq!(code_or_ok(&p, &mut a, "undo", why), "needs_person");
+    let q = desk.requests().unwrap().remove(0);
+    assert_eq!((&*q.action, &*q.reason), ("undo", "it was a mistake"));
+    assert!(!q.text().contains("mistake"), "they are its own words");
+    // Another reason is the same request, also after a no.
+    desk.reject(&q.id).unwrap();
+    let other = json!({"reason": "please ".repeat(100)});
+    assert_eq!(code_or_ok(&p, &mut a, "undo", other), "rejected_by_person");
+    assert_eq!(desk.requests().unwrap().len(), 1);
+    desk.accept(&q.id).unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "undo", json!({"reason": "x"})), "ok");
+}
+
+#[test]
 fn help_asks_for_a_revision_only_if_it_is_used() {
     let r = Rig::new("help_revision");
     let rules = |o: Options| {
@@ -3522,6 +3523,7 @@ fn help_asks_for_a_revision_only_if_it_is_used() {
     assert!(!rules(options().revision(RevisionCheck::Off)).contains("`revision`"));
 }
 
+/// What another version wrote is not a permission, and it is not lost either.
 #[test]
 fn a_folder_of_another_version_is_left_alone() {
     let r = Rig::new("other_version");
@@ -3581,6 +3583,7 @@ fn a_folder_of_another_version_is_left_alone() {
     assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "ok");
 }
 
+/// The same in a store of the app, for each list by itself.
 #[test]
 fn a_list_of_another_version_in_a_store_is_left_alone() {
     for (n, other) in [json!(2), json!(0), json!(-1), json!("2"), Value::Null]
@@ -3615,6 +3618,7 @@ fn a_list_of_another_version_in_a_store_is_left_alone() {
     }
 }
 
+/// A damaged file is not another version: the app goes on, without the permissions that were there.
 #[test]
 fn a_damaged_key_does_not_stop_the_app() {
     let r = Rig::new("damaged_key");
@@ -3669,6 +3673,7 @@ fn what_is_damaged_is_kept_aside() {
     assert_eq!(fs::read(file("requests.json.damaged")).unwrap(), b"[{");
 }
 
+/// An assistant that asks and asks cannot keep the person from answering.
 #[test]
 fn notices_cannot_take_every_line() {
     let r = Rig::new("console_flood");
