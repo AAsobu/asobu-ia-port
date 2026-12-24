@@ -3825,3 +3825,127 @@ fn a_secret_number_is_hidden_however_it_is_written() {
     let all = r.written();
     assert!(!all.contains("48213") && !all.contains("59324"), "{all}");
 }
+
+#[test]
+fn a_line_of_history_that_was_cut_takes_no_other_with_it() {
+    let r = Rig::new("history_cut");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    ok(&p, &mut a, "bump", json!({}));
+    let file = r.dir.join("port/history.jsonl");
+    let all = fs::read(&file).unwrap();
+    fs::write(&file, [&all[..], &all[..all.len() / 2]].concat()).unwrap();
+    ok(&p, &mut a, "bump", json!({}));
+    ok(&p, &mut a, "bump", json!({}));
+    assert_eq!(desk.history(9).unwrap().len(), 3);
+}
+
+/// What could not be read again is not written over what can.
+#[test]
+fn a_very_deep_value_does_not_take_the_list_away() {
+    let r = Rig::new("deep");
+    let deep = |n: usize| (0..n).fold(json!(1), |v, _| json!([v]));
+    let p = Port::new("t", "1", r.dir.join("port"))
+        .options(options())
+        .action(change("put", "").arg(Arg::integer("n").required()).run(
+            move |s: &mut Saved<Value>, c| {
+                s["doc"] = deep(c.integer("n")? as usize);
+                Ok(json!({}))
+            },
+        ))
+        .action(
+            ask("look", "")
+                .arg(Arg::integer("n").required())
+                .request(move |_: &Saved<Value>, c| {
+                    Request::new("Look").details(deep(c.integer("n").unwrap_or(0) as usize))
+                })
+                .run(|_, _| Ok(json!({}))),
+        )
+        .build()
+        .unwrap();
+    let mut s = Saved::open(r.dir.join("doc.json"), json!({})).unwrap();
+    let desk = p.desk().unwrap();
+    let mut go = |a: &str, n: u32| {
+        p.call(&mut s, &Caller::new(None, "test"), a, args(json!({"n": n})))
+            .map_or_else(|e| e.code.into_owned(), |_| "ok".into())
+    };
+    assert_eq!(
+        (go("put", 1), go("look", 1)),
+        ("ok".into(), "needs_person".into())
+    );
+    assert_eq!(
+        (go("put", 125), go("look", 126)),
+        ("cannot_save".into(), "cannot_save".into())
+    );
+    assert_eq!(
+        (
+            desk.undo_list().unwrap().len(),
+            desk.requests().unwrap().len()
+        ),
+        (1, 1)
+    );
+    assert_eq!(go("put", 2), "ok");
+}
+
+#[test]
+fn what_dead_connections_left_is_cleaned_without_a_window() {
+    let r = Rig::new("connections_left");
+    let p = r.port();
+    let dir = r.dir.join("port/connections");
+    let there = |n: &str| dir.join(n).exists();
+    let (dead, alone, new) = ("a".repeat(32), "b".repeat(32), "c".repeat(32));
+    for f in [
+        format!("{dead}.json"),
+        format!("{dead}.lock"),
+        format!("{alone}.lock"),
+        format!("{new}.lock"),
+        "mine.lock".into(),
+    ] {
+        fs::write(dir.join(f), "{}").unwrap();
+    }
+    for f in [format!("{alone}.lock"), "mine.lock".into()] {
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        let f = fs::File::options().write(true).open(dir.join(f)).unwrap();
+        f.set_modified(old).unwrap();
+    }
+    let mut a = r.app();
+    let mut s = p.session(false);
+    s.handle(&mut a, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}"#);
+    assert!(!there(&format!("{dead}.json")) && !there(&format!("{dead}.lock")));
+    assert!(!there(&format!("{alone}.lock")));
+    // Somebody may be about to use it.
+    assert!(there(&format!("{new}.lock")) && there("mine.lock"));
+}
+
+/// Not being able to look is not the same as nobody being there.
+#[test]
+fn a_connection_that_cannot_be_looked_at_is_not_removed() {
+    let r = Rig::new("connections_unknown");
+    let p = r.port();
+    let desk = p.desk().unwrap();
+    let id = "d".repeat(32);
+    let dir = r.dir.join("port/connections");
+    // A folder cannot be opened as a file, in any system.
+    fs::create_dir(dir.join(format!("{id}.lock"))).unwrap();
+    let data = dir.join(format!("{id}.json"));
+    fs::write(
+        &data,
+        r#"{"name":"x","via":"mcp","since":1,"read_only":false}"#,
+    )
+    .unwrap();
+    desk.connections().unwrap();
+    assert!(data.exists());
+}
+
+#[test]
+fn a_damaged_count_does_not_stop_a_call() {
+    let r = Rig::new("activity_count");
+    let (p, mut a) = (r.port(), r.app());
+    ok(&p, &mut a, "bump", json!({}));
+    let file = r.dir.join("port/activity.json");
+    let mut l: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    l[0]["times"] = json!(u32::MAX);
+    fs::write(&file, l.to_string()).unwrap();
+    ok(&p, &mut a, "bump", json!({}));
+    assert_eq!(a.count, 2);
+}

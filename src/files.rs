@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::{
     fs::{self, File, OpenOptions, TryLockError},
-    io::{self, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
     thread::sleep,
@@ -278,6 +278,7 @@ impl Files {
         let bad = |e: serde_json::Error| Fail::new("io_error", e.to_string());
         let Some(store) = &self.store else {
             let bytes = serde_json::to_vec(list).map_err(bad)?;
+            can_be_read(&bytes, sure)?;
             let path = self.dir.join(format!("{name}.json"));
             return Ok(util::write_whole(&path, &bytes, sure)?);
         };
@@ -288,6 +289,7 @@ impl Files {
             list,
         };
         let bytes = serde_json::to_vec(&kept).map_err(bad)?;
+        can_be_read(&bytes, sure)?;
         careful(|| store.write(name, &bytes))?;
         // Only so that the window draws again.
         let _ = self.stamp(STORED);
@@ -419,7 +421,7 @@ impl Files {
                     == (&new.by, &new.via, &new.action, &new.error) =>
             {
                 l.at = new.at;
-                l.times += 1;
+                l.times = l.times.saturating_add(1);
             }
             _ => list.push(new),
         }
@@ -445,14 +447,22 @@ impl Files {
         if fs::metadata(&path).is_ok_and(|m| m.len() > HISTORY_MAX) {
             fs::rename(&path, self.dir.join("history.old.jsonl"))?;
         }
-        let mut line = serde_json::to_vec(e).map_err(|e| Fail::new("io_error", e.to_string()))?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .append(true)
+            .open(path)?;
+        // If the last one was cut, this one does not go on in its line.
+        let mut last = *b"\n";
+        if file.metadata()?.len() > 0 {
+            file.seek(SeekFrom::End(-1))?;
+            file.read_exact(&mut last)?;
+        }
+        let mut line = if last == *b"\n" { vec![] } else { vec![b'\n'] };
+        serde_json::to_writer(&mut line, e).map_err(|e| Fail::new("io_error", e.to_string()))?;
         line.push(b'\n');
         // In one go: whoever reads meanwhile sees whole lines.
-        Ok(OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)?
-            .write_all(&line)?)
+        Ok(file.write_all(&line)?)
     }
     pub fn history(&self, max: usize) -> Result<Vec<HistoryEntry>, Fail> {
         let mut all = Vec::new();
@@ -498,6 +508,8 @@ impl Files {
     }
 
     pub fn connect(&self, info: Connection) -> Result<Presence, Fail> {
+        // An app without a window never looks at them, and what cut programs left would stay there.
+        let _ = self.connections();
         let id = util::random_id();
         let name = format!("connections/{id}.lock");
         let lock = self.wait_lock(&name, Duration::from_secs(1))?;
@@ -519,7 +531,8 @@ impl Files {
                 .file_stem()
                 .and_then(|n| n.to_str())
                 .is_some_and(util::is_id);
-            if !ours || path.extension().is_none_or(|x| x != "json") {
+            let data = path.extension().is_some_and(|x| x == "json");
+            if !ours || !(data || abandoned(&path)) {
                 continue;
             }
             // The data is written after taking the lock, so data without a held lock is a leftover.
@@ -528,8 +541,18 @@ impl Files {
                 .read(true)
                 .write(true)
                 .open(&lock)
-                .and_then(|f| held(&f))
-                .unwrap_or(false);
+                .and_then(|f| held(&f));
+            let alive = match alive {
+                Ok(yes) => yes,
+                // If it is not known, it stays.
+                Err(e) => e.kind() != io::ErrorKind::NotFound,
+            };
+            if !data {
+                if !alive {
+                    let _ = fs::remove_file(&path);
+                }
+                continue;
+            }
             if !alive {
                 let _ = fs::remove_file(&path);
                 let _ = fs::remove_file(&lock);
@@ -576,6 +599,24 @@ fn other_version(what: &str) -> Fail {
             "{what} was written by another version of this app. Nothing was done, and nothing in it was used or changed. Use that version. If you do not need its undo and history, close the app and remove it: the app's own data is not there."
         ),
     )
+}
+
+/// A lock, or a file on the way, without its data for a while: its program was cut before writing it.
+fn abandoned(path: &Path) -> bool {
+    let old = fs::metadata(path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > Duration::from_secs(60)));
+    old && !path.with_extension("json").exists()
+}
+/// A value can be too deep for it, and then all the list would be lost.
+fn can_be_read(bytes: &[u8], sure: bool) -> Result<(), Fail> {
+    if sure && serde_json::from_slice::<Value>(bytes).is_err() {
+        return Err(Fail::new(
+            "cannot_save",
+            "What this changes or asks is too deep to be kept, so nothing was done.",
+        ));
+    }
+    Ok(())
 }
 
 /// Whether somebody holds it. Several can look at once.
