@@ -3899,11 +3899,19 @@ fn what_dead_connections_left_is_cleaned_without_a_window() {
         format!("{dead}.lock"),
         format!("{alone}.lock"),
         format!("{new}.lock"),
+        format!("{new}.json.tmp"),
+        format!("{alone}.json.tmp"),
+        format!("{alone}.txt"),
         "mine.lock".into(),
     ] {
         fs::write(dir.join(f), "{}").unwrap();
     }
-    for f in [format!("{alone}.lock"), "mine.lock".into()] {
+    for f in [
+        format!("{alone}.lock"),
+        format!("{alone}.json.tmp"),
+        format!("{alone}.txt"),
+        "mine.lock".into(),
+    ] {
         let old = std::time::SystemTime::now() - Duration::from_secs(3600);
         let f = fs::File::options().write(true).open(dir.join(f)).unwrap();
         f.set_modified(old).unwrap();
@@ -3913,6 +3921,9 @@ fn what_dead_connections_left_is_cleaned_without_a_window() {
     s.handle(&mut a, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}"#);
     assert!(!there(&format!("{dead}.json")) && !there(&format!("{dead}.lock")));
     assert!(!there(&format!("{alone}.lock")));
+    // What was cut on the way goes too, but not what is of others, new, or beside a live connection.
+    assert!(!there(&format!("{alone}.json.tmp")));
+    assert!(there(&format!("{new}.json.tmp")) && there(&format!("{alone}.txt")));
     // Somebody may be about to use it.
     assert!(there(&format!("{new}.lock")) && there("mine.lock"));
 }

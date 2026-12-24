@@ -1242,3 +1242,49 @@ fn a_console_counts_the_pause_from_when_it_was_typed() {
             .contains("only a moment ago")
     );
 }
+
+/// While it is not known which window is open, nothing is called done, not done, or still running.
+#[test]
+fn a_damaged_window_file() {
+    let r = Rig::new("window_file");
+    let p = r.port(Rig::options().call_lasts(ms(100)));
+    let desk = p.desk().unwrap();
+    let mut a = app();
+    desk.serve(&mut a).unwrap();
+    let file = r.dir.join("window.json");
+    let good = fs::read_to_string(&file).unwrap();
+    let id = "e".repeat(32);
+    let taken = r.dir.join(format!("calls/{id}.taken"));
+    let ask = || code(&p, "result", json!({"id": id}));
+    for bad in ["{", "{}", ""] {
+        fs::write(&file, bad).unwrap();
+        let e = call(&p, "add", json!({"item": "a"})).unwrap_err();
+        assert_eq!(e.code, "window_not_answering");
+        assert!(e.message.contains("not ready"), "{e}");
+        fs::write(&taken, "{\"version\":").unwrap();
+        assert_eq!(ask(), "not_known");
+        assert!(taken.exists());
+    }
+    // Without the file it looks closed, as while it opens. It still says nothing of what was done.
+    fs::remove_file(&file).unwrap();
+    assert_eq!(code(&p, "add", json!({"item": "a"})), "window_closed");
+    assert_eq!(call(&p, "status", json!({})).unwrap()["phase"], "closed");
+    assert_eq!(ask(), "not_known");
+    assert_eq!(r.calls().len(), 1);
+    // The window puts it right by itself, and the calls go on.
+    thread::sleep(ms(1100));
+    desk.serve(&mut a).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), good);
+    assert_eq!(ask(), "not_known");
+    // Not if it is of another version.
+    let other = r#"{"version":2,"id":"x"}"#;
+    fs::write(&file, other).unwrap();
+    thread::sleep(ms(1100));
+    desk.serve(&mut a).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), other);
+    // Closed: nobody will finish it.
+    drop(desk);
+    fs::write(&taken, "{\"version\":").unwrap();
+    assert_eq!(ask(), "window_cut");
+    assert_eq!(ask(), "no_such_call");
+}

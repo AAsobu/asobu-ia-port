@@ -47,6 +47,9 @@ struct Letter {
     args: Map<String, Value>,
 }
 
+fn window_file(id: &str) -> String {
+    json!({"version": VERSION, "id": id}).to_string()
+}
 fn closed() -> Fail {
     Fail::new(
         "window_closed",
@@ -72,15 +75,33 @@ impl Files {
         }
         Ok(out)
     }
-    /// The window that is open now.
+    /// The window that is open now. It is an error if there is one and it is not known which. Without the
+    /// file it is only opening, and for a call that is still closed. A damaged one is put right by the
+    /// window when it serves.
     fn window_id(&self) -> Result<Option<String>, Fail> {
         if !self.window_open()? {
             return Ok(None);
         }
-        let v = util::read(&self.dir().join(WINDOW))?
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .unwrap_or_default();
-        Ok(v["id"].as_str().map(str::to_owned))
+        let bytes = util::read(&self.dir().join(WINDOW))?.ok_or_else(closed)?;
+        let v: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        let id = v["id"].as_str().map(str::to_owned);
+        id.map(Some).ok_or_else(|| {
+            Fail::new(
+                "window_not_answering",
+                "Nothing was done. The app's window is open, but not ready. Try again in a moment.",
+            )
+        })
+    }
+    /// Only the window calls this, so what is there has to be about it.
+    fn keep_window(&self, id: &str) -> io::Result<()> {
+        let path = self.dir().join(WINDOW);
+        let there = util::read(&path)?.and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        let v = there.unwrap_or_default();
+        let other = v["version"].as_u64().is_some_and(|n| n != VERSION);
+        if other || v["id"] == id {
+            return Ok(());
+        }
+        util::write_whole(&path, window_file(id).as_bytes(), false)
     }
     /// Whether the one that made this call is still waiting. An error means that it is not known now.
     fn waited_for(&self, id: &str) -> io::Result<bool> {
@@ -154,6 +175,8 @@ pub(crate) struct Serving {
     /// Answers that could not be written yet. What they answer is already done.
     late: Vec<(String, Vec<u8>)>,
     swept: Instant,
+    /// When it last looked at the file that says which window this is.
+    looked: Instant,
     open: Arc<AtomicBool>,
     /// There are late answers, so the window has to come back even if nobody calls.
     owes: Arc<AtomicBool>,
@@ -163,12 +186,13 @@ impl Serving {
     pub fn start(files: &Files) -> Result<Self, Fail> {
         let window = util::random_id();
         files.sweep(true)?;
-        let v = json!({"version": VERSION, "id": window});
-        util::write_whole(&files.dir().join(WINDOW), v.to_string().as_bytes(), false)?;
+        let text = window_file(&window);
+        util::write_whole(&files.dir().join(WINDOW), text.as_bytes(), false)?;
         Ok(Self {
             window,
             late: Vec::new(),
             swept: Instant::now(),
+            looked: Instant::now(),
             open: Arc::new(AtomicBool::new(true)),
             owes: Arc::default(),
         })
@@ -239,6 +263,10 @@ impl<S: State + 'static> Desk<S> {
             if s.swept.elapsed() > Duration::from_secs(60) {
                 s.swept = Instant::now();
                 let _ = i.files.sweep(false);
+            }
+            if s.looked.elapsed() > Duration::from_secs(1) {
+                s.looked = Instant::now();
+                let _ = i.files.keep_window(&s.window);
             }
             s.window.clone()
         };
@@ -620,8 +648,20 @@ impl<S: State + 'static> Inner<S> {
             });
         };
         let l: Value = serde_json::from_slice(&b).unwrap_or_default();
-        if self.files.window_id()?.as_deref() == l["window"].as_str() {
-            return Err(running(id, &self.options));
+        match (self.files.window_id(), l["window"].as_str()) {
+            (Ok(None), _) => {}
+            (Ok(Some(w)), Some(of)) if w != of => {}
+            (Ok(Some(_)), Some(_)) => return Err(running(id, &self.options)),
+            // The call or the window cannot be read, so nothing is said about what was done.
+            _ => {
+                return Err(Fail::new(
+                    "not_known",
+                    format!(
+                        "It started, and it is not known now whether it has finished. Do not call it again: ask later with `{}` and the id {id}.",
+                        self.options.word("result")
+                    ),
+                ));
+            }
         }
         // It may have answered just before closing.
         ready().unwrap_or_else(|| {

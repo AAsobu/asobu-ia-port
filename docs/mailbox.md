@@ -60,6 +60,7 @@ Everything is UTF-8 JSON. Read and delete only names made of an id and one of th
 | The window is not the same any more, and the call cannot be taken back | Look for the answer once more. If there is none, `window_cut`: it may have been done |
 | The call cannot be taken back because another program has the file open | Keep trying. Never say that nothing was done. After those 5 and 45 seconds together, `not_known`, with the id |
 | Something cannot be read now | It is not known yet. Keep looking |
+| There is a window, but `window.json` is damaged | Before calling, `window_not_answering`: nothing was done. When asking for an answer later, `not_known`. The window looks at that file every second and puts it right, unless another version wrote it. If the file is not there, the window is just opening: a call says `window_closed` |
 
 After taking a call back, delete `.gone`. After `window_cut`, delete `.taken`: it has the arguments. A caller never sends the same call again by itself.
 

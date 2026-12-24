@@ -527,16 +527,17 @@ impl Files {
         let mut out: Vec<Connection> = Vec::new();
         for e in fs::read_dir(self.dir.join("connections"))? {
             let path = e?.path();
-            let ours = path
-                .file_stem()
-                .and_then(|n| n.to_str())
-                .is_some_and(util::is_id);
-            let data = path.extension().is_some_and(|x| x == "json");
-            if !ours || !(data || abandoned(&path)) {
+            let name = path.file_name().and_then(|n| n.to_str());
+            let Some((id, end)) = name.and_then(|n| n.split_once('.')) else {
+                continue;
+            };
+            let ours = util::is_id(id) && ["json", "lock", "json.tmp"].contains(&end);
+            let data = end == "json";
+            if !ours || !(data || abandoned(&path, id)) {
                 continue;
             }
             // The data is written after taking the lock, so data without a held lock is a leftover.
-            let lock = path.with_extension("lock");
+            let lock = path.with_file_name(format!("{id}.lock"));
             let alive = OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -602,11 +603,11 @@ fn other_version(what: &str) -> Fail {
 }
 
 /// A lock, or a file on the way, without its data for a while: its program was cut before writing it.
-fn abandoned(path: &Path) -> bool {
+fn abandoned(path: &Path, id: &str) -> bool {
     let old = fs::metadata(path)
         .and_then(|m| m.modified())
         .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > Duration::from_secs(60)));
-    old && !path.with_extension("json").exists()
+    old && !path.with_file_name(format!("{id}.json")).exists()
 }
 /// A value can be too deep for it, and then all the list would be lost.
 fn can_be_read(bytes: &[u8], sure: bool) -> Result<(), Fail> {
