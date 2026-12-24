@@ -1,3 +1,4 @@
+use crate::Caller;
 use std::time::Duration;
 
 /// Whether an assistant has to say which revision it read before changing something.
@@ -89,7 +90,7 @@ impl Follow {
         self
     }
 }
-type AccessRule = Box<dyn Fn(Option<&str>) -> Access + Send + Sync>;
+type AccessRule = Box<dyn Fn(&Caller) -> Access + Send + Sync>;
 
 /// Every setting and its default. The defaults are careful; all of them can be changed.
 pub struct Options {
@@ -240,9 +241,12 @@ impl Options {
         self.secrets_in_calls = yes;
         self
     }
-    /// Different limits for each assistant, by the name it gives, or `None` if it gives none.
-    /// That name is not checked: this keeps things tidy, it does not protect. Default: all the same.
-    pub fn access(mut self, rule: impl Fn(Option<&str>) -> Access + Send + Sync + 'static) -> Self {
+    /// Different limits for each assistant, by the name it gives or by how it calls:
+    /// `.access(|who| if who.name() == Some("reader") { Access::ReadOnly } else { Access::All })`.
+    /// It only takes away: a read-only connection stays so, and what needs the person still does.
+    /// The name is not checked, and an assistant may be able to call in another way: this keeps things
+    /// tidy, it does not protect. Default: all the same.
+    pub fn access(mut self, rule: impl Fn(&Caller) -> Access + Send + Sync + 'static) -> Self {
         self.access = Box::new(rule);
         self
     }

@@ -684,7 +684,7 @@ fn a_yes_that_runs_out_starts_the_pause_again() {
 #[test]
 fn what_cannot_be_done_is_refused_before_asking() {
     let r = Rig::new("impossible");
-    let rule = |name: Option<&str>| match name {
+    let rule = |who: &Caller| match who.name() {
         Some("reader") => Access::ReadOnly,
         _ => Access::All,
     };
@@ -889,7 +889,7 @@ fn there_is_a_limit_of_requests() {
 #[test]
 fn limits_by_name_and_read_only() {
     let r = Rig::new("access");
-    let rule = |n: Option<&str>| match n {
+    let rule = |who: &Caller| match who.name() {
         Some("all") => Access::All,
         Some("reader") => Access::ReadOnly,
         Some("bumper") => Access::Only(vec!["bump".into()]),
@@ -2145,7 +2145,7 @@ fn every_word_can_be_another() {
 fn another_word_gives_no_other_permission() {
     let r = Rig::new("word_access");
     let port = |words: &[(&'static str, &'static str)], only: &'static [&'static str]| {
-        let rule = move |n: Option<&str>| match n {
+        let rule = move |who: &Caller| match who.name() {
             Some("reader") => Access::ReadOnly,
             _ => Access::Only(only.iter().map(|s| s.to_string()).collect()),
         };
@@ -3467,7 +3467,7 @@ fn a_console_needs_a_person() {
 #[test]
 fn status_counts_what_the_app_lets_each_one_do() {
     let r = Rig::new("status_access");
-    let p = r.port_with(options().access(|name| match name {
+    let p = r.port_with(options().access(|who| match who.name() {
         Some("reader") => Access::ReadOnly,
         Some("looks") => Access::Only(vec!["show".into()]),
         Some("adds") => Access::Only(vec!["add".into()]),
@@ -4021,4 +4021,58 @@ fn an_app_can_say_that_an_action_of_its_own_is_unknown() {
         "{v}"
     );
     assert_eq!(say("nothing")["error"]["code"], -32602);
+}
+
+/// The rule sees who calls and how, the same in every place, and it can only take away.
+#[test]
+fn access_sees_how_it_calls_and_gives_nothing_more() {
+    let r = Rig::new("access_via");
+    let rule = |who: &Caller| match (who.via(), who.is_read_only(), who.name()) {
+        ("mcp", _, _) => Access::ReadOnly,
+        ("cli", true, None) => Access::Nothing,
+        _ => Access::All,
+    };
+    let (p, mut a) = (r.port_with(options().access(rule)), r.app());
+    let _desk = p.desk().unwrap();
+    let mut go = |who: &Caller, action: &str| {
+        let r = p.call(&mut a, who, action, Map::new());
+        r.map_or_else(
+            |e| e.code.into_owned(),
+            |d| d.data["can_now"]["change"].to_string(),
+        )
+    };
+    let (mcp, cli) = (Caller::new(None, "mcp"), Caller::new(None, "cli"));
+    assert_eq!(go(&mcp, "bump"), "not_allowed");
+    assert_eq!(go(&mcp, "status"), "false");
+    assert_eq!(go(&cli, "status"), "true");
+    assert_eq!(go(&cli, "bump"), "null");
+    // `All` for it, and still.
+    let reader = Caller::new(Some("x"), "cli").read_only(true);
+    assert_eq!(go(&reader, "bump"), "read_only_connection");
+    assert_eq!(go(&cli, "sell"), "person_only");
+    assert_eq!(go(&cli, "wipe"), "needs_person");
+    assert_eq!(go(&cli.clone().read_only(true), "show"), "not_allowed");
+    // And in a real conversation.
+    let mut s = p.session(false);
+    let m = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "bump", "_meta": {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}});
+    let v = s.handle(&mut r.app(), &m.to_string()).unwrap();
+    assert!(v.contains("not_allowed"), "{v}");
+}
+
+/// Where the data is in memory the rule runs twice, in two programs: it has to see the same.
+#[test]
+fn who_calls_is_the_same_everywhere() {
+    let long = format!("\u{200b}{} ", "v".repeat(50));
+    let who = Caller::new(None, &long);
+    assert_eq!(who.via(), "v".repeat(40));
+    assert_eq!(Caller::new(None, who.via()), who);
+    // An app that only lets read says so to its rule, by any way.
+    let r = Rig::new("access_read_only");
+    let rule = |who: &Caller| match who.is_read_only() {
+        true => Access::Nothing,
+        false => Access::All,
+    };
+    let p = r.port_with(options().read_only(true).access(rule));
+    assert_eq!(code(&p, &mut r.app(), "status", json!({})), "not_allowed");
 }

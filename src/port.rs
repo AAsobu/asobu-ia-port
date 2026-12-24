@@ -30,7 +30,8 @@ impl Caller {
     pub fn new(name: Option<&str>, via: &str) -> Self {
         Self {
             name: name.map(|n| util::clip(n, 40)).filter(|n| !n.is_empty()),
-            via: via.into(),
+            // As it arrives at the window, if the data is there: a rule has to see the same in both.
+            via: util::clip(via, 40),
             read_only: false,
             can_wait: false,
         }
@@ -45,6 +46,18 @@ impl Caller {
     pub fn read_only(mut self, yes: bool) -> Self {
         self.read_only = yes;
         self
+    }
+    /// The name it gives, if it gives one. Not checked.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+    /// How it got here: `cli`, `mcp`, or what [`new`](Self::new) was told.
+    pub fn via(&self) -> &str {
+        &self.via
+    }
+    /// Whether it can only read.
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
     pub(crate) fn shown(&self) -> &str {
         self.name.as_deref().unwrap_or("(no name)")
@@ -327,7 +340,8 @@ impl<S: State + 'static> Inner<S> {
     /// Whether the limits of the app for this name let it use this.
     fn allowed(&self, who: &Caller, a: &Action<S>) -> bool {
         let name = a.base.name.as_str();
-        match (self.options.access)(who.name.as_deref()) {
+        let read_only = who.read_only || self.options.read_only;
+        match (self.options.access)(&who.clone().read_only(read_only)) {
             Access::All => true,
             Access::ReadOnly => !a.changes(),
             Access::Only(l) => {
