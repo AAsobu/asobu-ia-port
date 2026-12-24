@@ -41,3 +41,7 @@ So it is off unless you turn it on. What cannot be taken back is better as `pers
 - **History** says where the yes was given: `yes_in` is `app` or `chat`.
 - **Both ways in one app** work: the console of `todo` in a terminal, and `todo mcp` from a chat. The list of requests and `never` belong to the window or console; in the chat there is only the question.
 - **`Port::session`.** If you carry the messages yourself, use one session for each conversation.
+
+## A panel, experimental
+
+Some chats can show a small page of the app. The library has nothing for that yet. [`examples/panel`](../examples/panel/main.rs) adds one by itself: a list of tasks to tick, where a click is never a yes. It may change or go away.

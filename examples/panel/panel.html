@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasks</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; padding: 12px 14px; font: 15px/1.45 system-ui, sans-serif; color: CanvasText; background: Canvas; }
+h1 { margin: 0 0 6px; font-size: 16px; }
+ul { margin: 0; padding: 0; list-style: none; }
+label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
+label:hover { background: color-mix(in srgb, CanvasText 8%, transparent); }
+input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; }
+input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+span { overflow-wrap: anywhere; }
+.done span { text-decoration: line-through; opacity: .65; }
+p { margin: 8px 0 0; font-size: 13px; opacity: .8; }
+</style>
+</head>
+<body>
+<h1>Tasks</h1>
+<ul id="list"></ul>
+<p id="note" role="status">Loading…</p>
+<script>
+"use strict";
+// Talks only with the program that shows it. It has no way to give a yes, and does not try.
+const list = document.getElementById("list"), note = document.getElementById("note");
+const waiting = new Map();
+let last = 0, shown = null, busy = false;
+const post = (m) => window.parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
+function request(method, params) {
+  return new Promise((ok, fail) => {
+    const id = ++last;
+    const timer = setTimeout(() => { waiting.delete(id); fail(new Error("no answer")); }, 30000);
+    waiting.set(id, { ok, fail, timer });
+    post({ id, method, params });
+  });
+}
+function hint(tasks) {
+  const n = tasks.filter((t) => t.done === true).length;
+  if (!tasks.length) return "There are no tasks.";
+  return n ? `${n} finished. To remove them, ask in the chat.` : "Tick what is done.";
+}
+function draw(answer) {
+  const tasks = answer && answer.ok === true && answer.data && answer.data.tasks;
+  // Without a revision, a click could mark another task.
+  if (!Array.isArray(tasks) || answer.revision == null) return false;
+  shown = answer;
+  list.replaceChildren(...tasks.map((t) => {
+    const li = document.createElement("li"), label = document.createElement("label");
+    const box = document.createElement("input"), text = document.createElement("span");
+    box.type = "checkbox";
+    box.checked = t.done === true;
+    box.addEventListener("change", () => mark(t.number, box.checked));
+    // As text, never as HTML: an assistant can write the titles.
+    text.textContent = String(t.title);
+    label.className = t.done === true ? "done" : "";
+    label.append(box, text);
+    li.append(label);
+    return li;
+  }));
+  note.textContent = hint(tasks);
+  return true;
+}
+async function call(name, args) {
+  const r = await request("tools/call", { name, arguments: args });
+  return (r && r.structuredContent) || {};
+}
+async function mark(number, done) {
+  if (busy) return;
+  busy = true;
+  for (const b of list.querySelectorAll("input")) b.disabled = true;
+  let why = "";
+  try {
+    // If the list changed meanwhile, the number could be another task: then nothing is marked.
+    const r = await call("mark", { number, done, revision: shown.revision });
+    if (r.ok !== true) {
+      const code = r.error && r.error.code;
+      why = code === "revision_changed" ? "The list had changed, so nothing was marked. This is the new one." : `It was not marked (${code || "no reason given"}).`;
+    }
+  } catch (e) { why = `It may not have been marked (${e.message}).`; }
+  try {
+    if (!draw(await call("list", {}))) throw new Error("no tasks in the answer");
+  } catch (e) {
+    draw(shown);
+    why = `The list could not be read again, so this may be old (${e.message}).`;
+  }
+  if (why) note.textContent = why;
+  // The boxes are new: whoever uses the keyboard stays in the same one.
+  const box = list.querySelectorAll("input")[number - 1];
+  if (box) box.focus();
+  busy = false;
+}
+function look(context) {
+  const theme = context && context.theme;
+  if (theme === "light" || theme === "dark") document.documentElement.style.colorScheme = theme;
+}
+window.addEventListener("message", (e) => {
+  const m = e.data;
+  if (e.source !== window.parent || !m || m.jsonrpc !== "2.0") return;
+  if (m.method === undefined) {
+    const w = waiting.get(m.id);
+    if (!w) return;
+    waiting.delete(m.id);
+    clearTimeout(w.timer);
+    if (m.error) w.fail(new Error(String(m.error.message || m.error.code))); else w.ok(m.result);
+  } else if (m.id !== undefined) {
+    if (m.method === "ping" || m.method === "ui/resource-teardown") post({ id: m.id, result: {} });
+    else post({ id: m.id, error: { code: -32601, message: "Unknown method." } });
+  } else if (m.method === "ui/notifications/tool-result") {
+    if (!draw(m.params && m.params.structuredContent)) read();
+  } else if (m.method === "ui/notifications/host-context-changed") look(m.params);
+});
+// Some programs may not pass on what `list` answered.
+async function read() {
+  try { if (!draw(await call("list", {}))) throw new Error("no tasks in the answer"); }
+  catch (e) { note.textContent = `The list could not be read (${e.message}).`; }
+}
+request("ui/initialize", {
+  protocolVersion: "2026-01-26",
+  appInfo: { name: "panel-example", version: "0.1.0" },
+  appCapabilities: {},
+}).then((r) => {
+  look(r && r.hostContext);
+  post({ method: "ui/notifications/initialized", params: {} });
+  new ResizeObserver(() => {
+    const d = document.documentElement;
+    post({ method: "ui/notifications/size-changed", params: { width: d.scrollWidth, height: Math.ceil(document.body.getBoundingClientRect().height) } });
+  }).observe(document.body);
+}).catch((e) => { note.textContent = `The chat did not answer the panel (${e.message}).`; });
+</script>
+</body>
+</html>

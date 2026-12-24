@@ -147,7 +147,7 @@ For what does not live in your state, such as opening a program, add `.outside_s
 | [More about actions](docs/actions.md) | Asking only sometimes and saying exactly what for, undo, following the app |
 | [Settings](docs/settings.md) | How strict to be, secrets, limits for each assistant, other words, where things are kept |
 | [Data only in memory](docs/memory.md) | Apps without a file. `cargo run --example board` |
-| [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program |
+| [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program. An experimental panel: [`examples/panel`](examples/panel/main.rs) |
 | [How the code is arranged](docs/code.md) | Reading or changing this library |
 | [Other languages](docs/other-languages/README.md) | Writing the port in one |
 
