@@ -162,7 +162,11 @@ fn holds(v: &Value, secrets: &[&Value]) -> bool {
     };
     match v {
         Value::String(t) => text(t),
-        Value::Number(n) => text(&n.to_string()),
+        // `5` and `5.0` are the same number.
+        Value::Number(n) => {
+            let same = |s: &&Value| s.as_f64().is_some_and(|s| Some(s) == n.as_f64());
+            text(&n.to_string()) || secrets.iter().any(same)
+        }
         Value::Array(l) => l.iter().any(|v| holds(v, secrets)),
         Value::Object(m) => m.iter().any(|(k, v)| text(k) || holds(v, secrets)),
         _ => false,

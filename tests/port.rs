@@ -3801,3 +3801,27 @@ fn undo_by_id_is_not_stopped_by_what_was_never_saved() {
     ok(&p, &mut a, "undo", json!({"id": id}));
     assert_eq!(a.count, 1);
 }
+
+#[test]
+fn a_secret_number_is_hidden_however_it_is_written() {
+    let r = Rig::new("secret_number");
+    let p =
+        Port::new("t", "1", r.dir.join("port"))
+            .options(options().history(History::Values))
+            .action(change("pin", "").arg(Arg::number("pin").secret()).run(
+                |s: &mut Saved<f64>, c| {
+                    **s = c.number("pin")?;
+                    Ok(json!({}))
+                },
+            ))
+            .build()
+            .unwrap();
+    let mut s = Saved::open(r.dir.join("pin.json"), 0.0).unwrap();
+    for pin in [json!(48213), json!(59324.0)] {
+        let who = Caller::new(None, "test");
+        p.call(&mut s, &who, "pin", args(json!({"pin": pin})))
+            .unwrap();
+    }
+    let all = r.written();
+    assert!(!all.contains("48213") && !all.contains("59324"), "{all}");
+}
