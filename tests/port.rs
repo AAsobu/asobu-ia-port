@@ -4023,6 +4023,89 @@ fn an_app_can_say_that_an_action_of_its_own_is_unknown() {
     assert_eq!(say("nothing")["error"]["code"], -32602);
 }
 
+/// While they are not on the screen no yes counts, however long it takes, and coming back starts the pause.
+#[test]
+fn hidden_requests_cannot_be_accepted() {
+    let r = Rig::new("hidden");
+    for pause in [Duration::from_millis(300), Duration::ZERO] {
+        let (p, mut a) = (r.port_with(Options::new().yes_after(pause)), r.app());
+        let desk = p.desk().unwrap();
+        desk.hidden();
+        assert_eq!(
+            (desk.waiting().unwrap(), desk.requests().unwrap().len()),
+            (0, 0)
+        );
+        for n in [60, 70, 80] {
+            assert_eq!(code(&p, &mut a, "maybe", json!({"n": n})), "too_big");
+        }
+        let l = desk.requests().unwrap();
+        thread::sleep(pause);
+        desk.accept(&l[0].id).unwrap();
+        desk.requests().unwrap();
+        thread::sleep(pause);
+        assert!(desk.can_accept(&l[1].id));
+        thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| (0..50).for_each(|_| desk.hidden()));
+            }
+        });
+        thread::sleep(pause * 2);
+        assert!(!desk.can_accept(&l[1].id));
+        assert_eq!(desk.accept(&l[1].id).unwrap_err().code, "too_soon");
+        // A no counts, also for everything, and the yes from before stays.
+        desk.reject(&l[2].id).unwrap();
+        desk.block("wipe", None).unwrap();
+        ok(&p, &mut a, "maybe", json!({"n": 60}));
+        thread::sleep(pause);
+        // Knowing that there is one is not showing it.
+        assert_eq!(desk.waiting().unwrap(), 1);
+        assert!(!desk.can_accept(&l[1].id));
+        desk.requests().unwrap();
+        assert_eq!(desk.can_accept(&l[1].id), pause.is_zero());
+        thread::sleep(pause);
+        desk.accept(&l[1].id).unwrap();
+        ok(&p, &mut a, "maybe", json!({"n": 70}));
+    }
+}
+
+#[test]
+fn waiting_counts_and_does_not_show() {
+    let r = Rig::new("waiting");
+    let pause = Duration::from_millis(300);
+    let o = Options::new().yes_after(pause);
+    let (p, mut a) = (
+        r.port_with(o.permission_lasts(Duration::from_secs(2))),
+        r.app(),
+    );
+    let desk = p.desk().unwrap();
+    assert_eq!(code(&p, &mut a, "maybe", json!({"n": 60})), "too_big");
+    assert_eq!(desk.waiting().unwrap(), 1);
+    thread::sleep(pause);
+    let file = fs::read(r.dir.join("port/requests.json")).unwrap();
+    let kept: Value = serde_json::from_slice(&file).unwrap();
+    let id = kept.to_string();
+    let id = id
+        .split('"')
+        .find(|x| x.len() == 32 && x.bytes().all(|c| c.is_ascii_hexdigit()));
+    let id = id.unwrap().to_owned();
+    assert!(!desk.can_accept(&id));
+    desk.requests().unwrap();
+    // Nor does it start the time again.
+    for _ in 0..4 {
+        thread::sleep(pause / 3);
+        assert_eq!(desk.waiting().unwrap(), 1);
+    }
+    assert!(desk.can_accept(&id));
+    // Another one comes: only showing it changes what is on the screen.
+    assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+    assert_eq!(desk.waiting().unwrap(), 2);
+    assert!(desk.can_accept(&id));
+    desk.accept(&id).unwrap();
+    assert_eq!(desk.waiting().unwrap(), 1);
+    desk.block("wipe", None).unwrap();
+    assert_eq!(desk.waiting().unwrap(), 0);
+}
+
 /// The rule sees who calls and how, the same in every place, and it can only take away.
 #[test]
 fn access_sees_how_it_calls_and_gives_nothing_more() {
@@ -4058,6 +4141,21 @@ fn access_sees_how_it_calls_and_gives_nothing_more() {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}});
     let v = s.handle(&mut r.app(), &m.to_string()).unwrap();
     assert!(v.contains("not_allowed"), "{v}");
+}
+
+#[test]
+fn reloading_from_the_desk() {
+    let r = Rig::new("desk_reload");
+    let (p, mut a, mut b) = (r.port(), r.app(), r.app());
+    let desk = p.desk().unwrap();
+    ok(&p, &mut a, "bump", json!({}));
+    b.name = "not saved".into();
+    desk.reload(&mut b).unwrap();
+    assert_eq!((b.count, b.name.as_str()), (1, ""));
+    fs::write(r.dir.join("data.json"), "{").unwrap();
+    assert_eq!(desk.reload(&mut b).unwrap_err().code, "bad_file");
+    assert_eq!(b.count, 1);
+    assert_eq!(fs::read_to_string(r.dir.join("data.json")).unwrap(), "{");
 }
 
 /// It can be a change that the person had not seen.
@@ -4106,4 +4204,55 @@ fn who_calls_is_the_same_everywhere() {
     };
     let p = r.port_with(options().read_only(true).access(rule));
     assert_eq!(code(&p, &mut r.app(), "status", json!({})), "not_allowed");
+}
+
+/// A list that was being read when the window was hidden is not on the screen.
+#[test]
+fn hiding_wins_over_a_list_that_was_on_its_way() {
+    use std::sync::Barrier;
+    /// When it is told, the next read stops twice: when it has read, and until it can go on.
+    struct Slow {
+        dir: std::path::PathBuf,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        at: Arc<Barrier>,
+    }
+    impl Store for Slow {
+        fn read(&self, name: &str) -> std::io::Result<Option<Vec<u8>>> {
+            let b = fs::read(self.dir.join(name)).ok();
+            if name == "requests" && self.stop.swap(false, SeqCst) {
+                self.at.wait();
+                self.at.wait();
+            }
+            Ok(b)
+        }
+        fn write(&self, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+            fs::write(self.dir.join(name), bytes)
+        }
+    }
+    let r = Rig::new("hidden_late");
+    let (stop, at) = (Arc::default(), Arc::new(Barrier::new(2)));
+    let store = Slow {
+        dir: r.dir.clone(),
+        stop: Arc::clone(&stop),
+        at: at.clone(),
+    };
+    let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
+        .options(options())
+        .store(store)
+        .action(ask("wipe", "").run(|_: &mut App, _| Ok(json!({}))))
+        .build()
+        .unwrap();
+    let desk = p.desk().unwrap();
+    assert_eq!(code(&p, &mut r.app(), "wipe", json!({})), "needs_person");
+    stop.store(true, SeqCst);
+    let id = thread::scope(|s| {
+        let t = s.spawn(|| desk.requests().unwrap().remove(0).id);
+        at.wait();
+        desk.hidden();
+        at.wait();
+        t.join().unwrap()
+    });
+    assert!(!desk.can_accept(&id));
+    desk.requests().unwrap();
+    assert!(desk.can_accept(&id));
 }

@@ -1,6 +1,6 @@
 use crate::{
     Answer, Block, Fail, Port, RequestInfo, State,
-    files::{Lock, Undo},
+    files::{Files, Lock, Undo},
     mailbox::{NOT_KNOWN, Serving},
     port::Job,
     port::names,
@@ -104,7 +104,8 @@ fn info(u: Undo) -> UndoInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Mark(Vec<Option<(SystemTime, u64)>>);
 
-type Shown = (Vec<(String, Answer, usize)>, Instant);
+/// The requests, since when, and how many times they were hidden.
+type Shown = (Vec<(String, Answer, usize)>, Instant, u64);
 
 /// The person's side: keep it while your window is open. Dropping it, or the program being cut,
 /// ends every request and permission.
@@ -156,7 +157,7 @@ impl<S: State + 'static> Desk<S> {
         Ok(Self {
             port,
             serving,
-            shown: Mutex::new((Vec::new(), Instant::now())),
+            shown: Mutex::new((Vec::new(), Instant::now(), 0)),
             _open: open,
         })
     }
@@ -186,20 +187,41 @@ impl<S: State + 'static> Desk<S> {
             .value)
     }
 
+    /// Reads the state again, before showing it: an assistant may have changed it. It saves nothing, and
+    /// what `app` had and was not saved is lost. If it fails, a [`Saved`](crate::Saved) stays as it was.
+    pub fn reload(&self, app: &mut S) -> Result<(), Fail> {
+        app.reload()
+    }
+
     /// What the assistants have asked, oldest first, with what was answered.
     /// Show [`RequestInfo::text`] in full. Call it only as you draw them, and not while the window is
     /// hidden: the time before a yes counts starts here. See
     /// [`Options::yes_after`](crate::Options::yes_after).
     pub fn requests(&self) -> Result<Vec<RequestInfo>, Fail> {
+        let hidden = self.shown().2;
         let list = self.list()?;
         let drawn: Vec<_> = list.iter().map(RequestInfo::drawn).collect();
         let mut shown = self.shown();
-        if shown.0 != drawn {
+        // If it was hidden while this read them, they are not on the screen.
+        if shown.2 == hidden && shown.0 != drawn {
             // Something came, went or takes more place, so another may be under the pointer now.
-            *shown = (drawn, Instant::now());
+            (shown.0, shown.1) = (drawn, Instant::now());
         }
         drop(shown);
         Ok(list)
+    }
+    /// How many requests wait for an answer, to tell the person that there is something to see. Unlike
+    /// [`requests`](Desk::requests), it does not count as showing them.
+    pub fn waiting(&self) -> Result<usize, Fail> {
+        Ok(Files::waiting(&self.list()?))
+    }
+    /// Optional: say that the requests are not on the screen now, for example when the window is
+    /// minimized or shows another page. No yes counts until [`requests`](Desk::requests) gives them
+    /// again, and then the time before it starts from zero. Call it as often as you like. A no always
+    /// counts, and a yes that was already given stays.
+    pub fn hidden(&self) {
+        let mut shown = self.shown();
+        *shown = (Vec::new(), Instant::now(), shown.2.wrapping_add(1));
     }
     fn shown(&self) -> MutexGuard<'_, Shown> {
         self.shown.lock().unwrap_or_else(|e| e.into_inner())

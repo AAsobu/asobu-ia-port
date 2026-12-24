@@ -98,7 +98,7 @@ notes ai list
 Two rules keep your window and an assistant from overwriting each other:
 
 - **Save only through `desk.change`**, and make the changes inside: whatever `app` had and was not saved is lost.
-- **Call `app.reload()` before showing the state**, with `use asobu_ia_port::State`. An assistant may have changed it.
+- **Call `desk.reload(&mut app)?` before showing the state.** An assistant may have changed it.
 
 ## The four kinds of action
 
