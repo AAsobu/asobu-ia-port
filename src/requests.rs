@@ -42,9 +42,11 @@ impl Request {
     }
 }
 
-/// What the person has said.
+/// What the person has said. Only `Accepted` is a yes: treat any other, also one that you do not know,
+/// as no yes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Answer {
     /// Nothing yet.
     Pending,

@@ -80,6 +80,7 @@ pub trait State: Sized {
 
 /// Identifies one version of the state. An assistant sends back the one it read.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Revision {
     /// A counter of yours.
     Number(u64),

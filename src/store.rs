@@ -5,7 +5,8 @@ use std::io;
 /// [`Builder::store`](crate::Builder::store). Without one, the port uses files and there is nothing
 /// to do.
 ///
-/// `name` is always one of these four:
+/// `name` is one of these. A later version of the port can use others, so accept any name: one that you
+/// never wrote is `None`. It is always short, of lowercase letters and `_`, and good for a file name.
 ///
 /// | | What it is | How big |
 /// |---|---|---|

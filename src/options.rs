@@ -2,6 +2,7 @@ use std::time::Duration;
 
 /// Whether an assistant has to say which revision it read before changing something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RevisionCheck {
     /// Not offered.
     Off,
@@ -12,6 +13,7 @@ pub enum RevisionCheck {
 }
 /// What the history keeps of each change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum History {
     /// Nothing.
     Off,
