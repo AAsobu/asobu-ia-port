@@ -1,6 +1,6 @@
 //! Everything that the port keeps between calls: requests, undo, history, activity, who is connected, and the
-//! locks. It goes in the port's folder, and the lists can go in a [`Store`] of the app instead. What cannot be
-//! read must never end up giving a permission.
+//! locks. It goes in the port's folder. The lists can go in a [`Store`] of the app instead, and requests and
+//! undo stay in memory if the data does. What cannot be read must never end up giving a permission.
 
 use crate::{
     Answer, Fail, RequestInfo, Store,

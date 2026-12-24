@@ -4,35 +4,35 @@ For whoever wants to read or change the code of the port. To use it in an app yo
 
 Each file of `src/` starts by saying what it is for. This page follows one call from beginning to end, because that is what is hard to see file by file.
 
-## The way of a call
+## The path of a call
 
 1. **It comes in.** An assistant starts the app's program, and `Port::run_from_args` in `cli.rs` looks at how it was started. With `ai`, the same file reads one call from the command line. With `mcp`, `mcp.rs` reads messages, and `Session::tool` takes the call out of each one. Both end in `Port::call_from`.
 2. **It finds its action** (`Port::call_from`, in `port.rs`). If the data is only in the memory of a window, and this process is not that window, `Inner::relay` in `mailbox.rs` hands the call over through a file. In the window, `Desk::serve` picks it up and starts step 2 again, now with the data at hand.
-3. **It is let in or refused** (`Inner::dispatch`, which first calls `Inner::admit`). Here are the refusals that do not depend on the state: an action that is only for the person, the limits for each assistant, a connection that can only read, and wrong arguments. Actions of the kind `read` run right here, and that is the end for them.
-4. **It takes its turn** (`Inner::change`). It takes a lock, so that two changes never run at once, reads the state again, and compares the `revision`. If the action is of the kind `ask`, this is where the person's yes is needed.
-5. **It is done and saved** (`Inner::apply`). The action's own code runs. Then the new state is checked, the yes is used up, the note for undo is written and the state is saved, in that order. If anything fails before it is saved, the state goes back to what it was.
+3. **It is let in or refused** (`Inner::dispatch`, which first calls `Inner::admit`). Here are the refusals that do not depend on the state: an action that is only for the person, the limits for each assistant, a connection that can only read, and wrong arguments. Actions of the kind `read` run right here and go on to step 6.
+4. **It takes its turn** (`Inner::change`). It takes a lock, so that two changes never run at once, reads the state again, and compares the `revision`. An `ask` action needs the person's yes now. Without it, the call ends here, and the assistant has to repeat it once the person has answered.
+5. **It is done and saved** (`Inner::apply`). The action's own code runs. Then, in this order, the new state is checked, the yes is used up, the note for undo is written, and `State::save` saves it (for a file, in `saved.rs`). If anything fails before that, the state goes back to what it was. An action with `outside_state` is different: its yes is used up before its code runs, and there is no state to save.
 6. **It is answered.** The call goes on the activity list, and a change also in the history. `words.rs` puts the words that this app has chosen, and the answer goes out as JSON.
 
 ## Where a yes is decided
 
-In one place: **`Gate::request`, in `requests.rs`**. An `ask` action gets there from `Inner::change`, and any other action that asks gets there when its code calls `need_yes` or `request`. It looks at one of two things:
+In one place: **`Gate::request`, in `requests.rs`**. Every action that asks gets there through `Call::need_yes` or `Call::request`, in `action.rs`. `need_yes` is what stops the call if the answer is not a yes. `Gate::request` looks at one of two things:
 
-- **A window or console is open.** It looks on the list of requests for one with exactly the same content. If there is none, it adds it, and the assistant gets `needs_person`. If there is one, its answer decides.
-- **None is open.** If the app has turned on `yes_in_chat`, `Asking::request` in `chat.rs` looks at what was answered in that conversation. If not, the call is refused with `window_closed`.
+- **A window or console is open.** It looks at the list of requests. If the person has said no to everything of this kind, that comes first. If not, the answer of the request with exactly the same content decides. If there is no such request, it is added to the list, and the assistant gets `needs_person`.
+- **None is open.** If the call came by MCP, the app has turned on `yes_in_chat` and the request is not `only_in_app`, `Asking::request` in `chat.rs` looks at what the person answered in that chat. In any other case the call is refused with `window_closed`.
 
-The person's answer arrives by another way, which assistants cannot call: `Desk::accept` and `Desk::reject` in `desk.rs`, also when it is given in the console. A yes in the chat arrives at `Chat::call`, in `chat.rs`.
+An assistant cannot reach the code that writes the answer. In a window and in the console, it is `Desk::answer` and `Desk::block`, in `desk.rs`. In the chat, it is `Chat::call`, which reads what the chat program sent.
 
 If you change any of this, four things have to stay true:
 
 - A yes is only for what was shown. If the action, an argument or the text is different, it is another request.
-- A yes is good once. `Gate::spend` takes it away **before** the change is saved: if the program is cut in between, the person is asked again and nothing runs twice.
+- A yes is good once. It is taken away **before** the change is saved, by `Gate::spend` or, in the chat, by `Chat::call`. If the program is cut in between, the person is asked again and nothing runs twice.
 - What cannot be read is not a yes. A damaged list counts as empty.
-- Accepting runs nothing. The assistant has to call again.
+- Accepting runs nothing. The call has to arrive again.
 
 ## In what order to read it
 
 1. `action.rs` and `options.rs`: what the author of an app writes.
-2. `port.rs`: the way of a call. Start with `call_from`, then `dispatch`, `change` and `apply`.
+2. `port.rs`: the path of a call. Start with `call_from`, then `dispatch`, `change` and `apply`.
 3. `requests.rs`, and then `desk.rs`: the question and the answer.
 4. `state.rs`, and then `saved.rs`: what the port asks from the state of an app, and how it is done with a file.
 5. The rest, when you need it: `files.rs` for what is written to disk, `diff.rs` for undo, `mailbox.rs` and `memory.rs` for data in memory, `chat.rs` for a yes in the chat, `follow.rs` for waiting, and `console.rs` for the terminal.

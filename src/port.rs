@@ -1,5 +1,5 @@
 //! The centre of the library: how a port is declared, and what happens to a call from the moment it arrives
-//! until it is saved. `docs/code.md` follows that way step by step.
+//! until it is saved. `docs/code.md` follows that path step by step.
 
 use crate::{
     Access, Action, Arg, Call, Desk, Fail, History, Options, Request, RevisionCheck, Session,

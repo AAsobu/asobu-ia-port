@@ -1,5 +1,5 @@
 //! `wait` and `ai follow`, with which an assistant finds out that something changed without calling again and
-//! again. Both look at the status every so often. They hold no lock while they wait, so they stop nobody.
+//! again. Both look at the status every so often. They wait without the lock of the state, so they stop nobody.
 
 use crate::{
     Answer, Caller, Connection, Fail, Options, Port, State,
@@ -197,7 +197,7 @@ impl<S: State + 'static> Port<S> {
                 (mark, Value::Null)
             }
         };
-        // After that, a line only when there is something to tell.
+        // After that, a line for each change, and one from time to time to say that it goes on.
         let (mut sent, mut sent_data) = (Instant::now(), Instant::now());
         loop {
             let left = time.saturating_sub(start.elapsed());
