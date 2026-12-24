@@ -1,6 +1,6 @@
 # What every version of the port does
 
-An assistant must not notice in which language an app is written. This page is what it can count on, for whoever writes the port in another language or without a library. The same rules, as cases that a program can check, are in [`conformance/`](../conformance/README.md), in the repository.
+An assistant must not notice in which language an app is written. This page is what it can count on, for whoever writes the port in another language or without a library. The same rules, as cases that a program can check, are in [`conformance/`](../../conformance/README.md), in the repository.
 
 **Must** is the least that makes an app safe and understandable. **May** is optional: a small version without it is complete. What is not here is up to each language: how actions are declared, how the data is kept, what the window looks like, and the port's own files.
 
@@ -77,7 +77,7 @@ A version says which of these it has. If it has one, this is how it works. What 
 
 ### Asking in the chat
 
-Off unless the app turns it on, and only with MCP 2026-07-28. It is weaker than a window: the yes is whatever the program that started the app says ([the guide](chat.md) has more).
+Off unless the app turns it on, and only with MCP 2026-07-28. It is weaker than a window: the yes is whatever the program that started the app says ([the guide](../chat.md) has more).
 
 - If a window is open, it is asked there and only there. A request that is only for the app says `window_closed`, as always.
 - If not, the result of `tools/call` is `input_required`, with one question called `permission`, a form with the field `answer` (a boolean, without a default), and a `requestState`. The question says the app, the action, all that a window would show and, last and quoted, the `reason`.

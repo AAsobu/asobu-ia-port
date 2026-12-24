@@ -57,4 +57,4 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 - **What goes through the disk.** Calls and answers, for a moment. Secret arguments are refused with `secret_not_carried` unless you set `secrets_in_calls`. Undo and requests stay in memory, and start empty with each window. History and activity are written as always.
 - **Where to put the folder.** In one that belongs only to the person. Not in one that is shared or synchronised with a cloud: anyone who can write there can make calls, and locks may not work.
 
-The times are `window_answers` and `call_lasts` in `Options`. [mailbox.md](mailbox.md) describes the files, for other languages.
+The times are `window_answers` and `call_lasts` in `Options`. [The mailbox](other-languages/mailbox.md) describes the files, for other languages.

@@ -11,7 +11,7 @@ You say what an assistant may do. The port adds a command line and a local MCP s
 
 There is no network code and no helper program: the assistant starts your own executable a second time. It works with any assistant that can run a command or speak MCP.
 
-This page is all that a simple app needs. If your data exists only while your window is open, read [this](docs/memory.md) too.
+This page is all that a simple app needs. The pages in `docs/` are for programmers who want more. If your data exists only while your window is open, read [this](docs/memory.md) too.
 
 ## Your app in 15 minutes
 
@@ -148,7 +148,8 @@ For what does not live in your state, such as opening a program, add `.outside_s
 | [Settings](docs/settings.md) | How strict to be, secrets, limits for each assistant, other words, where things are kept |
 | [Data only in memory](docs/memory.md) | Apps without a file. `cargo run --example board` |
 | [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program |
-| [What every version does](docs/protocol.md), [the mailbox](docs/mailbox.md) | For another language |
+| [How the code is arranged](docs/code.md) | Reading or changing this library |
+| [Other languages](docs/other-languages/README.md) | Writing the port in one |
 
 ## State of this
 

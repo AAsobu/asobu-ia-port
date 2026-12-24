@@ -1,6 +1,6 @@
 //! Calls for a window that keeps its data only in memory: the process that an assistant starts leaves each
-//! one in a file, and the window does it and leaves the answer in another. `docs/mailbox.md` describes
-//! those files, for other languages too: keep both the same.
+//! one in a file, and the window does it and leaves the answer in another.
+//! `docs/other-languages/mailbox.md` describes those files, for other languages too: keep both the same.
 
 use crate::{
     Arg, Caller, Desk, Fail, Options, State,

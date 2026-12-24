@@ -1,6 +1,6 @@
 # The same tests for every language
 
-Cases in JSON for [what every version does](../docs/protocol.md). Each version writes a small runner and the app below, and passes the ones for what it has. In Rust: [`tests/conformance.rs`](../tests/conformance.rs).
+Cases in JSON for [what every version does](../docs/other-languages/protocol.md). Each version writes a small runner and the app below, and passes the ones for what it has. In Rust: [`tests/conformance.rs`](../tests/conformance.rs).
 
 ## A case
 
