@@ -56,6 +56,9 @@ pub struct RequestInfo {
     pub reason: String,
     /// The name the assistant gave. Not checked.
     pub by: String,
+    /// How they got here, such as `cli` or `mcp`.
+    #[serde(default)]
+    pub via: String,
     /// What the person said.
     pub answer: Answer,
     /// When it was asked, in seconds since 1970 (UTC).
@@ -137,6 +140,7 @@ pub(crate) struct Gate<'a> {
     pub shown: &'a Map<String, Value>,
     pub reason: &'a str,
     pub by: &'a str,
+    pub via: &'a str,
     /// Spend a permission as soon as it is used: what follows cannot be taken back.
     pub at_once: bool,
     pub used: RefCell<Vec<String>>,
@@ -196,6 +200,7 @@ impl Gate<'_> {
             args: self.shown.clone(),
             reason: util::clip(self.reason, self.options.max_reason),
             by: self.by.into(),
+            via: self.via.into(),
             answer: Answer::Pending,
             asked_at: util::now(),
             answered_at: 0,

@@ -180,6 +180,10 @@ fn the_window_does_it_under_the_same_rules() {
         let q = desk.requests().unwrap();
         assert_eq!((q[0].by.as_str(), q[0].answer), ("eve", Answer::Pending));
         desk.accept(&q[0].id).unwrap();
+        // The answer travels with `wait`.
+        let v = call(&p, "wait", json!({"seconds": 1})).unwrap();
+        let l = json!([{"id": q[0].id, "action": "wipe", "answer": "accepted"}]);
+        assert_eq!(v["answered"], l);
         call(&p, "wipe", json!({})).unwrap();
         assert_eq!(code(&p, "wipe", json!({})), "needs_person");
         // Undoing what the person allowed asks again, and the rest does not.

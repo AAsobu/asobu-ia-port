@@ -1,5 +1,5 @@
 use crate::{
-    Caller, Connection, Fail, Options, Port, State,
+    Answer, Caller, Connection, Fail, Options, Port, State,
     action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
@@ -18,14 +18,21 @@ pub(crate) struct Look {
     pub done: Done,
     /// Different when anything but the quiet data is.
     pub mark: String,
+    /// What the person answered to this caller.
+    pub answered: Value,
     quiet: Value,
 }
 
 impl Look {
     /// `key` is how the quiet data is called in there.
-    pub fn new(done: Done, mark: String, key: &str) -> Self {
+    pub fn new(done: Done, mark: String, answered: Value, key: &str) -> Self {
         let quiet = done.data.get(key).cloned().unwrap_or_default();
-        Self { done, mark, quiet }
+        Self {
+            done,
+            mark,
+            answered,
+            quiet,
+        }
     }
 }
 
@@ -55,17 +62,17 @@ impl<S: State + 'static> Inner<S> {
         // If something moves between the two, it would say that there is a change and give the status
         // from before it. So it looks again; and if it does not stop, the older mark is the one that
         // counts: at worst the same thing is told twice.
-        let mut around = self.around()?;
+        let mut around = self.around(who)?;
         let mut done = self.dispatch(app, who, a, Map::new())?;
         for _ in 0..3 {
-            let now = self.around()?;
+            let now = self.around(who)?;
             if now == around {
                 break;
             }
             around = now;
             done = self.dispatch(app, who, a, Map::new())?;
         }
-        let (answers, last_change) = around;
+        let (answers, last_change, answered) = around;
         let mut still = done.data.clone();
         if let Some(m) = still.as_object_mut() {
             m.remove(self.quiet_key());
@@ -77,18 +84,21 @@ impl<S: State + 'static> Inner<S> {
                 .or_else(|| last_change.map(Value::from))
         });
         let mark = util::mark(self.files.key(), &json!([still, revision, answers]));
-        Ok(Look::new(done, mark, self.quiet_key()))
+        Ok(Look::new(done, mark, answered, self.quiet_key()))
     }
 
     /// What can change without this process doing anything: the answers of the person, and the last
     /// change that was saved. The number waiting is not enough: one can be answered while another
-    /// arrives.
-    fn around(&self) -> Result<(Vec<Value>, Option<String>), Fail> {
-        let answers = requests::valid(&self.files, &self.options)?
+    /// arrives. The third is for this caller to read.
+    fn around(&self, who: &Caller) -> Result<(Vec<Value>, Option<String>, Value), Fail> {
+        let l = requests::valid(&self.files, &self.options)?;
+        let answers = l.iter().map(|r| json!([r.id, r.answer])).collect();
+        let answered = l
             .iter()
-            .map(|r| json!([r.id, r.answer]))
+            .filter(|r| r.by == who.shown() && r.via == who.via && r.answer != Answer::Pending)
+            .map(|r| json!({"id": r.id, "action": r.action, "answer": r.answer}))
             .collect();
-        Ok((answers, self.files.last_change()))
+        Ok((answers, self.files.last_change(), answered))
     }
 
     /// Answers as soon as something is not as it was, or when the time is over. Holds no lock.
@@ -117,7 +127,7 @@ impl<S: State + 'static> Inner<S> {
             let left = end.saturating_duration_since(Instant::now());
             if now.mark != since || left.is_zero() {
                 return Ok(Done {
-                    data: json!({word("changed"): now.mark != since, word("mark"): now.mark, word("status"): now.done.data}),
+                    data: json!({word("changed"): now.mark != since, word("mark"): now.mark, word("answered"): self.options.said(now.answered), word("status"): now.done.data}),
                     ..now.done
                 });
             }

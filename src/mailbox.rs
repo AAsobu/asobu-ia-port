@@ -318,6 +318,7 @@ impl<S: State + 'static> Desk<S> {
                 Ok(look) => {
                     let mut v = Done::json(&Ok(look.done));
                     v["mark"] = look.mark.into();
+                    v["answered"] = look.answered;
                     v
                 }
                 Err(e) => Done::json(&Err(e)),
@@ -445,13 +446,15 @@ impl<S: State + 'static> Inner<S> {
     pub(crate) fn far_look(&self, who: &Caller) -> Result<Look, Fail> {
         match self
             .post(who, "look", "status", Map::new())
-            .and_then(open_answer)
-        {
-            Ok((done, mark)) => Ok(Look::new(done, mark, self.quiet_key())),
+            .and_then(|mut v| {
+                let answered = v["answered"].take();
+                open_answer(v).map(|(done, mark)| (done, mark, answered))
+            }) {
+            Ok((done, mark, answered)) => Ok(Look::new(done, mark, answered, self.quiet_key())),
             Err(e) if e.code == "window_closed" => {
                 let done = self.closed_status();
                 let mark = util::mark(self.files.key(), &done.data);
-                Ok(Look::new(done, mark, self.options.word("quiet")))
+                Ok(Look::new(done, mark, json!([]), self.options.word("quiet")))
             }
             Err(e) => Err(e),
         }

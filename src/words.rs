@@ -49,6 +49,8 @@ const KNOWN: &[&str] = &[
     "not_undone",
     "changed",
     "mark",
+    "answered",
+    "command_line",
     "guide",
     "classes",
     "rules",

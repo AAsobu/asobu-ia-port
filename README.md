@@ -82,6 +82,14 @@ notes ai list
 
 Every answer to `ai` is one line of JSON: `{"ok":true,"data":...,"revision":...}` or `{"ok":false,"error":{"code":...,"message":...}}`. If your app fails before `run_from_args`, for example because `open` could not read the file, there is only whatever your app prints.
 
+Arguments are `text="Buy milk"` or `--text "Buy milk"`. Windows PowerShell 5 takes away the quotes inside an argument, so text with quotes goes as JSON through the standard input:
+
+```powershell
+'{"text": "Read \"Dune\""}' | notes ai add --json -
+```
+
+That PowerShell also turns accents into `?` there. Written as `\u00e9`, they arrive. `help` tells assistants all this.
+
 **4. Connect an assistant.** In its MCP settings, the command is your executable and the only argument is `mcp`. Add `--read-only` for a connection that can never change anything.
 
 **5. Give the person their side.** Call `port.desk()` once and keep it while your window is open, or for the whole loop of a console app. If another window of the app is open, it fails with `window_open`. Without a desk, `ask` actions can never run. Its type is `Desk<App>`, if you pass it around.
@@ -126,7 +134,7 @@ Text from an assistant can carry characters that hide or reorder what is around 
 
 An assistant does not have to ask again and again to know what is going on or whether the person has answered.
 
-- **`wait`, for everybody.** It answers as soon as something changes, or after `seconds` (20 if it is not sent, 50 at most). The answer carries a `mark`: sent back as `since`, nothing that happened in between is missed. An MCP connection does nothing else while it waits. It waits in the assistant's process, never in your window. If you use `Port::session` or `Port::call` yourself, it answers at once unless you say `can_wait(true)`.
+- **`wait`, for everybody.** It answers as soon as something changes, or after `seconds` (20 if it is not sent, 50 at most). The answer carries a `mark`: sent back as `since`, nothing that happened in between is missed. `answered` has what the person said to the requests of this assistant. An MCP connection does nothing else while it waits. It waits in the assistant's process, never in your window. If you use `Port::session` or `Port::call` yourself, it answers at once unless you say `can_wait(true)`.
 - **`ai follow`, on the command line.** It writes one line of JSON for each thing that happens, for one hour or `seconds=N`:
 
 | `event` | When |

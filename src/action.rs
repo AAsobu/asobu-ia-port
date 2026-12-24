@@ -359,7 +359,11 @@ impl<S> Action<S> {
                 &text
             }
             Builtin::Wait => {
-                "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of asking again and again."
+                text = format!(
+                    "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of asking again and again: `{}` has what they said to your requests.",
+                    word("answered")
+                );
+                &text
             }
         };
         let mut base = Base::new(word(b.name()), help);

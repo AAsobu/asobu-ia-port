@@ -319,10 +319,7 @@ impl<S: State + 'static> Inner<S> {
     ) -> Result<Map<String, Value>, Fail> {
         let name = a.base.name.as_str();
         if matches!(a.run, Run::PersonOnly) {
-            return Err(Fail::new(
-                "person_only",
-                "Only the person can do this, in the app. Tell them.",
-            ));
+            return Err(Fail::new("person_only", PERSON_ONLY));
         }
         let allowed = match (self.options.access)(who.name.as_deref()) {
             Access::All => true,
@@ -487,10 +484,7 @@ impl<S: State + 'static> Inner<S> {
                     ..read(self.options.said(v))
                 })
             }
-            Run::PersonOnly => Err(Fail::new(
-                "person_only",
-                "Only the person can do this, in the app.",
-            )),
+            Run::PersonOnly => Err(Fail::new("person_only", PERSON_ONLY)),
         }
     }
 
@@ -514,7 +508,7 @@ impl<S: State + 'static> Inner<S> {
                 "read": "Changes nothing.",
                 "change": "Done at once.",
                 "ask": "The first call only asks the person. Once they accept in the app, call again with the same arguments.",
-                "person_only": "You cannot do it. Tell the person where it is.",
+                "person_only": PERSON_ONLY,
             },
             "rules": [
                 format!("Send the `{}` you last read with every change, so that you do not overwrite somebody else's.", word("revision")),
@@ -538,6 +532,7 @@ impl<S: State + 'static> Inner<S> {
             }
             v["follow"] = text.into();
         }
+        v["command_line"] = crate::cli::EXAMPLES.to_vec().into();
         v
     }
 
@@ -593,6 +588,7 @@ impl<S: State + 'static> Inner<S> {
             shown: job.shown,
             reason: job.reason,
             by: job.by,
+            via: job.via,
             at_once: job.outside,
             used: RefCell::default(),
             allowed: Cell::new(false),
@@ -828,6 +824,8 @@ impl<S: State + 'static> Inner<S> {
         })
     }
 }
+
+const PERSON_ONLY: &str = "Only the person can do this, in the app. Tell them what to do there and go on with the rest; if you need it done first, wait until the app changes or until they tell you.";
 
 /// Whether putting this field back could step around the person.
 fn needs(f: &Field, permitted: &[Vec<String>]) -> bool {

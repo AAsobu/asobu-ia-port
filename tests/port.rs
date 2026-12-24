@@ -900,12 +900,38 @@ fn the_command_line() {
     assert_eq!(run(&["show"])["data"]["items"], json!(["naïve=1"]));
     assert_eq!(run(&["maybe", "n=4"])["ok"], true);
     assert_eq!(run(&["maybe", "--json", r#"{"n": 3}"#])["ok"], true);
+    // The way of most programs works too.
+    assert_eq!(run(&["add", "--item", "two words"])["ok"], true);
+    assert_eq!(
+        run(&["add", "--item=--x", "--reason", "just because"])["ok"],
+        true
+    );
+    assert_eq!(run(&["maybe", "--n", "-5"])["ok"], true);
+    assert_eq!(
+        run(&["show"])["data"]["items"],
+        json!(["naïve=1", "two words", "--x"])
+    );
+    assert_eq!(
+        run(&["add", "--what", "x"])["error"]["code"],
+        "unknown_argument"
+    );
+    assert_eq!(
+        run(&["none", "--what", "x"])["error"]["code"],
+        "unknown_action"
+    );
     for bad in [
         &["maybe", "n=four"][..],
         &["maybe", "4"],
         &["maybe", "n=1", "n=2"],
         &["maybe", "--json", "[]"],
         &["--what"],
+        &["maybe", "--n"],
+        &["maybe", "--n", "1", "--n", "2"],
+        &["maybe", "--n", "--reason", "x"],
+        // `rename` has an argument called `name`, but this could also be who is calling.
+        &["rename", "--name", "me"],
+        &["bump", "--read-only"],
+        &["maybe", "n=1", "--json", "{}"],
         &["login", SECRET],
     ] {
         assert_eq!(run(bad)["error"]["code"], "invalid_argument", "{bad:?}");
@@ -913,6 +939,19 @@ fn the_command_line() {
     assert_eq!(
         run(&["--read-only", "bump"])["error"]["code"],
         "read_only_connection"
+    );
+    // What is left of an object in a shell that takes the quotes away.
+    let v = run(&["maybe", "--json", "{n:3}"])["error"]["message"].to_string();
+    assert!(v.contains("pipe the object into `--json -`"), "{v}");
+    let v = run(&["show"])["data"].take();
+    assert_eq!(
+        (&v["name"], &v["count"]),
+        (&json!(""), &json!(-5i64 as u64))
+    );
+    let help = run(&["help"])["data"]["command_line"].to_string();
+    assert!(
+        help.contains("--json -") && help.contains("ai ACTION"),
+        "{help}"
     );
 }
 
@@ -2274,6 +2313,49 @@ fn wait_for_the_person() {
         code(&p, &mut a, "wait", json!({"seconds": 51})),
         "invalid_argument"
     );
+}
+
+#[test]
+fn wait_brings_the_answers_of_who_is_waiting() {
+    let r = Rig::new("wait_answers");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    let go = |a: &mut App, who: &str, action: &str, v: Value| {
+        let who = Caller::new(Some(who), "test").can_wait(true);
+        p.call(a, &who, action, args(v)).map(|d| d.data)
+    };
+    go(&mut a, "ann", "fire", json!({})).unwrap_err();
+    go(&mut a, "bob", "wipe", json!({})).unwrap_err();
+    let v = go(&mut a, "ann", "wait", json!({"seconds": 1})).unwrap();
+    assert_eq!(v["answered"], json!([]));
+    for q in desk.requests().unwrap() {
+        if q.action == "fire" {
+            desk.accept(&q.id).unwrap();
+        } else {
+            desk.reject(&q.id).unwrap();
+        }
+    }
+    let since = json!({"seconds": 9, "since": v["mark"]});
+    let mine = go(&mut a, "ann", "wait", since.clone()).unwrap()["answered"].take();
+    let l = mine.as_array().unwrap();
+    assert_eq!(
+        (l.len(), &l[0]["action"], &l[0]["answer"]),
+        (1, &json!("fire"), &json!("accepted"))
+    );
+    // The same name by another way is somebody else, and so is nobody.
+    for who in [Caller::new(Some("ann"), "other"), Caller::new(None, "test")] {
+        let v = p.call(&mut a, &who, "wait", Map::new()).unwrap().data;
+        assert_eq!(v["answered"], json!([]));
+    }
+    let other = go(&mut a, "bob", "wait", since).unwrap()["answered"].take();
+    assert_eq!(
+        (&other[0]["action"], &other[0]["answer"]),
+        (&json!("wipe"), &json!("rejected"))
+    );
+    // Once used, there is nothing to tell.
+    go(&mut a, "ann", "fire", json!({})).unwrap();
+    let v = go(&mut a, "ann", "wait", json!({"seconds": 1})).unwrap();
+    assert_eq!(v["answered"], json!([]));
 }
 
 #[test]
