@@ -96,8 +96,26 @@ impl RequestInfo {
     /// like `\\u{202e}`.
     pub fn text(&self) -> String {
         let mut out = util::visible(&self.summary);
-        if !self.details.is_null() {
-            out += &format!("\n{}", util::visible(&self.details.to_string()));
+        // One line for each thing, always as JSON: a text with a line break inside cannot pass for
+        // another line.
+        match &self.details {
+            Value::Null => {}
+            Value::Array(l) => {
+                for v in l {
+                    out += &format!("\n- {}", util::visible(&v.to_string()));
+                }
+            }
+            Value::Object(o) => {
+                for (k, v) in o {
+                    let k = Value::from(k.as_str());
+                    out += &format!(
+                        "\n{}: {}",
+                        util::visible(&k.to_string()),
+                        util::visible(&v.to_string())
+                    );
+                }
+            }
+            v => out += &format!("\n{}", util::visible(&v.to_string())),
         }
         for (name, value) in &self.args {
             out += &format!("\n{name}: {}", util::visible(&value.to_string()));

@@ -127,7 +127,7 @@ Text from an assistant can carry characters that hide or reorder what is around 
 - To ask only sometimes, call `call.need_yes(Request::new("..."))?` inside a `change`, before doing anything.
 - Actions run with a lock held. Keep them short: everybody else waits up to 5 seconds and then gets `busy`.
 - Undo goes field by field. A list is one field: if somebody changed it later, an older change to it cannot be undone.
-- An assistant can undo only what assistants did. If it touches anything that was ever changed with the person's yes, undoing asks them too.
+- An assistant can undo only what assistants did. If it touches anything that was ever changed with the person's yes, undoing asks them too, after checking your rules. They see each field, now and after undoing; if a value says little by itself, such as the name of a profile, add what it means with `.undo_details(...)`.
 - Included: `help`, `status`, `requests`, `changes`, `undo` and `wait`. Declare one with the same name to replace it, or give the included one another name with `Options::words` and keep both. The same goes for `follow` on the command line. Apps that keep data only in memory also have `result`, which cannot be replaced.
 
 ## Following the app
@@ -192,6 +192,7 @@ You decide how strict to be. All of this is in `Options`:
 | `.unwatched("percent")` | A field that moves by itself. It does not make another revision |
 | `.keep(\|old, new\| new.draft = old.draft.clone())` | Only for fields with `#[serde(skip)]`. Undo and reading the file make your type again from JSON, and without this those fields come out empty |
 | `.check(\|s\| ...)` | Return an error to refuse saving a state that makes no sense |
+| `.undo_details(\|now, then\| json!(...))` | What else the person sees before letting an assistant undo something: what `then` would mean. The yes is tied to it. It is kept in a file, so leave secrets out |
 | `.status(\|s\| Status::live().data(json!(...)))` | What `status` answers: `standby()`, `live()` or `unknown("why")` |
 
 For full control, implement `State` for your own type.

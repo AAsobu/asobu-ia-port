@@ -9,6 +9,7 @@ use std::{
 type Rule<T> = Box<dyn Fn(&T) -> Result<(), Fail> + Send + Sync>;
 type Keeper<T> = Box<dyn Fn(&T, &mut T) + Send + Sync>;
 type Teller<T> = Box<dyn Fn(&T) -> Status + Send + Sync>;
+type Explainer<T> = Box<dyn Fn(&T, &T) -> Value + Send + Sync>;
 
 /// What [`Saved`] and [`Memory`](crate::Memory) can be told.
 pub(crate) struct Rules<T> {
@@ -18,6 +19,7 @@ pub(crate) struct Rules<T> {
     pub status: Option<Teller<T>>,
     pub unwatched: Vec<String>,
     pub keep: Option<Keeper<T>>,
+    pub undo_details: Option<Explainer<T>>,
 }
 impl<T> Rules<T> {
     /// `new` was read from JSON, so what serde skips is not in it.
@@ -37,6 +39,7 @@ impl<T> Default for Rules<T> {
             status: None,
             unwatched: Vec::new(),
             keep: None,
+            undo_details: None,
         }
     }
 }
@@ -81,6 +84,17 @@ macro_rules! rules {
                 self.rules.keep = Some(Box::new(f));
                 self
             }
+            /// What else the person should see before letting an assistant undo something. It gets the
+            /// state now and the one that undoing would leave. The request already has the fields that
+            /// change, so this is for what they mean. The yes is tied to it, and it is kept in a file, so
+            /// leave secrets out.
+            pub fn undo_details(
+                mut self,
+                f: impl Fn(&T, &T) -> Value + Send + Sync + 'static,
+            ) -> Self {
+                self.rules.undo_details = Some(Box::new(f));
+                self
+            }
             /// What `status` answers.
             pub fn status(mut self, status: impl Fn(&T) -> Status + Send + Sync + 'static) -> Self {
                 self.rules.status = Some(Box::new(status));
@@ -123,6 +137,12 @@ macro_rules! shared {
             })?;
             self.rules.replace(&mut self.data, new);
             Ok(())
+        }
+        fn undo_details(&self, now: &T) -> Value {
+            self.rules
+                .undo_details
+                .as_ref()
+                .map_or(Value::Null, |f| f(now, &self.data))
         }
         fn secret_fields(&self) -> Vec<String> {
             self.rules.secrets.clone()

@@ -1212,6 +1212,129 @@ fn undo_is_not_a_way_around_the_person() {
     assert_eq!(r.app().count, 0);
 }
 
+/// What the names in the state mean can change after the yes, and the rules may not let it go back.
+#[test]
+fn undo_shows_what_it_means_and_asks_only_for_what_can_be_done() {
+    #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+    struct Profiles {
+        active: String,
+        speed: std::collections::BTreeMap<String, u64>,
+        token: String,
+    }
+    let r = Rig::new("undo_means");
+    let file = r.dir.join("profiles.json");
+    let first = Profiles {
+        active: "slow".into(),
+        speed: [("slow".into(), 1), ("fast".into(), 9)].into(),
+        token: SECRET.into(),
+    };
+    let mut a = Saved::open(&file, first)
+        .unwrap()
+        .secret("token")
+        .check(|s| match s.speed.get(&s.active) {
+            Some(n) if *n < 50 => Ok(()),
+            Some(66) => panic!("on purpose"),
+            _ => Err(Fail::new("bad_speed", "Too fast.")),
+        })
+        .undo_details(|now, then| {
+            json!([now.speed.get(&now.active), then.speed.get(&then.active)])
+        });
+    let p: Port<Saved<Profiles>> = Port::new("t", "1", r.dir.join("port"))
+        .options(options())
+        .action(ask("use", "").arg(Arg::text("name").required()).run(
+            |a: &mut Saved<Profiles>, c| {
+                a.active = c.text("name")?.into();
+                Ok(json!({}))
+            },
+        ))
+        .build()
+        .unwrap();
+    let desk = p.desk().unwrap();
+    let who = Caller::new(Some("ai"), "test");
+    let go = |a: &mut Saved<Profiles>, n: &str, v: Value| {
+        p.call(a, &who, n, args(v))
+            .map(|_| ())
+            .map_err(|e| e.code.into_owned())
+    };
+    let asked = Err("needs_person".to_string());
+    let last = || desk.requests().unwrap().pop().unwrap();
+    assert_eq!(go(&mut a, "use", json!({"name": "fast"})), asked);
+    desk.accept(&last().id).unwrap();
+    go(&mut a, "use", json!({"name": "fast"})).unwrap();
+    let set = |a: &mut Saved<Profiles>, n: u64| {
+        desk.change(a, "edit", |a| {
+            a.speed.insert("slow".into(), n);
+            Ok(())
+        })
+        .unwrap();
+    };
+
+    // The person cannot be asked for what will not be done.
+    set(&mut a, 90);
+    let saved = fs::read(&file).unwrap();
+    assert_eq!(go(&mut a, "undo", json!({})), Err("bad_speed".into()));
+    assert!(desk.requests().unwrap().is_empty());
+    assert_eq!(a.active, "fast");
+
+    set(&mut a, 5);
+    assert_eq!(go(&mut a, "undo", json!({})), asked);
+    assert_eq!(a.active, "fast", "asking changes nothing");
+    let q = last();
+    assert_eq!(q.details["means"], json!([9, 5]));
+    assert_eq!(
+        q.details["fields"],
+        json!([{"field": "active", "now": "fast", "back_to": "slow"}])
+    );
+    assert!(!q.text().contains(SECRET));
+    desk.accept(&q.id).unwrap();
+
+    // The same name means something else now, so that yes is not good for it.
+    set(&mut a, 7);
+    assert_eq!(go(&mut a, "undo", json!({})), asked);
+    let q = last();
+    assert_eq!(q.details["means"], json!([9, 7]));
+
+    // Breaking down in the middle leaves everything as it was.
+    set(&mut a, 66);
+    let before = fs::read(&file).unwrap();
+    let broke = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = go(&mut a, "undo", json!({}));
+    }));
+    assert!(broke.is_err() && a.active == "fast");
+    assert_eq!(fs::read(&file).unwrap(), before);
+    assert_ne!(before, saved);
+
+    set(&mut a, 7);
+    desk.accept(&q.id).unwrap();
+    go(&mut a, "undo", json!({})).unwrap();
+    assert_eq!(a.active, "slow");
+}
+
+/// Each thing has its own line, and no text can pass for another one.
+#[test]
+fn what_the_person_reads_has_one_line_for_each_thing() {
+    let r = Rig::new("lines");
+    let shown = |details: Value| {
+        let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
+            .action(
+                ask("go", "")
+                    .request(move |_: &App, _| Request::new("Go").details(details.clone()))
+                    .run(|_, _| Ok(json!({}))),
+            )
+            .build()
+            .unwrap();
+        let desk = p.desk().unwrap();
+        assert_eq!(code(&p, &mut r.app(), "go", json!({})), "needs_person");
+        let text = desk.requests().unwrap()[0].text();
+        text
+    };
+    assert_eq!(shown(json!(["a\n- b", "c"])), "Go\n- \"a\\n- b\"\n- \"c\"");
+    let v = json!({"mods": ["x"], "a\u{202e}\nok": true});
+    let text = shown(v);
+    assert_eq!(text.lines().count(), 3);
+    assert!(text.contains("\"mods\": [\"x\"]") && !text.contains('\u{202e}'));
+}
+
 #[test]
 fn undo_respects_a_value_chosen_again() {
     let r = Rig::new("undo_same");

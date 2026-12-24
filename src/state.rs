@@ -56,6 +56,14 @@ pub trait State: Sized {
     fn restore(&mut self, _state: Value) -> Result<(), Fail> {
         Err(Fail::new("cannot_undo", "This app does not support undo."))
     }
+    /// What else the person should see before letting an assistant undo something. Called on the state
+    /// as undoing would leave it; `_now` is how it is. The request already has each field with its value
+    /// now and the one it goes back to, so this is for what they mean: what a profile holds, and not
+    /// only its name. Like [`Request::details`](crate::Request::details): the yes is tied to it, and it
+    /// is kept in a file, so leave secrets out.
+    fn undo_details(&self, _now: &Self::Before) -> Value {
+        Value::Null
+    }
     /// Fields whose values must never be written by the port: `token`, `accounts.*.password`.
     fn secret_fields(&self) -> Vec<String> {
         Vec::new()

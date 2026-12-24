@@ -800,14 +800,8 @@ impl<S: State + 'static> Inner<S> {
                 }
                 let back = diff::revert(&now, &open).map_err(|f| since(&f))?;
                 let permitted = self.files.permitted()?;
-                if list[p].asked || open.iter().any(|f| needs(f, &permitted)) {
-                    let old = |f: &Field| json!({"field": f.path.join("."), "back_to": f.before});
-                    call.need_yes(
-                        Request::new(format!("Undo `{}`", list[p].action)).details(
-                            json!({"change": list[p].id, "fields": open.iter().map(old).collect::<Vec<_>>()}),
-                        ),
-                    )?;
-                }
+                let ask = list[p].asked || open.iter().any(|f| needs(f, &permitted));
+                let before = app.before();
                 app.restore(back.clone())?;
                 // Some types drop what does not fit, and that could be somebody's newer data.
                 if app.snapshot() != Some(back) {
@@ -815,6 +809,19 @@ impl<S: State + 'static> Inner<S> {
                         "cannot_undo",
                         "The old values do not fit with what changed later, so nothing was undone.",
                     ));
+                }
+                if ask && !person {
+                    // The person is asked only about what can be done, and sees what it means. If the
+                    // answer is not a yes, this goes back like any other failure.
+                    app.validate(&before, call)?;
+                    let one = |f: &Field| json!({"field": f.path.join("."), "now": f.after, "back_to": f.before});
+                    let mut details = json!({"change": list[p].id, "fields": open.iter().map(one).collect::<Vec<_>>()});
+                    let means = app.undo_details(&before);
+                    if !means.is_null() {
+                        details["means"] = means;
+                    }
+                    let q = Request::new(format!("Undo `{}`", list[p].action)).details(details);
+                    call.need_yes(q)?;
                 }
                 if let Some(c) = chosen {
                     *c.borrow_mut() = list[p].id.clone();
