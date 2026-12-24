@@ -245,7 +245,8 @@ impl Options {
     /// `.access(|who| if who.name() == Some("reader") { Access::ReadOnly } else { Access::All })`.
     /// It only takes away: a read-only connection stays so, and what needs the person still does.
     /// The name is not checked, and an assistant may be able to call in another way: this keeps things
-    /// tidy, it does not protect. Default: all the same.
+    /// tidy, it does not protect. `help` and the list of tools of MCP also show the actions that it does
+    /// not let use: they are refused when called. Default: all the same.
     pub fn access(mut self, rule: impl Fn(&Caller) -> Access + Send + Sync + 'static) -> Self {
         self.access = Box::new(rule);
         self
