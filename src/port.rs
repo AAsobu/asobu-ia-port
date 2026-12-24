@@ -172,11 +172,11 @@ impl<S: State + 'static> Builder<S> {
                     options.revision == RevisionCheck::Required,
                 ));
             }
-            if !matches!(a.run, Run::Builtin(_)) {
-                a.base.args.push(Arg::text(options.word("reason")).help(
+            a.base
+                .args
+                .push(Arg::text(options.word("reason")).help(
                     "Why, in one sentence. The person reads it if they have to accept this.",
                 ));
-            }
         }
         let files = Files::open(folder, S::in_memory(), store)?;
         Ok(Port {
@@ -423,7 +423,7 @@ impl<S: State + 'static> Inner<S> {
             RevisionCheck::Off => None,
             _ => args.remove(word("revision")),
         };
-        let job_reason = if a.changes() && !matches!(a.run, Run::Builtin(_)) {
+        let job_reason = if a.changes() {
             args.remove(word("reason"))
         } else {
             None

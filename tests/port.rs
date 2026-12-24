@@ -3462,3 +3462,26 @@ fn a_console_needs_a_person() {
     let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
     assert!(out.contains("1 passed"), "{out}");
 }
+
+#[test]
+fn undo_can_say_why() {
+    let r = Rig::new("undo_reason");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "add", json!({"item": "x"})), "ok");
+    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "needs_person");
+    desk.accept(&desk.requests().unwrap()[0].id).unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "ok");
+    let why = json!({"reason": "it was a mistake"});
+    assert_eq!(code_or_ok(&p, &mut a, "undo", why), "needs_person");
+    let q = desk.requests().unwrap().remove(0);
+    assert_eq!((&*q.action, &*q.reason), ("undo", "it was a mistake"));
+    assert!(!q.text().contains("mistake"), "they are its own words");
+    // Another reason is the same request, also after a no.
+    desk.reject(&q.id).unwrap();
+    let other = json!({"reason": "please ".repeat(100)});
+    assert_eq!(code_or_ok(&p, &mut a, "undo", other), "rejected_by_person");
+    assert_eq!(desk.requests().unwrap().len(), 1);
+    desk.accept(&q.id).unwrap();
+    assert_eq!(code_or_ok(&p, &mut a, "undo", json!({"reason": "x"})), "ok");
+}
