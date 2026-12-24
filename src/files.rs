@@ -711,12 +711,15 @@ mod tests {
                 "fields": ["f"], "error": "e", "yes_in": "app", "args": {"n": 1}, "values": [1]}),
             &["error", "yes_in", "args", "values"],
         );
-        check::<RequestInfo>(
-            json!({"id": "i", "action": "x", "topic": "t", "summary": "s", "details": {"d": 1},
+        // Above all, a no must never come back as a yes.
+        for answer in ["pending", "accepted", "rejected"] {
+            check::<RequestInfo>(
+                json!({"id": "i", "action": "x", "topic": "t", "summary": "s", "details": {"d": 1},
                 "args": {"n": 1}, "reason": "r", "by": "a", "via": "cli", "also": [["b", "mcp"]],
-                "answer": "accepted", "asked_at": 1, "answered_at": 2, "blocked_by": "b",
+                "answer": answer, "asked_at": 1, "answered_at": 2, "blocked_by": "b",
                 "mark": "m"}),
-            &["topic", "via", "also", "answered_at", "blocked_by"],
-        );
+                &["topic", "via", "also", "answered_at", "blocked_by"],
+            );
+        }
     }
 }
