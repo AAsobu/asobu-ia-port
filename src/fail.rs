@@ -8,7 +8,8 @@ use std::{borrow::Cow, fmt};
 /// `window_open`, `too_many_requests`, `stale_request`, `too_soon`, `blocked`, `no_such_block`, `too_many_blocks`, `cannot_undo`, `cannot_save`, `nothing_to_undo`,
 /// `changed_since`, `holds_secret`, `invalid_setup`, `bad_file` and `io_error`. With the data in
 /// memory, also `window_not_answering`, `window_cut`, `still_running`, `no_such_call`,
-/// `not_known`, `action_failed`, `secret_not_carried` and `other_version`. Add your own.
+/// `not_known`, `action_failed`, `secret_not_carried` and `other_version`. From [`Console`](crate::Console),
+/// `no_person`, `unknown_command` and `which_one`. Add your own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Fail {

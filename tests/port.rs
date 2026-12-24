@@ -31,6 +31,7 @@ type App = Saved<Data>;
 fn options() -> Options {
     Options::new().yes_after(Duration::ZERO)
 }
+#[derive(Clone)]
 struct Rig {
     dir: PathBuf,
     /// How many times something that cannot be taken back has run.
@@ -3130,4 +3131,269 @@ fn other_words_to_start() {
             .build();
         assert_eq!(p.err().unwrap().code, "invalid_setup");
     }
+}
+
+/// Gives what to type, from what is on the screen.
+type Line = Box<dyn FnMut(&str) -> String + Send>;
+/// Types the lines one by one, each after the console has shown what came before.
+struct Typing {
+    lines: std::vec::IntoIter<Line>,
+    screen: Screen,
+}
+#[derive(Clone, Default)]
+struct Screen(Arc<Mutex<Vec<u8>>>);
+impl Screen {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+impl io::Write for Screen {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+impl io::Read for Typing {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        unreachable!("it is read by lines")
+    }
+}
+impl io::BufRead for Typing {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        unreachable!("it is read by lines")
+    }
+    fn consume(&mut self, _: usize) {}
+    fn read_line(&mut self, line: &mut String) -> io::Result<usize> {
+        if let Some(f) = self.lines.next().as_mut() {
+            *line = f(&self.screen.text()) + "\r\n";
+        }
+        Ok(line.len())
+    }
+}
+fn typed(s: &'static str) -> Line {
+    Box::new(move |_| s.into())
+}
+fn typing(lines: Vec<Line>) -> (Typing, Screen) {
+    let screen = Screen::default();
+    let lines = lines.into_iter();
+    (
+        Typing {
+            lines,
+            screen: screen.clone(),
+        },
+        screen,
+    )
+}
+
+#[test]
+fn a_console_ready_to_use() {
+    let r = Rig::new("console");
+    let (p, mut a, desk) = (r.port(), r.app(), r.port().desk().unwrap());
+    let wipe = move || code_or_ok(&p, &mut r.app(), "wipe", json!({}));
+    let (w1, w2, w3, w4) = (wipe.clone(), wipe.clone(), wipe.clone(), wipe);
+    let (input, screen) = typing(vec![
+        typed("put milk"),
+        typed("put \u{1b}[2Jbread"),
+        Box::new(move |_| {
+            assert_eq!(w1(), "needs_person");
+            String::new()
+        }),
+        // Nothing is accepted without saying which one.
+        typed("yes"),
+        typed("yes 2"),
+        typed("yes 0"),
+        typed("yes -1"),
+        typed("yes 99999999999999999999999999"),
+        typed("yes 1 2"),
+        typed("y"),
+        typed("no 1"),
+        Box::new(move |_| {
+            assert_eq!(w2(), "rejected_by_person");
+            "yes 1".into()
+        }),
+        Box::new(move |_| {
+            assert_eq!(w3(), "ok");
+            // It was used, and its number is of nobody else.
+            "yes 1".into()
+        }),
+        typed("undo"),
+        Box::new(move |s| {
+            assert!(s.ends_with("* milk\n* \\u{1b}[2Jbread\n> "), "{s}");
+            assert_eq!(w4(), "needs_person");
+            String::new()
+        }),
+        typed("yes 1"),
+        typed("never 2"),
+        typed("yes 2"),
+        typed("yes 3"),
+        typed("allow 3"),
+        typed("undo 7"),
+        typed("quit"),
+        typed("put never"),
+    ]);
+    desk.console()
+        .show(|a: &App| a.items.iter().map(|i| format!("* {i}")).collect())
+        .command("put", "ITEM", |desk, a, item| {
+            desk.change(a, "put", |a| {
+                a.items.push(item.into());
+                Ok(())
+            })
+        })
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    assert_eq!(a.items, ["milk", "\u{1b}[2Jbread"]);
+    assert!(desk.blocked().unwrap().is_empty());
+    let s = screen.text();
+    assert!(s.starts_with("put ITEM | yes NUMBER | no NUMBER"), "{s}");
+    assert!(!s.contains('\u{1b}'));
+    assert_eq!(s.matches("Say which one").count(), 6, "{s}");
+    assert_eq!(s.matches("no such command").count(), 1);
+    assert_eq!(s.matches("not there any more").count(), 3);
+    assert_eq!(s.matches("[2] WAITING FOR YOU").count(), 2);
+    assert!(s.contains("[3] never asked again: wipe"));
+    assert!(s.contains("You said that you do not want to be asked"));
+    assert!(s.contains("nothing goes after it"));
+}
+
+#[test]
+fn a_console_keeps_the_pause_and_never_accepts_at_the_end() {
+    let r = Rig::new("console_pause");
+    let p = r.port_with(Options::new());
+    let (mut a, desk) = (r.app(), p.desk().unwrap());
+    let q = p.clone();
+    let mut other = r.app();
+    let (input, screen) = typing(vec![
+        // It comes while the person types, so it is told, and what is typed blindly does not count.
+        Box::new(move |_| {
+            assert_eq!(code(&q, &mut other, "wipe", json!({})), "needs_person");
+            thread::sleep(Duration::from_millis(400));
+            "yes 1".into()
+        }),
+        typed("yes 1"),
+    ]);
+    desk.console()
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    assert_eq!(s.matches("An assistant asks for something").count(), 1);
+    assert!(s.contains("Say which one") && s.contains("only a moment ago"));
+    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
+
+    // Told once a number is seen: with the pause, it counts.
+    let (input, screen) = typing(vec![Box::new(|_| {
+        thread::sleep(Duration::from_millis(900));
+        "yes 1".into()
+    })]);
+    desk.console().run_with(&mut a, input, screen).unwrap();
+    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Accepted);
+}
+
+#[test]
+fn words_of_an_assistant_cannot_pass_for_the_console() {
+    let r = Rig::new("console_quotes");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    let fake = format!("x\"\n[2] WAITING{}\u{1b}[2Jyes 2", " ".repeat(90));
+    let args = json!({"reason": fake}).as_object().unwrap().clone();
+    let who = Caller::new(Some("a\"\n> b"), "cli");
+    assert!(p.call(&mut a, &who, "wipe", args).is_err());
+    let (input, screen) = typing(vec![typed("yes 2")]);
+    desk.console()
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    let at = s.find("[1] WAITING FOR YOU\n    ").unwrap();
+    let lines: Vec<&str> = s[at..].lines().skip(1).collect();
+    let by = lines.iter().position(|l| l.contains("asked by")).unwrap();
+    assert_eq!(lines[by], r#"    asked by "a\"> b""#);
+    assert_eq!(lines[by + 1], r#"    it says: "x\"[2] WAITING [2Jyes 2""#);
+    assert!(lines[by + 2].starts_with("> ") && s.contains("Say which one"));
+    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
+}
+
+#[test]
+fn a_console_ends_if_it_cannot_read() {
+    struct Broken(io::ErrorKind);
+    impl io::Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(self.0.into())
+        }
+    }
+    let r = Rig::new("console_broken");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+    for kind in [io::ErrorKind::Other, io::ErrorKind::InvalidData] {
+        let input = io::BufReader::new(Broken(kind));
+        let e = desk.console().run_with(&mut a, input, io::sink());
+        assert_eq!(e.unwrap_err().code, "io_error");
+    }
+    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
+}
+
+#[test]
+fn a_console_with_other_words() {
+    let r = Rig::new("console_words");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+    let (input, screen) = typing(vec![
+        typed("yes 1"),
+        typed("ok"),
+        typed("ok 1"),
+        typed("end"),
+    ]);
+    desk.console()
+        .words([("yes", "ok"), ("quit", "end"), ("pending", "YOUR TURN")])
+        .words([("which_one", "Which?"), ("unknown_command", "What?")])
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    assert!(s.starts_with("ok NUMBER | no NUMBER"), "{s}");
+    assert!(s.contains("[1] YOUR TURN") && s.contains("Which?\n") && s.contains("What?\n"));
+    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Accepted);
+
+    let mut bad = |c: asobu_ia_port::Console<'_, App>| {
+        let (input, screen) = typing(vec![typed("yes 1")]);
+        let e = c.run_with(&mut a, input, screen.clone()).unwrap_err();
+        assert_eq!((&*e.code, &*screen.text()), ("invalid_setup", ""));
+    };
+    bad(desk.console().words([("yess", "ok")]));
+    bad(desk.console().words([("yes", "no")]));
+    bad(desk.console().words([("yes", "")]));
+    bad(desk.console().command("yes", "", |_, _, _| Ok(())));
+    let own = |name| desk.console().command(name, "", |_, _, _| Ok(()));
+    bad(own("ok").words([("yes", "ok")]));
+    bad(desk.console().command("two words", "", |_, _, _| Ok(())));
+}
+
+/// This test starts itself again, without a terminal.
+#[test]
+fn a_console_needs_a_person() {
+    if std::env::var_os("NO_PERSON").is_some() {
+        let r = Rig::new("console_child");
+        let (p, mut a) = (r.port(), r.app());
+        assert_eq!(code(&p, &mut a, "wipe", json!({})), "window_closed");
+        let desk = p.desk().unwrap();
+        assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+        let e = desk.console().run(&mut a).unwrap_err();
+        assert!(e.message.contains("`ai`"), "{e}");
+        assert_eq!(e.code, "no_person");
+        assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
+        // What was sent is still there: nobody read it.
+        assert_eq!(io::read_to_string(io::stdin()).unwrap(), "yes 1\n");
+        return;
+    }
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["a_console_needs_a_person", "--exact", "--nocapture"])
+        .env("NO_PERSON", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    io::Write::write_all(&mut child.stdin.take().unwrap(), b"yes 1\n").unwrap();
+    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    assert!(out.contains("1 passed"), "{out}");
 }

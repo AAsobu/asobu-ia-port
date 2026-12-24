@@ -2,18 +2,14 @@
 //! command line, or `mcp` for one that speaks MCP. It keeps `tasks.json` and `todo.ia-port` in the
 //! folder where you start it.
 //!
-//! The person's side is a console here to keep the example short, so an assistant with a console
-//! could type into it. In your app, put it in the window.
+//! The person's side is a console here to keep the example short, so an assistant that can use a whole
+//! terminal could type into it. In an app with a window, put it there.
 
 use asobu_ia_port::{
-    Arg, Desk, Fail, Mark, Port, Request, Saved, State, ask, change, person_only, read,
-    serde_json::json, visible,
+    Arg, Fail, Port, Request, Saved, ask, change, person_only, read, serde_json::json,
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    io::{Write, stdin, stdout},
-    process::ExitCode,
-};
+use std::process::ExitCode;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Task {
@@ -78,78 +74,40 @@ fn port() -> Result<Port<App>, Fail> {
         .build()
 }
 
-fn main() -> ExitCode {
-    let started = Saved::open("tasks.json", Todo::default())
-        .and_then(|app| Ok((app.secret("sync_token"), port()?)));
-    let (mut app, port) = match started {
-        Ok(x) => x,
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
+fn main() -> Result<ExitCode, Fail> {
+    let mut app = Saved::open("tasks.json", Todo::default())?.secret("sync_token");
+    let port = port()?;
     if let Some(code) = port.run_from_args(&mut app) {
-        return code;
+        return Ok(code);
     }
-    match port.desk().and_then(|desk| person(&desk, &mut app)) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn person(desk: &Desk<App>, app: &mut App) -> Result<(), Fail> {
-    println!("add TITLE | undo | yes ID | no ID | erase | quit. Enter alone: look again.");
-    let mut seen = Mark::default();
-    loop {
-        if desk.changed_since(&mut seen) {
-            app.reload()?;
-        }
-        for (i, t) in app.tasks.iter().enumerate() {
-            println!(
-                "{:>3} [{}] {}",
-                i + 1,
-                if t.done { "x" } else { " " },
-                visible(&t.title)
-            );
-        }
-        for c in desk.connections()? {
-            println!("Connected: {}", c.name.as_deref().unwrap_or("(no name)"));
-        }
-        for r in desk.requests()? {
-            println!("{:?} {} (it says: \"{}\")", r.answer, r.id, r.reason);
-            println!("    {}", r.text().replace('\n', "\n    "));
-        }
-        print!("> ");
-        stdout().flush()?;
-        let mut line = String::new();
-        if stdin().read_line(&mut line)? == 0 {
-            return Ok(());
-        }
-        let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
-        let done = match word {
-            "" => Ok(()),
-            "quit" => return Ok(()),
-            "add" => desk.change(app, "add", |app| {
+    let desk = port.desk()?;
+    desk.console()
+        .show(|app: &App| {
+            let line = |(i, t): (usize, &Task)| {
+                format!(
+                    "{:>3} [{}] {}",
+                    i + 1,
+                    if t.done { "x" } else { " " },
+                    t.title
+                )
+            };
+            app.tasks.iter().enumerate().map(line).collect()
+        })
+        .command("add", "TITLE", |desk, app, title| {
+            desk.change(app, "add", |app| {
                 app.tasks.push(Task {
-                    title: rest.to_owned(),
+                    title: title.to_owned(),
                     done: false,
                 });
                 Ok(())
-            }),
-            "erase" => desk.change(app, "erase", |app| {
+            })
+        })
+        .command("erase", "", |desk, app, _| {
+            desk.change(app, "erase", |app| {
                 app.tasks.clear();
                 Ok(())
-            }),
-            "undo" => desk.undo(app, None).map(|_| ()),
-            "yes" => desk.accept(rest),
-            "no" => desk.reject(rest),
-            _ => Err(Fail::new("unknown", "I do not know that word.")),
-        };
-        if let Err(e) = done {
-            println!("{e}");
-        }
-    }
+            })
+        })
+        .run(&mut app)?;
+    Ok(ExitCode::SUCCESS)
 }

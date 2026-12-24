@@ -195,7 +195,8 @@ impl<S: State + 'static> Desk<S> {
         let shown = self.shown();
         shown.1.elapsed() >= self.port.inner.options.yes_after && shown.0.iter().any(|x| x.0 == id)
     }
-    fn list(&self) -> Result<Vec<RequestInfo>, Fail> {
+    /// Without counting as shown.
+    pub(crate) fn list(&self) -> Result<Vec<RequestInfo>, Fail> {
         let i = &self.port.inner;
         if !requests::untidy(&i.files, &i.options)? {
             return requests::valid(&i.files, &i.options);

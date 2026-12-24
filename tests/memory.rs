@@ -1145,3 +1145,48 @@ fn a_no_to_everything_outlives_the_document() {
     let l = desk.blocked().unwrap();
     assert_eq!((l.len(), l[1].topic.as_deref()), (100, Some("1")));
 }
+
+/// The person says nothing for a while, and the assistants are answered all the same.
+#[test]
+fn a_console_serves_while_nobody_types() {
+    struct Quiet(std::sync::mpsc::Receiver<String>);
+    impl std::io::Read for Quiet {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let line = self.0.recv().unwrap_or_default();
+            b[..line.len()].copy_from_slice(line.as_bytes());
+            Ok(line.len())
+        }
+    }
+    let r = Rig::new("console");
+    let (send, lines) = std::sync::mpsc::channel();
+    let port = r.port(Rig::options());
+    let window = thread::spawn(move || {
+        let mut a = Memory::new(Data::default());
+        let desk = port.desk().unwrap();
+        let mut out = Vec::new();
+        let input = std::io::BufReader::new(Quiet(lines));
+        desk.console()
+            .show(|a: &App| a.items.clone())
+            .run_with(&mut a, input, &mut out)
+            .unwrap();
+        String::from_utf8(out).unwrap()
+    });
+    let far = r.port(Rig::options());
+    let mut a = Memory::new(Data::default());
+    let who = Caller::new(Some("far"), "cli");
+    let mut add = |item: &str| {
+        let args = json!({"item": item}).as_object().unwrap().clone();
+        far.call(&mut a, &who, "add", args)
+    };
+    let start = Instant::now();
+    while add("one").is_err() {
+        assert!(start.elapsed() < ms(5000));
+        thread::sleep(ms(10));
+    }
+    assert_eq!(add("two").unwrap().data, json!(2));
+    send.send("\n".into()).unwrap();
+    thread::sleep(ms(200));
+    drop(send);
+    let out = window.join().unwrap();
+    assert!(out.ends_with("one\ntwo\n> "), "{out}");
+}

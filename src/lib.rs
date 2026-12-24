@@ -15,6 +15,7 @@
 
 mod action;
 mod cli;
+mod console;
 mod desk;
 mod diff;
 mod fail;
@@ -35,6 +36,7 @@ mod words;
 pub use action::{
     Action, Arg, Ask, Asked, Call, Change, IntoRequest, Read, ask, change, person_only, read,
 };
+pub use console::Console;
 pub use desk::{Activity, Connection, Desk, HistoryEntry, Mark, UndoInfo};
 pub use fail::Fail;
 pub use mcp::Session;
