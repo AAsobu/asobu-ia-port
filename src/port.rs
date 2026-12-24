@@ -664,8 +664,8 @@ impl<S: State + 'static> Inner<S> {
                 app.rollback(before);
                 self.still_here(id, app);
                 let _ = gate.spend();
-                if let Some(id) = &noted {
-                    let _ = self.forget(id);
+                if let Some(old) = &noted {
+                    let _ = self.files.save_undo(old);
                 }
                 let _ = self.log(job, &gate, &[], Some("action_failed".into()));
                 resume_unwind(panic);
@@ -679,9 +679,9 @@ impl<S: State + 'static> Inner<S> {
             // Another document, perhaps: a yes about the old one is not good for this one.
             let _ = requests::end_answers(&self.files);
         }
-        if let (Err(_), Some(id)) = (&r, &noted) {
+        if let (Err(_), Some(old)) = (&r, &noted) {
             // It was never saved. If this fails too, undo finds out by itself.
-            let _ = self.forget(id);
+            let _ = self.files.save_undo(old);
         }
         let (value, fields, error) = match r {
             Ok((v, f)) => (Ok(v), f, None),
@@ -705,7 +705,7 @@ impl<S: State + 'static> Inner<S> {
         before: &S::Before,
         old: Option<Value>,
         body: &mut Body<'_, S, R>,
-        noted: &mut Option<String>,
+        noted: &mut Option<Vec<Undo>>,
     ) -> Result<(R, Vec<Field>), Fail> {
         let value = body(app, call)?;
         if job.outside {
@@ -741,10 +741,11 @@ impl<S: State + 'static> Inner<S> {
         if (self.options.undo == 0 || !known) && job.undoing.is_none() {
             // This change leaves no note, so older ones must not be undone over it.
             let mut list = self.files.undo()?;
-            let all = list.len();
+            let all = list.clone();
             let free = |f: &Field| !fields.iter().any(|g| diff::related(&f.path, &g.path));
             list.retain(|u| known && u.fields.iter().all(free));
-            if list.len() != all {
+            if list.len() != all.len() {
+                *noted = Some(all);
                 self.files.save_undo(&list)?;
             }
         }
@@ -759,8 +760,8 @@ impl<S: State + 'static> Inner<S> {
                 action: job.action.into(),
                 fields: fields.clone(),
             };
-            *noted = Some(u.id.clone());
             let mut list = self.files.undo()?;
+            *noted = Some(list.clone());
             list.push(u);
             list.drain(..list.len().saturating_sub(self.options.undo));
             self.files.save_undo(&list)?;
@@ -825,6 +826,13 @@ impl<S: State + 'static> Inner<S> {
                 .snapshot()
                 .ok_or_else(|| Fail::new("cannot_undo", "This app does not support undo."))?;
             let mut list = self.files.undo()?;
+            // The last ones may be about something that was never saved: that is not a later change.
+            while list.last().is_some_and(|u| {
+                let open: Vec<Field> = u.fields.iter().filter(|f| !f.secret).cloned().collect();
+                (person || !u.person) && !open.is_empty() && diff::is_before(&now, &open)
+            }) {
+                list.pop();
+            }
             loop {
                 let mine = |u: &Undo| (person || !u.person) && id.is_none_or(|id| u.id == id);
                 let Some(p) = list.iter().rposition(mine) else {

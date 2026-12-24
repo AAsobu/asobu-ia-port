@@ -3744,3 +3744,60 @@ fn a_console_says_which_action_it_is() {
     assert!(s.contains("[2] WAITING FOR YOU: fire\n"), "{s}");
     assert!(s.contains("Not while you say never."), "{s}");
 }
+
+/// Nothing changed, so there is as much to undo as before.
+#[test]
+fn a_change_that_fails_leaves_the_undo_list_as_it_was() {
+    let r = Rig::new("undo_kept");
+    for undo in [2, 0] {
+        let port = |undo| {
+            Port::new("t", "1", r.dir.join("port"))
+                .options(options().undo(undo))
+                .action(change("up", "").run(|s: &mut Fragile, _: &Call<'_>| {
+                    s.n += 1;
+                    Ok(json!({}))
+                }))
+                .build()
+                .unwrap()
+        };
+        let mut s = Fragile {
+            disk: r.dir.join("n"),
+            n: 0,
+            fail: false,
+        };
+        let mut go = |p: &Port<Fragile>, fail: bool| {
+            s.fail = fail;
+            p.call(&mut s, &Caller::new(None, "test"), "up", Map::new())
+                .map_err(|e| e.code.into_owned())
+                .err()
+        };
+        let read = || -> Vec<Value> {
+            serde_json::from_slice(&fs::read(r.dir.join("port/undo.json")).unwrap()).unwrap()
+        };
+        let two = port(2);
+        assert_eq!((go(&two, false), go(&two, false)), (None, None));
+        let before = read();
+        assert_eq!(before.len(), 2);
+        assert_eq!(go(&port(undo), true).as_deref(), Some("disk_full"));
+        assert_eq!(read(), before, "undo({undo})");
+    }
+}
+
+/// A note of what was never saved is not a later change.
+#[test]
+fn undo_by_id_is_not_stopped_by_what_was_never_saved() {
+    let r = Rig::new("undo_ghost");
+    let (p, mut a) = (r.port(), r.app());
+    ok(&p, &mut a, "bump", json!({}));
+    ok(&p, &mut a, "bump", json!({}));
+    let file = r.dir.join("port/undo.json");
+    let mut l: Vec<Value> = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let mut ghost = l[1].clone();
+    ghost["id"] = "ghost".into();
+    ghost["fields"] = json!([{"path": ["count"], "before": 2, "after": 3}]);
+    let id = l[1]["id"].clone();
+    l.push(ghost);
+    fs::write(&file, json!(l).to_string()).unwrap();
+    ok(&p, &mut a, "undo", json!({"id": id}));
+    assert_eq!(a.count, 1);
+}
