@@ -536,6 +536,35 @@ fn waiting_does_not_stop_the_window_nor_fill_its_lists() {
 }
 
 #[test]
+fn a_window_that_sleeps_puts_its_file_right() {
+    let r = Rig::new("sleeps");
+    let p = r.port(Rig::options());
+    let desk = r.port(Rig::options()).desk().unwrap();
+    let (wake, woken) = std::sync::mpsc::channel();
+    desk.on_call(move || wake.send(()).unwrap_or_default())
+        .unwrap();
+    let mut a = app();
+    desk.serve(&mut a).unwrap();
+    let file = r.dir.join("window.json");
+    let good = fs::read_to_string(&file).unwrap();
+    fs::write(&file, "{").unwrap();
+    assert_eq!(
+        code(&p, "add", json!({"item": "a"})),
+        "window_not_answering"
+    );
+    let start = Instant::now();
+    while fs::read_to_string(&file).unwrap() != good {
+        assert!(start.elapsed() < ms(5000));
+        if woken.recv_timeout(ms(20)).is_ok() {
+            desk.serve(&mut a).unwrap();
+        }
+    }
+    // Nothing to do: it is left to sleep.
+    while woken.try_recv().is_ok() {}
+    assert!(woken.recv_timeout(ms(1500)).is_err());
+}
+
+#[test]
 fn undo_does_not_step_on_what_the_person_typed() {
     let r = Rig::new("typed");
     let p = r.port(Rig::options());

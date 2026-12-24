@@ -92,15 +92,20 @@ impl Files {
             )
         })
     }
-    /// Only the window calls this, so what is there has to be about it.
-    fn keep_window(&self, id: &str) -> io::Result<()> {
-        let path = self.dir().join(WINDOW);
-        let there = util::read(&path)?.and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-        let v = there.unwrap_or_default();
+    /// Only for the window: whether the file that has to say which one it is does not say it. What
+    /// another version wrote is left alone.
+    fn window_lost(&self, id: &str) -> io::Result<bool> {
+        let there = util::read(&self.dir().join(WINDOW))?;
+        let v = there.and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        let v = v.unwrap_or_default();
         let other = v["version"].as_u64().is_some_and(|n| n != VERSION);
-        if other || v["id"] == id {
+        Ok(!other && v["id"] != id)
+    }
+    fn keep_window(&self, id: &str) -> io::Result<()> {
+        if !self.window_lost(id)? {
             return Ok(());
         }
+        let path = self.dir().join(WINDOW);
         util::write_whole(&path, window_file(id).as_bytes(), false)
     }
     /// Whether the one that made this call is still waiting. An error means that it is not known now.
@@ -365,14 +370,22 @@ impl<S: State + 'static> Desk<S> {
         };
         let serving = serving.lock().unwrap_or_else(PoisonError::into_inner);
         let (port, open) = (self.port.clone(), serving.open.clone());
-        let owes = serving.owes.clone();
+        let (owes, window) = (serving.owes.clone(), serving.window.clone());
         thread::Builder::new()
             .name("ia-port".into())
             .spawn(move || {
+                let mut looked = Instant::now();
                 while open.load(SeqCst) {
                     let waiting = |l: Vec<(String, String)>| l.iter().any(|(_, e)| e == "call");
                     if owes.load(SeqCst) || port.inner.files.letters().is_ok_and(waiting) {
                         wake();
+                    }
+                    // Without that file no call gets here, so nothing else would wake the window.
+                    if looked.elapsed() > Duration::from_secs(1) {
+                        looked = Instant::now();
+                        if port.inner.files.window_lost(&window).unwrap_or(false) {
+                            wake();
+                        }
                     }
                     sleep(Duration::from_millis(20));
                 }
