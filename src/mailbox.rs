@@ -447,7 +447,12 @@ impl<S: State + 'static> Inner<S> {
         match self
             .post(who, "look", "status", Map::new())
             .and_then(|mut v| {
-                let answered = v["answered"].take();
+                // A window from before does not send it.
+                let answered = match v.get_mut("answered").map(Value::take) {
+                    None => json!([]),
+                    Some(l) if l.is_array() => l,
+                    Some(_) => return Err(strange()),
+                };
                 open_answer(v).map(|(done, mark)| (done, mark, answered))
             }) {
             Ok((done, mark, answered)) => Ok(Look::new(done, mark, answered, self.quiet_key())),
@@ -655,9 +660,9 @@ fn open_answer(mut v: Value) -> Result<(Done, String), Fail> {
     let text = |k: &str| v["error"][k].as_str().map(str::to_owned);
     match (text("code"), text("message")) {
         (Some(code), Some(message)) => Err(Fail::new(code, message)),
-        _ => Err(Fail::new(
-            "io_error",
-            "The answer of the window cannot be understood.",
-        )),
+        _ => Err(strange()),
     }
+}
+fn strange() -> Fail {
+    Fail::new("io_error", "The answer of the window cannot be understood.")
 }

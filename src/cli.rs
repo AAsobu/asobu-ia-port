@@ -13,17 +13,26 @@ pub(crate) const EXAMPLES: [&str; 3] = [
     "If letters with accents get lost on the way, write them in the JSON as \\u00e9.",
 ];
 
-/// The object that comes through the standard input.
-fn read_object(from: impl Read, max: usize) -> Option<Value> {
+/// The object that comes through the standard input, or what is wrong with it.
+fn read_object(from: impl Read, max: usize) -> Result<Map<String, Value>, String> {
     let mut b = Vec::new();
     from.take((max as u64).saturating_add(1))
         .read_to_end(&mut b)
-        .ok()?;
+        .map_err(|_| "The standard input could not be read.")?;
     if b.len() > max {
-        return None;
+        return Err(format!(
+            "What came through the standard input is longer than {max} bytes."
+        ));
     }
+    let text = std::str::from_utf8(&b)
+        .map_err(|_| "What came through the standard input is not UTF-8. Write the letters with accents as \\u00e9.")?;
     // Some shells put this mark first.
-    serde_json::from_slice(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&b)).ok()
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text).trim();
+    if text.is_empty() {
+        return Err("Nothing came through the standard input.".into());
+    }
+    serde_json::from_str(text)
+        .map_err(|_| "What came through the standard input is not one JSON object.".into())
 }
 
 impl<S: State + 'static> Port<S> {
@@ -129,33 +138,53 @@ impl<S: State + 'static> Port<S> {
         let mut first = true;
         while let Some(a) = args.next() {
             if a == "--json" && first {
-                let v = match args.next().as_deref() {
-                    // Somebody would have to type it, and an assistant would wait for ever.
-                    Some("-") if io::stdin().is_terminal() => None,
-                    Some("-") => read_object(io::stdin().lock(), self.inner.options.max_message),
-                    t => t.and_then(|t| serde_json::from_str(t).ok()),
-                };
-                let (Some(Value::Object(m)), None) = (v, args.next()) else {
-                    return Err(bad(
-                        "`--json` takes one object, and nothing after it. If your shell takes the quotes away, pipe the object into `--json -`.".into()
-                    ));
+                let (text, more) = (args.next(), args.next().is_some());
+                let m = match text.as_deref() {
+                    Some("-") if !more => {
+                        let input = io::stdin();
+                        // Somebody would have to type it, and an assistant would wait for ever.
+                        if input.is_terminal() {
+                            return Err(bad("`--json -` needs the object piped into it.".into()));
+                        }
+                        read_object(input.lock(), self.inner.options.max_message).map_err(bad)?
+                    }
+                    t => match t.map(serde_json::from_str) {
+                        Some(Ok(Value::Object(m))) if !more => m,
+                        _ => {
+                            return Err(bad("`--json` takes one object, and nothing after it. If your shell takes the quotes away, pipe the object into `--json -`.".into()));
+                        }
+                    },
                 };
                 return Ok((who, action, m));
             }
             first = false;
             // The value is not repeated back: it could be a secret.
+            let declared = |k: &str| known.iter().any(|x| x.name == k);
+            let before = |a: &str| a.split_once('=').map(|(k, _)| k.to_owned());
             let a = match a.strip_prefix("--") {
                 None => a,
                 // These say who is calling and how: after the action they could be taken for an argument.
-                Some("name" | "read-only" | "json") => {
+                Some(k)
+                    if ["name", "read-only", "json"].contains(&&*before(k).unwrap_or(k.into())) =>
+                {
                     return Err(bad(
-                        "`--name` and `--read-only` go before the action, and `--json` alone after it. An argument with that name is written name=value.".into(),
+                        "`--name` and `--read-only` go before the action, and `--json` alone after it. An argument with that name is written name=value, without `--`.".into(),
                     ));
                 }
                 Some(k) if k.contains('=') => k.to_owned(),
+                // Some shells drop an empty value, and then what comes next is another argument.
                 Some(k) => match args.next() {
-                    Some(v) if !v.starts_with("--") => format!("{k}={v}"),
-                    _ => return Err(bad("An argument has no value. Write name=value.".into())),
+                    Some(v)
+                        if !v.starts_with("--") && !before(&v).is_some_and(|k| declared(&k)) =>
+                    {
+                        format!("{k}={v}")
+                    }
+                    _ => {
+                        return Err(bad(
+                            "An argument has no value. Write name=value, or name= if it is empty."
+                                .into(),
+                        ));
+                    }
                 },
             };
             let (k, v) = a
@@ -187,11 +216,24 @@ mod tests {
         let read = |b: &[u8]| read_object(b, 99);
         let v = read(b"\xef\xbb\xbf{\"a\": \"say \\\"hi\\\"\\n\\u00e9\"}\r\n").unwrap();
         assert_eq!(v["a"], "say \"hi\"\n\u{e9}");
-        for bad in [&b""[..], b"{", b"{} {}", b"{\"a\": \"\xff\"}"] {
-            assert_eq!(read(bad), None);
+        for (bad, why) in [
+            (&b""[..], "Nothing came"),
+            (b"\r\n", "Nothing came"),
+            (b"{", "one JSON object"),
+            (b"{} {}", "one JSON object"),
+            (b"[]", "one JSON object"),
+            (b"{\"a\": \"\xff\"}", "not UTF-8"),
+        ] {
+            let e = read(bad).unwrap_err();
+            assert!(e.contains(why), "{e}");
         }
-        let long = format!("\"{}\"", "a".repeat(98));
-        assert_eq!(read(long.as_bytes()), None);
-        assert!(read(long.replacen('a', "", 1).as_bytes()).is_some());
+        let long = format!("{{\"a\":\"{}\"}}", "a".repeat(91));
+        assert_eq!(long.len(), 99);
+        assert!(read(long.as_bytes()).is_ok());
+        assert!(
+            read(format!("{long} ").as_bytes())
+                .unwrap_err()
+                .contains("99 bytes")
+        );
     }
 }

@@ -1046,3 +1046,44 @@ fn other_words_through_the_window() {
         assert_eq!(late["content"], "done");
     });
 }
+
+/// A window that answers something else, or that is from before some of it.
+#[test]
+fn a_strange_answer_of_the_window_is_an_error_and_not_a_crash() {
+    let r = Rig::new("strange");
+    let p = r.port(Rig::options());
+    let _desk = r.port(Rig::options()).desk().unwrap();
+    let answer = |text: &str| {
+        thread::scope(|s| {
+            let t = s.spawn(|| call(&p, "wait", json!({"seconds": 1})));
+            let start = Instant::now();
+            while !t.is_finished() && start.elapsed() < ms(20_000) {
+                for f in r.calls() {
+                    let Some(id) = f.strip_suffix(".call") else {
+                        continue;
+                    };
+                    let file = |end: &str| r.dir.join(format!("calls/{id}.{end}"));
+                    // Whole, as the window does it.
+                    if fs::rename(file("call"), file("taken")).is_ok() {
+                        fs::write(file("tmp"), text).unwrap();
+                        fs::rename(file("tmp"), file("answer")).unwrap();
+                        let _ = fs::remove_file(file("taken"));
+                    }
+                }
+                thread::sleep(ms(1));
+            }
+            t.join().expect("no panic")
+        })
+    };
+    for bad in [
+        "[]",
+        "\"x\"",
+        "7",
+        "true",
+        r#"{"ok":true,"data":{},"mark":"m","answered":7}"#,
+    ] {
+        assert_eq!(answer(bad).unwrap_err().code, "io_error", "{bad}");
+    }
+    let old = r#"{"ok":true,"data":{},"mark":"m"}"#;
+    assert_eq!(answer(old).unwrap()["answered"], json!([]));
+}

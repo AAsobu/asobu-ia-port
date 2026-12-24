@@ -907,6 +907,10 @@ fn the_command_line() {
         true
     );
     assert_eq!(run(&["maybe", "--n", "-5"])["ok"], true);
+    // With `=` inside, and an argument called like an option.
+    assert_eq!(run(&["rename", "name=item=x"])["ok"], true);
+    assert_eq!(run(&["show"])["data"]["name"], "item=x");
+    assert_eq!(run(&["rename", "name="])["ok"], true);
     assert_eq!(
         run(&["show"])["data"]["items"],
         json!(["naïve=1", "two words", "--x"])
@@ -930,6 +934,13 @@ fn the_command_line() {
         &["maybe", "--n", "--reason", "x"],
         // `rename` has an argument called `name`, but this could also be who is calling.
         &["rename", "--name", "me"],
+        &["rename", "--name=me"],
+        &["bump", "--read-only=true"],
+        &["login", "token=x", "--name=me"],
+        &["maybe", "n=1", "--json={}"],
+        // The empty value that a shell dropped.
+        &["login", "--token", "name=x"],
+        &["add", "--reason", "item=x"],
         &["bump", "--read-only"],
         &["maybe", "n=1", "--json", "{}"],
         &["login", SECRET],
@@ -2352,10 +2363,70 @@ fn wait_brings_the_answers_of_who_is_waiting() {
         (&other[0]["action"], &other[0]["answer"]),
         (&json!("wipe"), &json!("rejected"))
     );
+    // Two that ask for the same are told the same, and a list from before has no way in it.
+    let bump = |a: &mut App, who| go(a, who, "maybe", json!({"n": 70})).unwrap_err();
+    bump(&mut a, "ann");
+    bump(&mut a, "bob");
+    bump(&mut a, "bob");
+    let q = desk.requests().unwrap().pop().unwrap();
+    desk.accept(&q.id).unwrap();
+    let last = |a: &mut App, who| {
+        let v = go(a, who, "wait", json!({"seconds": 1, "since": "x"})).unwrap();
+        v["answered"]
+            .as_array()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()["id"]
+            .clone()
+    };
+    assert_eq!(
+        (last(&mut a, "ann"), last(&mut a, "bob")),
+        (json!(q.id), json!(q.id))
+    );
+    assert_eq!(last(&mut a, "eve"), json!(null));
+    let f = r.dir.join("port/requests.json");
+    let old = fs::read_to_string(&f)
+        .unwrap()
+        .replace(r#""via":"test","#, "");
+    fs::write(&f, old).unwrap();
+    assert_eq!(
+        (last(&mut a, "ann"), last(&mut a, "eve")),
+        (json!(q.id), json!(null))
+    );
     // Once used, there is nothing to tell.
     go(&mut a, "ann", "fire", json!({})).unwrap();
+    go(&mut a, "bob", "maybe", json!({"n": 70})).unwrap();
     let v = go(&mut a, "ann", "wait", json!({"seconds": 1})).unwrap();
     assert_eq!(v["answered"], json!([]));
+}
+
+#[test]
+fn asking_for_the_same_gives_one_yes_for_one_call() {
+    let r = Rig::new("same");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    let go = |a: &mut App, who: usize| {
+        let who = Caller::new(Some(&format!("n{who}")), "test");
+        let r = p.call(a, &who, "fire", Map::new());
+        r.err().map(|e| e.code.into_owned()).unwrap_or_default()
+    };
+    assert_eq!(go(&mut a, 0), "needs_person");
+    let first = desk.requests().unwrap().remove(0);
+    for n in 0..30 {
+        assert_eq!(go(&mut a, n), "needs_person");
+    }
+    let l = desk.requests().unwrap();
+    // The first and 16 more. It is still one request, as old as it was, and nobody has answered it.
+    assert_eq!((l.len(), l[0].asked_by().len()), (1, 17));
+    assert_eq!(
+        (&l[0].id, l[0].asked_at, l[0].answer, l[0].by.as_str()),
+        (&first.id, first.asked_at, Answer::Pending, "n0")
+    );
+    desk.accept(&first.id).unwrap();
+    assert_eq!(go(&mut a, 29), "");
+    assert_eq!(go(&mut a, 0), "needs_person");
+    assert_eq!(r.fired.load(SeqCst), 1);
 }
 
 #[test]

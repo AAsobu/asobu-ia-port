@@ -95,7 +95,7 @@ impl<S: State + 'static> Inner<S> {
         let answers = l.iter().map(|r| json!([r.id, r.answer])).collect();
         let answered = l
             .iter()
-            .filter(|r| r.by == who.shown() && r.via == who.via && r.answer != Answer::Pending)
+            .filter(|r| r.is_by(who.shown(), &who.via) && r.answer != Answer::Pending)
             .map(|r| json!({"id": r.id, "action": r.action, "answer": r.answer}))
             .collect();
         Ok((answers, self.files.last_change(), answered))

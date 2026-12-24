@@ -182,7 +182,7 @@ impl Options {
         self.max_text = letters;
         self
     }
-    /// Longest MCP message, in bytes. Default: 1 MiB.
+    /// Longest MCP message, or object for `--json -`, in bytes. Default: 1 MiB.
     pub fn max_message(mut self, bytes: usize) -> Self {
         self.max_message = bytes;
         self

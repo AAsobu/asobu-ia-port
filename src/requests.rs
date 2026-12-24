@@ -59,6 +59,9 @@ pub struct RequestInfo {
     /// How they got here, such as `cli` or `mcp`.
     #[serde(default)]
     pub via: String,
+    /// The name and the way of others who asked for exactly the same while it was waiting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) also: Vec<(String, String)>,
     /// What the person said.
     pub answer: Answer,
     /// When it was asked, in seconds since 1970 (UTC).
@@ -69,7 +72,25 @@ pub struct RequestInfo {
     mark: String,
 }
 
+/// Enough for the assistants of one person. Whoever does not fit can still call again.
+const ALSO_MAX: usize = 16;
 impl RequestInfo {
+    /// The names of all the assistants that asked for exactly this while it was waiting, at most 17. Any
+    /// of them can use the yes, once in all. `reason` is of the first one.
+    pub fn asked_by(&self) -> Vec<&str> {
+        let mut l = vec![self.by.as_str()];
+        for (by, _) in &self.also {
+            if !l.contains(&by.as_str()) {
+                l.push(by);
+            }
+        }
+        l
+    }
+    /// Whether this caller asked for it. A list from before does not say by which way.
+    pub(crate) fn is_by(&self, by: &str, via: &str) -> bool {
+        (self.by == by && (self.via.is_empty() || self.via == via))
+            || self.also.iter().any(|(b, v)| b == by && v == via)
+    }
     /// Everything the person has to see before saying yes, ready to print or draw: the summary, the
     /// details and the arguments. Characters that could hide or reorder the text are written out,
     /// like `\\u{202e}`.
@@ -174,8 +195,14 @@ impl Gate<'_> {
                 && r.details == q.details
                 && r.args == *self.shown
         };
-        if let Some(r) = list.iter().find(same) {
+        if let Some(p) = list.iter().position(|r| same(&r)) {
+            let r = &mut list[p];
             let (id, answer) = (r.id.clone(), r.answer);
+            if answer == Answer::Pending && !r.is_by(self.by, self.via) && r.also.len() < ALSO_MAX {
+                // Only for `wait` to tell them too.
+                r.also.push((self.by.into(), self.via.into()));
+                self.files.save_requests(&list)?;
+            }
             if answer == Answer::Accepted && !self.used.borrow().contains(&id) {
                 self.used.borrow_mut().push(id);
                 self.allowed.set(true);
@@ -201,6 +228,7 @@ impl Gate<'_> {
             reason: util::clip(self.reason, self.options.max_reason),
             by: self.by.into(),
             via: self.via.into(),
+            also: Vec::new(),
             answer: Answer::Pending,
             asked_at: util::now(),
             answered_at: 0,

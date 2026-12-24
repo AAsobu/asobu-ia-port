@@ -97,7 +97,7 @@ That PowerShell also turns accents into `?` there. Written as `\u00e9`, they arr
 | For | Use |
 |---|---|
 | Saving what the person does | `desk.change(&mut app, "add", \|app\| { ...; Ok(()) })`. The text is only a label for the history |
-| What is waiting | `desk.requests()`: show `r.text()` in full, and `r.reason` as the assistant's own words |
+| What is waiting | `desk.requests()`: show `r.text()` in full, and `r.reason` as the assistant's own words. `r.asked_by()` has the names of all who asked for exactly the same: one yes is good for one call, by any of them |
 | Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again |
 | Undo | `desk.undo(&mut app, None)` undoes the last change, by anyone. `desk.undo_list()` gives the ids for `Some(id)` |
 | What to draw | `desk.connections()`, `desk.activity()`, `desk.history(50)` |
