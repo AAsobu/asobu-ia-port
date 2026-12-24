@@ -10,8 +10,8 @@
 //! chat, have it add some tasks, and then show the list.
 //!
 //! The panel was seen working in the Claude desktop app, in December 2026. A chat that does not show panels
-//! gives the list as text, and the rest is the same. So does `mcp --read-only`, which has no panel. Anything
-//! else after the name works as in the example `todo`.
+//! gives the list as text, and its actions work the same. `mcp --read-only` has no panel. Anything else
+//! after the name works as in the example `todo`.
 //!
 //! It keeps `panel-tasks.json` and `panel.ia-port` in the folder where it is started, and a chat may start
 //! it in another one than you expect: then the list is empty. In an app of yours, use full paths.
@@ -21,6 +21,8 @@
 //!   asked in the chat or in the console, as without a panel.
 //! - It is the chat's program that keeps the panel to that. The app cannot tell a click from a call by the
 //!   assistant, and the history gives both the same name. So never trust something for coming from a panel.
+//! - With the panel, `wait` answers at once, because a click could not be answered while it waits. An
+//!   assistant that follows the list has to ask again and again, which costs it more.
 //! - A panel that is already open does not change when the assistant does something. If the list is no
 //!   longer the one it shows, a click marks nothing, says so, and shows the new list.
 
