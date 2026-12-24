@@ -15,15 +15,14 @@ This page is all that a simple app needs. If your data exists only while your wi
 
 ## Your app in 15 minutes
 
-**1. Add it.** There is no published version yet, so put this repository beside your app:
+**1. Add it.** There is no published version yet, so your app goes beside this folder, `asobu-ia-port`. For a new one, open a terminal in the folder that has this one and run `cargo new notes`. Then put these two lines at the end of `notes/Cargo.toml`, under the `[dependencies]` that is already there:
 
 ```toml
-[dependencies]
 asobu-ia-port = { path = "../asobu-ia-port" }
 serde = { version = "1", features = ["derive"] }
 ```
 
-**2. Hand over your state and declare your actions.** Your type needs serde and `Clone`. `Saved` reads it, saves it safely, goes back when something fails, and makes undo and revisions work.
+**2. Hand over your state and declare your actions.** Your type needs serde and `Clone`. `Saved` reads it, saves it safely, goes back when something fails, and makes undo and revisions work. This is all of `notes/src/main.rs`, instead of what it has:
 
 ```rust,no_run
 use asobu_ia_port::{Arg, Fail, Port, Saved, ask, change, person_only, read, serde_json::json};
@@ -58,46 +57,44 @@ fn main() -> Result<std::process::ExitCode, Fail> {
     if let Some(code) = port.run_from_args(&mut app) {
         return Ok(code);
     }
-    // Started by the person: your window goes here.
-    let desk = port.desk()?;
-    desk.change(&mut app, "add", |app| {
-        app.notes.push("Written by the person".into());
-        Ok(())
-    })?;
+    // Started by the person: your window goes here. Without one, this is enough.
+    port.desk()?.console().run(&mut app)?;
     Ok(std::process::ExitCode::SUCCESS)
 }
 ```
 
 - **Your file.** `notes.json` is created at the first change, as indented JSON. If it exists but cannot be understood, `open` fails and the file is left alone.
 - **The port's folder.** `notes.ia-port` has the port's own files. The port creates it, and the folders above it.
-- **Use full paths for both.** An assistant may start your app from any folder, and a relative path would give it another, empty state. Take them from the place where your app already keeps its data.
+- **Use full paths for both.** An assistant may start your app from any folder, and a relative path would give it another, empty state. On Windows, write them with an `r` in front: `r"C:\Users\you\Documents\notes.json"`.
 
-**3. Try it.**
+**3. Try it**, from the `notes` folder:
 
 ```sh
-notes ai
-notes ai --name me add text="Buy milk"
-notes ai list
+cargo run -- ai
+cargo run -- ai --name me add text="Buy milk"
+cargo run -- ai list
 ```
 
-`--text "Buy milk"` also works. Every answer is one line of JSON: `{"ok":true,"data":...,"revision":...}` or `{"ok":false,"error":{"code":...,"message":...}}`. If your app fails before `run_from_args`, there is only whatever your app prints. Windows PowerShell 5 takes away the quotes inside an argument, so text with quotes goes through the standard input, with accents written as `\u00e9`:
+To see a permission, run `cargo run` in another terminal: that is the person's side. Call `cargo run -- ai clear`, press Enter and answer `yes 1` there, and call it again.
+
+`--text "Buy milk"` also works. Apart from what cargo says, every answer is one line of JSON: `{"ok":true,"data":...,"revision":...}` or `{"ok":false,"error":{"code":...,"message":...}}`. If your app fails before `run_from_args`, there is only whatever your app prints. Windows PowerShell 5 takes away the quotes inside an argument, so text with quotes goes through the standard input, with accents written as `\u00e9`:
 
 ```powershell
-'{"text": "Read \"Dune\""}' | notes ai add --json -
+'{"text": "Read \"Dune\""}' | cargo run -- ai add --json -
 ```
 
 `help` tells assistants all this.
 
-**4. Connect an assistant.** In its MCP settings, the command is your executable and the only argument is `mcp`. Add `--read-only` for a connection that can never change anything. If your app already uses `ai` or `mcp` for something else, see `start_words` in [the settings](docs/settings.md).
+**4. Connect an assistant.** In its MCP settings, the command is the full path of your executable and the only argument is `mcp`. Cargo leaves it in `target/debug/notes`, with `.exe` on Windows, where you have to close what is using it before building again. Add `--read-only` for a connection that can never change anything. If your app already uses `ai` or `mcp` for something else, see `start_words` in [the settings](docs/settings.md).
 
 **5. Give the person their side.** Call `port.desk()` once and keep it while your window is open. Without it, `ask` actions can never run, unless you let the person [answer in the chat](docs/chat.md). That is weaker: it does not protect from the program that shows the chat.
 
-- **Without a window**, it is already made: `port.desk()?.console().run(&mut app)?`. `cargo run --example todo` is a complete app.
+- **Without a window**, the console of Notes is enough. `cargo run --example todo` also shows its state and has its own commands.
 - **With a window:** show `desk.requests()`, asking for it only as you draw it, with a button for `desk.accept(&r.id)` and another for `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again. Show the whole `r.text()` with the buttons under it, and `r.reason` and the names in quotes, because the assistant chooses them. A yes counts only after 0.8 seconds on the screen, so that a second click cannot accept something unread. [The person's side](docs/window.md) has the rest.
 
 Two rules keep your window and an assistant from overwriting each other:
 
-- **Save only through `desk.change`**, and make the changes inside: whatever `app` had and was not saved is lost.
+- **Save only through `desk.change(&mut app, "add", |app| { ...; Ok(()) })`**, and make the changes inside: whatever `app` had and was not saved is lost.
 - **Call `desk.reload(&mut app)?` before showing the state.** An assistant may have changed it.
 
 ## The four kinds of action
