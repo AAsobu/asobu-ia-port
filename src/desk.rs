@@ -1,6 +1,6 @@
 use crate::{
     Answer, Block, Fail, Port, RequestInfo, State,
-    files::Lock,
+    files::{Lock, Undo},
     mailbox::{NOT_KNOWN, Serving},
     port::Job,
     port::names,
@@ -87,6 +87,17 @@ pub struct UndoInfo {
     pub action: String,
     /// The fields it changed.
     pub fields: Vec<String>,
+}
+
+fn info(u: Undo) -> UndoInfo {
+    UndoInfo {
+        fields: names(&u.fields),
+        id: u.id,
+        at: u.at,
+        by: u.by,
+        person: u.person,
+        action: u.action,
+    }
 }
 
 /// Remembers what [`Desk::changed_since`] last saw. Start with `Mark::default()`.
@@ -304,20 +315,19 @@ impl<S: State + 'static> Desk<S> {
     /// What can be undone, oldest first.
     pub fn undo_list(&self) -> Result<Vec<UndoInfo>, Fail> {
         let l = self.port.inner.files.undo()?;
-        Ok(l.into_iter()
-            .map(|u| UndoInfo {
-                fields: names(&u.fields),
-                id: u.id,
-                at: u.at,
-                by: u.by,
-                person: u.person,
-                action: u.action,
-            })
-            .collect())
+        Ok(l.into_iter().map(info).collect())
     }
     /// Undoes the last change, or the one with this id, whoever made it. If one of its fields changed
     /// later nothing is touched. Returns the fields that stay as they are because they are secret.
     pub fn undo(&self, app: &mut S, id: Option<&str>) -> Result<Vec<String>, Fail> {
+        Ok(self.undo_which(app, id)?.1)
+    }
+    /// Also says which one it was.
+    pub(crate) fn undo_which(
+        &self,
+        app: &mut S,
+        id: Option<&str>,
+    ) -> Result<(Option<UndoInfo>, Vec<String>), Fail> {
         self.port.inner.adopt(app)?;
         let (none, chosen) = (Map::new(), RefCell::default());
         let word = self.port.inner.options.word("undo");
@@ -325,7 +335,8 @@ impl<S: State + 'static> Desk<S> {
             undoing: Some(&chosen),
             ..person(word, &none)
         };
-        Ok(self.port.inner.undo(app, job, id)?.value)
+        let kept = self.port.inner.undo(app, job, id)?.value;
+        Ok((chosen.into_inner().map(info), kept))
     }
 
     /// Who is connected now.

@@ -4060,6 +4060,37 @@ fn access_sees_how_it_calls_and_gives_nothing_more() {
     assert!(v.contains("not_allowed"), "{v}");
 }
 
+/// It can be a change that the person had not seen.
+#[test]
+fn a_console_says_what_it_undid() {
+    let r = Rig::new("console_undo");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    desk.change(&mut a, "mine", |a| {
+        a.name = "Ana".into();
+        a.token = SECRET.into();
+        Ok(())
+    })
+    .unwrap();
+    let who = Caller::new(Some("x\", by \u{1b}[2Jyou"), "test");
+    p.call(&mut a, &who, "bump", Map::new()).unwrap();
+    let (input, screen) = typing(vec![typed("undo"), typed("undo"), typed("undo")]);
+    desk.console()
+        .words([("nothing_to_undo", "Nothing left.")])
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    assert!(s.contains(r#"Undone: bump, by "x\""#), "{s}");
+    assert!(s.contains(r#": "count""#) && !s.contains('\u{1b}'), "{s}");
+    assert!(s.contains("Undone: mine: \"name\"\n"), "{s}");
+    // What stays is not told as undone, and never its value.
+    assert!(
+        s.contains("because it is secret: token\n") && !s.contains(SECRET),
+        "{s}"
+    );
+    assert!(s.contains("Nothing left.") && !s.contains("Ana\n"), "{s}");
+}
+
 /// Where the data is in memory the rule runs twice, in two programs: it has to see the same.
 #[test]
 fn who_calls_is_the_same_everywhere() {

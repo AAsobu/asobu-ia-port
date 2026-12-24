@@ -26,6 +26,8 @@ const WORDS: &[(&str, &str)] = &[
     ("asked_by", "asked by"),
     ("reason", "it says:"),
     ("not_asked", "never asked again:"),
+    ("undone", "Undone:"),
+    ("by", "by"),
     ("secret", "Not undone, because it is secret:"),
     (
         "new_request",
@@ -166,8 +168,8 @@ impl<'a, S: State + 'static> Console<'a, S> {
     /// Says it in another way, or in another language: `.words([("yes", "accept"), ("pending", "YOUR TURN")])`.
     ///
     /// The commands are `yes`, `no`, `never`, `allow`, `undo` and `quit`. The rest is `number`, `look`,
-    /// `connected`, `no_name`, `pending`, `accepted`, `rejected`, `asked_by`, `reason`, `not_asked`, `secret`
-    /// `new_request` and `not_used`, and the message of a failure by its code: `unknown_command`, `which_one`,
+    /// `connected`, `no_name`, `pending`, `accepted`, `rejected`, `asked_by`, `reason`, `not_asked`, `undone`,
+    /// `by`, `secret`, `new_request` and `not_used`, and the message of a failure by its code: `unknown_command`, `which_one`,
     /// `stale_request`, `too_soon`, `blocked`, `no_such_block`, `too_many_blocks`, `nothing_to_undo`,
     /// `changed_since`, `cannot_undo` and `busy`.
     pub fn words<A: Into<String>, B: Into<String>>(
@@ -301,10 +303,10 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 continue;
             }
             match self.obey(app, word, rest.trim(), at) {
-                Ok(kept) if kept.is_empty() => {}
-                Ok(kept) => {
-                    let text = format!("{} {}", self.word("secret"), kept.join(", "));
-                    say(&mut out, "", &text)?;
+                Ok(lines) => {
+                    for line in lines {
+                        say(&mut out, "", &line)?;
+                    }
                 }
                 Err(e) => self.failed(&e, &mut out)?,
             }
@@ -453,7 +455,35 @@ impl<'a, S: State + 'static> Console<'a, S> {
         say(out, "", own.map_or(&e.message, |w| &w.1))
     }
 
-    /// Returns the fields that undo left as they are.
+    /// The change may be one of an assistant that the person had not seen, so it says which.
+    fn undo(&self, app: &mut S) -> Result<Vec<String>, Fail> {
+        let (what, kept) = self.desk.undo_which(app, None)?;
+        let mut lines = Vec::new();
+        if let Some(u) = what {
+            let mut line = format!("{} {}", self.word("undone"), u.action);
+            if !u.person {
+                line += &format!(", {} {}", self.word("by"), quoted(&u.by));
+            }
+            // An assistant can choose the keys of a map.
+            let back = u.fields.iter().filter(|f| !kept.contains(f));
+            let mut names: Vec<String> =
+                back.filter(|f| !f.is_empty()).map(|f| quoted(f)).collect();
+            if names.len() > 8 {
+                names.truncate(8);
+                names.push("...".into());
+            }
+            if !names.is_empty() {
+                line += &format!(": {}", names.join(", "));
+            }
+            lines.push(line);
+        }
+        if !kept.is_empty() {
+            lines.push(format!("{} {}", self.word("secret"), kept.join(", ")));
+        }
+        Ok(lines)
+    }
+
+    /// Returns what there is to say about it.
     fn obey(
         &mut self,
         app: &mut S,
@@ -483,7 +513,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
             desk.unblock(self.id(rest)?)
         } else if word == self.word("undo") {
             if rest.is_empty() {
-                return desk.undo(app, None);
+                return self.undo(app);
             }
             Err(Fail::new(
                 "unknown_command",

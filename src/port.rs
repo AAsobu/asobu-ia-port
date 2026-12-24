@@ -327,7 +327,7 @@ pub(crate) struct Job<'j> {
     pub reason: &'j str,
     pub revision: Option<&'j Value>,
     /// This is an undo: the entry with this id goes away once it is saved.
-    pub undoing: Option<&'j RefCell<String>>,
+    pub undoing: Option<&'j RefCell<Option<Undo>>>,
     pub chat: Option<&'j Asking>,
 }
 pub(crate) struct Outcome<R> {
@@ -499,7 +499,7 @@ impl<S: State + 'static> Inner<S> {
                     },
                     wanted,
                 )?;
-                let data = json!({"undone": *id.borrow(), "not_undone": o.value});
+                let data = json!({"undone": id.borrow().as_ref().map(|u: &Undo| &u.id), "not_undone": o.value});
                 Ok(done(Outcome {
                     value: self.options.said(data),
                     revision: o.revision,
@@ -783,8 +783,8 @@ impl<S: State + 'static> Inner<S> {
         app.save()?;
         // From here on it is done, whatever happens to the rest.
         *noted = None;
-        if let Some(id) = job.undoing {
-            let _ = self.forget(&id.borrow());
+        if let Some(u) = job.undoing.and_then(|u| u.borrow().clone()) {
+            let _ = self.forget(&u.id);
         }
         let _ = self.files.touch();
         Ok((value, fields))
@@ -905,7 +905,7 @@ impl<S: State + 'static> Inner<S> {
                     call.need_yes(q)?;
                 }
                 if let Some(c) = chosen {
-                    *c.borrow_mut() = list[p].id.clone();
+                    *c.borrow_mut() = Some(list[p].clone());
                 }
                 return Ok(names(&secret));
             }
