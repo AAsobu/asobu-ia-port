@@ -57,3 +57,6 @@ pub use serde_json;
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Guide;
+#[cfg(doctest)]
+#[doc = include_str!("../docs/memory.md")]
+struct GuideMemory;

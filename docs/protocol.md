@@ -21,7 +21,7 @@ The answer is the same by both ways:
 The assistant decides by `code`. Keys that it does not know are ignored, so a version can add others. All text is JSON in UTF-8, or in ASCII with `\u` escapes. Nothing else goes to that output.
 
 - **`help`** gives `app`, `guide`, `classes`, `rules` and `actions`, each with `name`, `class`, `help` and `arguments` (a JSON Schema).
-- **`status`** gives `app`, `phase` (`standby`, `live` or `unknown`), `can_now.change`, `window_open`, `waiting_for_person` and `data`. If nothing can be changed now, `cannot_change_because` has the `code` and the `message`.
+- **`status`** gives `app`, `phase` (`standby`, `live` or `unknown`), `can_now.change`, `window_open`, `waiting_for_person` and `data`. If this assistant can change nothing now, `cannot_change_because` has the `code` and the `message`.
 
 ## Must: the four classes
 
@@ -45,7 +45,7 @@ Two changes never run at once. If the turn does not come in a few seconds, `busy
 ## Must: permissions
 
 - A call that needs the person and has no answer does nothing and says `needs_person`. The person sees it. **A yes runs nothing**: the assistant calls again.
-- **What a yes is for:** one call, with that action, those arguments and exactly what was shown. If anything of that is different, it is asked again. `reason`, a text that every action of the app that changes something takes, is shown to the person as the assistant's words, and does not count as an argument here.
+- **What a yes is for:** one call, with that action, those arguments and exactly what was shown. If anything of that is different, it is asked again. `reason`, a text that everything that changes something takes, is shown to the person as the assistant's words, and does not count as an argument here.
 - **Once.** It is spent before or together with the change, never after. If the state is saved, that yes is gone. If the action may have done something outside the state, it is gone even when it fails. After any other failure, a version can keep it or not.
 - **It runs out**, in minutes, and when the window closes. Opening a window starts without any.
 - **No** is `rejected_by_person`, for exactly the same, until the window closes.
@@ -85,6 +85,6 @@ Off unless the app turns it on, and only with MCP 2026-07-28. It is weaker than 
 
 ## Up to each version
 
-The port's own files are not shared between versions in different languages: the processes of one app are the same program. Give each version its own folder. What has to be true, whatever they are like: requests and the turn to change things are the same for every process, a window that dies leaves no yes behind, and what cannot be read, or not understood, is never taken as a yes. So if the form of those files changes, use other names or a number of version in them, and let the program that does not know it find no permission.
+The port's own files are not shared between versions in different languages: the processes of one app are the same program. Give each version its own folder. What has to be true, whatever they are like: requests and the turn to change things are the same for every process, a window that dies leaves no yes behind, and what cannot be read, or not understood, is never taken as a yes. So the folder says its version, and a program that does not know it stops there: it finds no permission, changes nothing and says `other_version`.
 
 Codes for the person's side, times, sizes and messages are not part of this page either.
