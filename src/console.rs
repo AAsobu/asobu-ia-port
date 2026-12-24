@@ -3,7 +3,7 @@ use std::{
     io::{self, BufRead, IsTerminal, Write, stdin, stdout},
     sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// What the console says, and what [`Console::words`] can change.
@@ -25,11 +25,15 @@ const WORDS: &[(&str, &str)] = &[
     ("rejected", "refused"),
     ("asked_by", "asked by"),
     ("reason", "it says:"),
-    ("blocked", "never asked again:"),
+    ("not_asked", "never asked again:"),
     ("secret", "Not undone, because it is secret:"),
     (
         "new_request",
         "An assistant asks for something. Press Enter to see it.",
+    ),
+    (
+        "not_used",
+        "That was half typed when the notice came, so it was not used.",
     ),
     // Failures, by their code. These say more than one thing, so the usual text is the one they bring.
     ("unknown_command", ""),
@@ -44,15 +48,43 @@ const WORDS: &[(&str, &str)] = &[
     ("busy", ""),
 ];
 const COMMANDS: usize = 6;
-/// What an assistant says of itself. The quotes inside are written `\\"`, and many spaces are one: with
-/// them, a long text could reach the start of a line of the screen where it wants to.
+/// What an assistant says of itself. The quotes inside are written `\\"`.
 fn quoted(text: &str) -> String {
-    let text: Vec<&str> = text.split_whitespace().collect();
-    visible(&serde_json::Value::from(text.join(" ")).to_string())
+    serde_json::Value::from(text).to_string()
+}
+/// Less than the usual 80 columns.
+const WIDTH: usize = 76;
+/// One line, safe to print. If it is long it goes on in others that start with a bar: if the terminal
+/// did it, a long text could reach the start of a line and pass for one of the console.
+fn say(out: &mut impl Write, before: &str, text: &str) -> io::Result<()> {
+    let text = visible(text);
+    let (mut rest, mut bar) = (text.as_str(), "");
+    loop {
+        let (mut wide, mut end, mut space) = (before.len() + bar.len(), rest.len(), 0);
+        for (i, c) in rest.char_indices() {
+            // Some letters take two columns.
+            wide += if c.is_ascii() { 1 } else { 2 };
+            if wide > WIDTH {
+                end = if space > i / 2 { space } else { i };
+                break;
+            }
+            if c == ' ' {
+                space = i + 1;
+            }
+        }
+        writeln!(out, "{before}{bar}{}", &rest[..end])?;
+        rest = &rest[end..];
+        if rest.is_empty() {
+            return Ok(());
+        }
+        bar = "| ";
+    }
 }
 /// How often it looks for calls and new requests while the person types.
 const LOOK: Duration = Duration::from_millis(50);
 
+/// What was read, and when.
+type Read = (io::Result<Option<String>>, Instant);
 type Show<'a, S> = Box<dyn FnMut(&S) -> Vec<String> + 'a>;
 type Run<'a, S> = Box<dyn FnMut(&Desk<S>, &mut S, &str) -> Result<(), Fail> + 'a>;
 struct Own<'a, S> {
@@ -102,7 +134,7 @@ impl<S: State + 'static> Desk<S> {
 
 impl<'a, S: State + 'static> Console<'a, S> {
     /// What to show of your state each time, one text for each line. Characters that hide or reorder
-    /// text, or that a terminal obeys, are written out.
+    /// text, or that a terminal obeys, are written out, and a line of more than 76 columns goes on in others.
     pub fn show(mut self, f: impl FnMut(&S) -> Vec<String> + 'a) -> Self {
         self.show = Some(Box::new(f));
         self
@@ -127,8 +159,8 @@ impl<'a, S: State + 'static> Console<'a, S> {
     /// Says it in another way, or in another language: `.words([("yes", "accept"), ("pending", "YOUR TURN")])`.
     ///
     /// The commands are `yes`, `no`, `never`, `allow`, `undo` and `quit`. The rest is `number`, `look`,
-    /// `connected`, `no_name`, `pending`, `accepted`, `rejected`, `asked_by`, `reason`, `blocked`, `secret`
-    /// and `new_request`, and the message of a failure by its code: `unknown_command`, `which_one`,
+    /// `connected`, `no_name`, `pending`, `accepted`, `rejected`, `asked_by`, `reason`, `not_asked`, `secret`
+    /// `new_request` and `not_used`, and the message of a failure by its code: `unknown_command`, `which_one`,
     /// `stale_request`, `too_soon`, `no_such_block`, `too_many_blocks`, `nothing_to_undo`,
     /// `changed_since`, `cannot_undo` and `busy`.
     pub fn words<A: Into<String>, B: Into<String>>(
@@ -217,7 +249,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 while asked.recv().is_ok() {
                     let mut line = String::new();
                     let r = read(&mut line).map(|n| (n > 0).then_some(line));
-                    if send.send(r).is_err() {
+                    if send.send((r, Instant::now())).is_err() {
                         return;
                     }
                 }
@@ -226,7 +258,8 @@ impl<'a, S: State + 'static> Console<'a, S> {
         let mut unreadable = 0;
         loop {
             self.draw(app, &mut out)?;
-            let line = match self.line(app, &ask, &lines, &mut out)? {
+            let (line, at, interrupted) = self.line(app, &ask, &lines, &mut out)?;
+            let line = match line {
                 Ok(Some(line)) => {
                     unreadable = 0;
                     line
@@ -235,12 +268,23 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 // Not text. Nothing of it is used, and it does not go on for ever.
                 Err(e) if e.kind() == io::ErrorKind::InvalidData && unreadable < 10 => {
                     unreadable += 1;
-                    writeln!(out, "{}", visible(&e.to_string()))?;
+                    say(&mut out, "", &e.to_string())?;
                     continue;
                 }
                 Err(e) => return Err(e.into()),
             };
+            let Some(line) = line.strip_suffix('\n') else {
+                // It was cut there: `yes 1` could be the start of `yes 12`.
+                return Ok(());
+            };
             let line = line.trim();
+            if interrupted {
+                // The notice asks for Enter, and what was half typed goes with it.
+                if !line.is_empty() {
+                    writeln!(out, "{}", self.word("not_used"))?;
+                }
+                continue;
+            }
             let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
             if word == self.word("quit") {
                 return Ok(());
@@ -248,26 +292,27 @@ impl<'a, S: State + 'static> Console<'a, S> {
             if word.is_empty() {
                 continue;
             }
-            match self.obey(app, word, rest.trim()) {
+            match self.obey(app, word, rest.trim(), at) {
                 Ok(kept) if kept.is_empty() => {}
                 Ok(kept) => {
-                    let kept = visible(&kept.join(", "));
-                    writeln!(out, "{} {kept}", self.word("secret"))?;
+                    let text = format!("{} {}", self.word("secret"), kept.join(", "));
+                    say(&mut out, "", &text)?;
                 }
                 Err(e) => self.failed(&e, &mut out)?,
             }
         }
     }
     /// Waits for the person. Meanwhile it does what the assistants ask, and says when there is something
-    /// to answer.
+    /// to answer: then the last value is true.
     fn line(
         &mut self,
         app: &mut S,
         ask: &SyncSender<()>,
-        lines: &Receiver<io::Result<Option<String>>>,
+        lines: &Receiver<Read>,
         out: &mut impl Write,
-    ) -> Result<io::Result<Option<String>>, Fail> {
-        let (mut mark, mut told, mut failures) = (Mark::default(), Vec::new(), 0);
+    ) -> Result<(io::Result<Option<String>>, Instant, bool), Fail> {
+        let (mut mark, mut told, mut failures) = (Mark::default(), Vec::<String>::new(), 0);
+        let (mut new, mut interrupted) = (false, false);
         // If that thread is gone, the next line says so.
         let _ = ask.send(());
         loop {
@@ -282,20 +327,31 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 }
             }
             if self.desk.changed_since(&mut mark) {
-                let mut list = self.desk.list().unwrap_or_default();
-                list.retain(|r| r.answer == Answer::Pending);
-                let list: Vec<String> = list.into_iter().map(|r| r.id).collect();
-                let new = |id: &String| !self.seen.contains(id) && !told.contains(id);
-                if list.iter().any(new) {
+                match self.desk.list() {
+                    Ok(list) => {
+                        for r in list.iter().filter(|r| r.answer == Answer::Pending) {
+                            if !self.seen.contains(&r.id) && !told.contains(&r.id) {
+                                told.push(r.id.clone());
+                                new = true;
+                            }
+                        }
+                    }
+                    // Look again the next time.
+                    Err(_) => mark = Mark::default(),
+                }
+                if new {
+                    new = false;
+                    interrupted = true;
                     write!(out, "\n{}\n> ", self.word("new_request"))?;
                     out.flush()?;
                 }
-                told = list;
             }
             match lines.recv_timeout(LOOK) {
-                Ok(line) => return Ok(line),
+                Ok((line, at)) => return Ok((line, at, interrupted)),
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Ok(Ok(None)),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Ok((Ok(None), Instant::now(), false));
+                }
             }
         }
     }
@@ -322,13 +378,14 @@ impl<'a, S: State + 'static> Console<'a, S> {
         }) + 1
     }
     fn draw(&mut self, app: &mut S, out: &mut impl Write) -> Result<(), Fail> {
+        let start = Instant::now();
         // What cannot be read now is said, and the person can try again.
         if let Err(e) = app.reload() {
             self.failed(&e, out)?;
         }
         if let Some(show) = &mut self.show {
             for line in show(app) {
-                writeln!(out, "{}", visible(&line))?;
+                say(out, "", &line)?;
             }
         }
         match self.desk.connections() {
@@ -336,7 +393,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 for c in l {
                     let name = c.name.as_deref().map(quoted);
                     let name = name.as_deref().unwrap_or(self.word("no_name"));
-                    writeln!(out, "{} {name}", self.word("connected"))?;
+                    say(out, "", &format!("{} {name}", self.word("connected")))?;
                 }
             }
             Err(e) => self.failed(&e, out)?,
@@ -346,7 +403,8 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 for b in l {
                     let n = self.number(&b.id);
                     let topic = b.topic.map(|t| format!(" ({t})")).unwrap_or_default();
-                    writeln!(out, "[{n}] {} {}{topic}", self.word("blocked"), b.action)?;
+                    let text = format!("[{n}] {} {}{topic}", self.word("not_asked"), b.action);
+                    say(out, "", &text)?;
                 }
             }
             Err(e) => self.failed(&e, out)?,
@@ -361,12 +419,16 @@ impl<'a, S: State + 'static> Console<'a, S> {
                         Answer::Rejected => "rejected",
                     });
                     writeln!(out, "[{n}] {answer}")?;
-                    writeln!(out, "    {}", r.text().replace('\n', "\n    "))?;
+                    for line in r.text().split('\n') {
+                        say(out, "    ", line)?;
+                    }
                     // The assistant's own words go last and quoted, so that they cannot pass for ours.
                     let by: Vec<String> = r.asked_by().into_iter().map(quoted).collect();
-                    writeln!(out, "    {} {}", self.word("asked_by"), by.join(", "))?;
+                    let by = format!("{} {}", self.word("asked_by"), by.join(", "));
+                    say(out, "    ", &by)?;
                     if !r.reason.is_empty() {
-                        writeln!(out, "    {} {}", self.word("reason"), quoted(&r.reason))?;
+                        let why = format!("{} {}", self.word("reason"), quoted(&r.reason));
+                        say(out, "    ", &why)?;
                     }
                 }
             }
@@ -374,21 +436,29 @@ impl<'a, S: State + 'static> Console<'a, S> {
         }
         write!(out, "> ")?;
         out.flush()?;
+        // It may have taken a while, for example with the terminal stopped.
+        self.desk.drawn_since(start);
         Ok(())
     }
     fn failed(&self, e: &Fail, out: &mut impl Write) -> io::Result<()> {
         let own = self.words.iter().rev().find(|w| w.0 == e.code);
-        writeln!(out, "{}", visible(own.map_or(&e.message, |w| &w.1)))
+        say(out, "", own.map_or(&e.message, |w| &w.1))
     }
 
     /// Returns the fields that undo left as they are.
-    fn obey(&mut self, app: &mut S, word: &str, rest: &str) -> Result<Vec<String>, Fail> {
+    fn obey(
+        &mut self,
+        app: &mut S,
+        word: &str,
+        rest: &str,
+        at: Instant,
+    ) -> Result<Vec<String>, Fail> {
         let desk = self.desk;
         if let Some(own) = self.own.iter_mut().find(|o| o.name == word) {
             return (own.run)(desk, app, rest).map(|()| Vec::new());
         }
         let done = if word == self.word("yes") {
-            desk.accept(self.id(rest)?)
+            desk.accept_at(self.id(rest)?, at)
         } else if word == self.word("no") {
             desk.reject(self.id(rest)?)
         } else if word == self.word("never") {

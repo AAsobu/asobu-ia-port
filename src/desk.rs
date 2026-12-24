@@ -192,8 +192,19 @@ impl<S: State + 'static> Desk<S> {
     /// Whether a yes to this request would count now, to draw the button. After an answer, or when a
     /// request comes or goes, it is no for a moment.
     pub fn can_accept(&self, id: &str) -> bool {
+        self.could_accept(id, Instant::now())
+    }
+    fn could_accept(&self, id: &str, at: Instant) -> bool {
         let shown = self.shown();
-        shown.1.elapsed() >= self.port.inner.options.yes_after && shown.0.iter().any(|x| x.0 == id)
+        at.saturating_duration_since(shown.1) >= self.port.inner.options.yes_after
+            && shown.0.iter().any(|x| x.0 == id)
+    }
+    /// If the requests changed since then, they are on the screen only now.
+    pub(crate) fn drawn_since(&self, start: Instant) {
+        let mut shown = self.shown();
+        if shown.1 >= start {
+            shown.1 = Instant::now();
+        }
     }
     /// Without counting as shown.
     pub(crate) fn list(&self) -> Result<Vec<RequestInfo>, Fail> {
@@ -208,15 +219,19 @@ impl<S: State + 'static> Desk<S> {
     /// nothing changes, if the requests were not on the screen for long enough. See
     /// [`can_accept`](Desk::can_accept).
     pub fn accept(&self, id: &str) -> Result<(), Fail> {
-        self.answer(id, true)
+        self.accept_at(id, Instant::now())
+    }
+    /// For a yes that was given at that moment and is attended now.
+    pub(crate) fn accept_at(&self, id: &str, at: Instant) -> Result<(), Fail> {
+        self.answer(id, true, at)
     }
     /// The person says no, until this window closes. It also takes back a yes that was not used.
     pub fn reject(&self, id: &str) -> Result<(), Fail> {
-        self.answer(id, false)
+        self.answer(id, false, Instant::now())
     }
-    fn answer(&self, id: &str, yes: bool) -> Result<(), Fail> {
+    fn answer(&self, id: &str, yes: bool, at: Instant) -> Result<(), Fail> {
         let i = &self.port.inner;
-        let soon = yes && !self.can_accept(id);
+        let soon = yes && !self.could_accept(id, at);
         let _lock = i.files.lock()?;
         if soon {
             let list = requests::valid(&i.files, &i.options)?;

@@ -1190,3 +1190,55 @@ fn a_console_serves_while_nobody_types() {
     let out = window.join().unwrap();
     assert!(out.ends_with("one\ntwo\n> "), "{out}");
 }
+
+/// What was typed before the request was seen does not count, also if attending it took a while.
+#[test]
+fn a_console_counts_the_pause_from_when_it_was_typed() {
+    struct Ahead(u8, Arc<AtomicBool>);
+    impl std::io::Read for Ahead {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.0 += 1;
+            if self.0 == 1 {
+                // Until the other calls are waiting.
+                while !self.1.load(SeqCst) {
+                    thread::sleep(ms(5));
+                }
+            }
+            let line: &[u8] = match self.0 {
+                1 => b"\n",
+                2 => b"yes 1\n",
+                _ => b"",
+            };
+            b[..line.len()].copy_from_slice(line);
+            Ok(line.len())
+        }
+    }
+    let r = Rig::new("console_ahead");
+    let port = r.port(Rig::options().yes_after(ms(300)));
+    let mut a = Memory::new(Data::default());
+    a.items.push("one".into());
+    let desk = port.desk().unwrap();
+    desk.serve(&mut a).unwrap();
+    let far = r.port(Rig::options());
+    let ready = Arc::new(AtomicBool::new(false));
+    let go = ready.clone();
+    let assistant = thread::spawn(move || {
+        let (mut b, who) = (Memory::new(Data::default()), Caller::new(None, "cli"));
+        let asked = far.call(&mut b, &who, "crash", Map::new());
+        assert_eq!(asked.unwrap_err().code, "needs_person");
+        go.store(true, SeqCst);
+        let v = json!({"ms": 600}).as_object().unwrap().clone();
+        far.call(&mut b, &who, "slow", v).unwrap();
+    });
+    let mut out = Vec::new();
+    let input = std::io::BufReader::new(Ahead(0, ready));
+    desk.console().run_with(&mut a, input, &mut out).unwrap();
+    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
+    desk.serve(&mut a).unwrap();
+    assistant.join().unwrap();
+    assert!(
+        String::from_utf8(out)
+            .unwrap()
+            .contains("only a moment ago")
+    );
+}

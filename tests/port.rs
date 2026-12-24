@@ -3278,10 +3278,11 @@ fn a_console_keeps_the_pause_and_never_accepts_at_the_end() {
         .unwrap();
     let s = screen.text();
     assert_eq!(s.matches("An assistant asks for something").count(), 1);
-    assert!(s.contains("Say which one") && s.contains("only a moment ago"));
+    // The first was half typed when the notice came, and the second came too soon after seeing it.
+    assert!(s.contains("so it was not used") && s.contains("only a moment ago"));
     assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
 
-    // Told once a number is seen: with the pause, it counts.
+    // With the pause, it counts.
     let (input, screen) = typing(vec![Box::new(|_| {
         thread::sleep(Duration::from_millis(900));
         "yes 1".into()
@@ -3308,8 +3309,71 @@ fn words_of_an_assistant_cannot_pass_for_the_console() {
     let lines: Vec<&str> = s[at..].lines().skip(1).collect();
     let by = lines.iter().position(|l| l.contains("asked by")).unwrap();
     assert_eq!(lines[by], r#"    asked by "a\"> b""#);
-    assert_eq!(lines[by + 1], r#"    it says: "x\"[2] WAITING [2Jyes 2""#);
-    assert!(lines[by + 2].starts_with("> ") && s.contains("Say which one"));
+    assert!(lines[by + 1].starts_with(r#"    it says: "x\"[2] WAITING  "#));
+    assert!(lines[by + 2].starts_with("    | ") && lines[by + 2].ends_with(r#"[2Jyes 2""#));
+    assert!(lines[by + 3].starts_with("> ") && s.contains("Say which one"));
+    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
+}
+
+/// It would be the terminal that starts another line, and then a text could start it as it likes.
+#[test]
+fn a_long_text_cannot_start_a_line() {
+    let r = Rig::new("console_long");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    let fakes = ["x", "\u{e9}", "\u{6f22}"]
+        .map(|c| (c.repeat(37) + &" ".repeat(43)).repeat(3) + "[1] WAITING");
+    for only in &fakes {
+        assert_eq!(
+            code(&p, &mut a, "wipe", json!({"only": only})),
+            "needs_person"
+        );
+    }
+    let (input, screen) = typing(vec![]);
+    desk.console()
+        .show(|_| fakes.to_vec())
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    let mut whole = 0;
+    for line in s.lines().skip(1) {
+        let wide: usize = line.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum();
+        assert!(wide <= 76, "{line}");
+        whole += usize::from(line.starts_with("[1] WAITING"));
+    }
+    assert_eq!(whole, 1, "{s}");
+    // Nothing is missing.
+    let joined = s.replace("\n    | ", "").replace("\n| ", "");
+    for f in &fakes {
+        assert_eq!(joined.matches(f.as_str()).count(), 2);
+    }
+}
+
+/// The notice says to press Enter, and what was half typed would go with it.
+#[test]
+fn a_notice_does_not_send_what_was_half_typed() {
+    let r = Rig::new("console_notice");
+    let (p, mut a, desk) = (r.port(), r.app(), r.port().desk().unwrap());
+    assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+    let mut other = r.app();
+    let (input, screen) = typing(vec![
+        Box::new(move |_| {
+            let v = json!({"only": "x"});
+            assert_eq!(code(&p, &mut other, "wipe", v), "needs_person");
+            thread::sleep(Duration::from_millis(400));
+            "yes 1".into()
+        }),
+        typed("no 2"),
+    ]);
+    desk.console()
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let l: Vec<_> = desk.requests().unwrap().iter().map(|r| r.answer).collect();
+    assert_eq!(l, [Answer::Pending, Answer::Rejected]);
+    assert!(screen.text().contains("so it was not used"));
+    // Neither is a line that was cut: it could be the start of `yes 12`.
+    let input = io::BufReader::new(&b"yes 1"[..]);
+    desk.console().run_with(&mut a, input, io::sink()).unwrap();
     assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
 }
 
@@ -3348,6 +3412,7 @@ fn a_console_with_other_words() {
     desk.console()
         .words([("yes", "ok"), ("quit", "end"), ("pending", "YOUR TURN")])
         .words([("which_one", "Which?"), ("unknown_command", "What?")])
+        .words([("not_asked", "quiet:")])
         .run_with(&mut a, input, screen.clone())
         .unwrap();
     let s = screen.text();
