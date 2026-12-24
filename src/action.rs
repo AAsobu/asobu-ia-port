@@ -563,7 +563,7 @@ pub fn read(name: &str, help: &str) -> Read {
 pub fn change(name: &str, help: &str) -> Change {
     Change(Base::new(name, help))
 }
-/// Like [`change`], but your code does not run until the person accepts it in the window.
+/// Like [`change`], but your code does not run until the person accepts it.
 pub fn ask(name: &str, help: &str) -> Ask {
     Ask(Base::new(name, help))
 }
@@ -649,8 +649,9 @@ impl Ask {
     /// different when the assistant calls again, the person is asked again.
     ///
     /// It can return a [`Request`], or a `Result` to refuse what cannot be done, such as a name that
-    /// does not exist: then the assistant gets the failure and the person is never asked. It is checked again when the assistant calls after a
-    /// yes, and a failure then does not use the yes up.
+    /// does not exist: then the assistant gets the failure and the person is never asked. It is
+    /// checked again after a yes. A failure then does not use up a yes given in the window; one given in the
+    /// chat is only for that call.
     pub fn request<S, R: IntoRequest>(
         self,
         f: impl Fn(&S, &Call<'_>) -> R + Send + Sync + 'static,

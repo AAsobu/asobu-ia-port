@@ -73,7 +73,7 @@ pub(crate) fn able(capabilities: Option<&Value>) -> bool {
 
 impl Chat {
     /// Starts a call. An answer counts only if this conversation asked, the call is the same one and
-    /// it is still in time. Each question is good for one answer, whatever it is.
+    /// it is still in time; a no counts also later. Each question is good for one answer, whatever it is.
     pub fn call(
         &mut self,
         able: bool,
@@ -82,6 +82,9 @@ impl Chat {
         args: &Map<String, Value>,
         params: &Map<String, Value>,
     ) -> Asking {
+        let id = params.get("requestState").and_then(Value::as_str);
+        let sent = self.sent.iter().position(|s| Some(&*s.id) == id);
+        let sent = sent.map(|p| self.sent.remove(p));
         self.sent.retain(|s| s.at.elapsed() <= lasts);
         self.refused.retain(|r| r.1.elapsed() <= lasts);
         let mut asking = Asking {
@@ -92,9 +95,7 @@ impl Chat {
             refused: Vec::new(),
             question: RefCell::default(),
         };
-        let id = params.get("requestState").and_then(Value::as_str);
-        let sent = self.sent.iter().position(|s| Some(&*s.id) == id);
-        if let Some(sent) = sent.map(|p| self.sent.remove(p))
+        if let Some(sent) = sent
             && able
             && sent.name == name
             && sent.args == *args
@@ -104,11 +105,13 @@ impl Chat {
             let action = text(answer.and_then(|a| a.get("action")));
             let field = answer.and_then(|a| a.get("content"));
             let field = text(field.and_then(|c| c.get(FIELD)));
+            asking.yes = sent.yes;
+            asking.yes.retain(|y| y.1.elapsed() <= lasts);
             match (action.as_deref(), field.as_deref()) {
                 (Some("accept"), Some(YES)) => {
-                    asking.yes = sent.yes;
-                    asking.yes.retain(|y| y.1.elapsed() <= lasts);
-                    asking.yes.push((sent.question, Instant::now()));
+                    if sent.at.elapsed() <= lasts {
+                        asking.yes.push((sent.question, Instant::now()));
+                    }
                 }
                 (Some("accept"), Some("no")) | (Some("decline"), _) => {
                     self.refused.push((sent.question, Instant::now()));
@@ -186,16 +189,6 @@ impl Asking {
                 "Nothing was done. Only the person can allow this, and this program cannot ask them in the chat. If the app has a window or a console, they can open it and allow it there.",
             );
         }
-        match self.said {
-            Said::Nothing => {}
-            Said::No => return Ok(Answer::Rejected),
-            Said::Silence => {
-                return Err(Fail::new(
-                    "not_answered",
-                    "Nothing was done. The person closed the question or did not answer in time. Do not repeat it by yourself: ask them first.",
-                ));
-            }
-        }
         // Some programs show it all in one paragraph: who asks goes first, and what the assistant says,
         // last and quoted.
         let mut message = format!(
@@ -222,6 +215,16 @@ impl Asking {
             }
             allowed.set(true);
             return Ok(Answer::Accepted);
+        }
+        match self.said {
+            Said::Nothing => {}
+            Said::No => return Ok(Answer::Rejected),
+            Said::Silence => {
+                return Err(Fail::new(
+                    "not_answered",
+                    "Nothing was done. The person closed the question or did not answer in time. Do not repeat it by yourself: ask them first.",
+                ));
+            }
         }
         if message.chars().count() > LETTERS {
             return cannot(

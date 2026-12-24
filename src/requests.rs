@@ -50,7 +50,8 @@ pub enum Answer {
     Pending,
     /// Yes, once.
     Accepted,
-    /// No, while this window stays open.
+    /// No, while this window stays open. In the chat, for as long as
+    /// [`Options::permission_lasts`](crate::Options::permission_lasts).
     Rejected,
 }
 

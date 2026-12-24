@@ -167,7 +167,8 @@ impl Options {
         self.max_reason = letters;
         self
     }
-    /// How long an accepted request can wait to be used. It is used once. Default: 10 minutes.
+    /// How long an accepted request can wait to be used. It is used once. In the chat, how long a question
+    /// waits for its yes, and how long a no is remembered. Default: 10 minutes.
     pub fn permission_lasts(mut self, time: Duration) -> Self {
         self.permission_lasts = time;
         self

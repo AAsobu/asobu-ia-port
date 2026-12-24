@@ -535,6 +535,10 @@ impl<S: State + 'static> Inner<S> {
             ],
             "actions": self.actions.iter().map(one).collect::<Vec<_>>(),
         });
+        if self.options.yes_in_chat {
+            let ask = v["classes"]["ask"].as_str().unwrap_or_default();
+            v["classes"]["ask"] = format!("{ask} If your program asks them in the chat instead, that same call already brings the final answer: do not repeat it.").into();
+        }
         let own = |n: &str| {
             self.actions
                 .iter()

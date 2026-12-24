@@ -28,14 +28,15 @@ So it is off unless you turn it on. What cannot be taken back is better as `pers
 |---|---|
 | Yes | It is done, once. If it fails after that, the next call asks again |
 | No | `rejected_by_person`. In that conversation, exactly the same is not asked again for a while (`permission_lasts`, 10 minutes). Something a bit different is |
-| The question is closed, or nobody answers in time | `not_answered`. Nothing was done |
-| Something changed before the answer | Another question, with what there is now |
+| The question is closed. Most programs also close it when nobody answers in time | `not_answered`. Nothing was done |
+| The answer is a yes, but too late (`permission_lasts`) | Another question |
+| What the question says changed before the answer | Another question, with what there is now. With an old `revision`, `revision_changed` |
 | A window or console of your app is open | `needs_person`, and it is asked only there. Also if it opened before the answer |
 | The program cannot ask, or the question has more than 3000 letters | `cannot_ask`. Some programs would cut a longer one |
 | `--read-only`, or the command line | Never asked. As always |
 
 - **It needs MCP 2026-07-28** and a program that says it can show forms (`elicitation`). With older ones, the answer is `cannot_ask`.
-- **The question** says your app, the action, the same as `r.text()` and, last and quoted, what the assistant says. Some programs show it in one paragraph, so put what matters in the summary.
+- **The question** says your app, the action, the same as `r.text()` and, last and quoted, what the assistant says. Some programs show it in one paragraph, so put what matters in the summary. Your summary is shown as your words: what an assistant wrote goes in the `details`, which are quoted.
 - **An assistant cannot answer with its arguments.** The answer travels apart, with an identifier that is good once, only in the conversation that asked, and only for the same call.
 - **History** says where the yes was given: `yes_in` is `app` or `chat`.
 - **Both ways in one app** work: the console of `todo` in a terminal, and `todo mcp` from a chat. The list of requests and `never` belong to the window or console; in the chat there is only the question.

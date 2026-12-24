@@ -98,6 +98,15 @@ impl Rig {
                 a.items.push(format!("{answer:?}"));
                 Ok(json!({}))
             }))
+            .action(change("each", "").run(|a: &mut App, c| {
+                for n in ["One", "Two"] {
+                    match c.request(Request::new(n))? {
+                        asobu_ia_port::Answer::Pending => c.need_yes(Request::new(n))?,
+                        answer => a.items.push(format!("{answer:?}")),
+                    }
+                }
+                Ok(json!({}))
+            }))
             .action(ask("fail", "").run(|_: &mut App, _| Err(Fail::new("broken", "On purpose."))))
             .action(ask("fire", "").outside_state().run(move |_: &mut App, _| {
                 fired.fetch_add(1, SeqCst);
@@ -308,6 +317,10 @@ fn a_yes_is_only_for_what_was_asked_here() {
     assert!(asks(&c.back("clear", other_reason, &q, yes())));
     let q = c.call("clear", json!({"note": "x"}));
     assert!(asks(&c.back("login", json!({"token": SECRET}), &q, yes())));
+    // With the same arguments too.
+    let q = c.call("clear", json!({}));
+    assert!(asks(&c.back("fire", json!({}), &q, yes())));
+    assert_eq!(r.fired.load(SeqCst), 0);
     // Another conversation, also in this same process.
     let q = c.call("clear", json!({}));
     let mut other = r.chat();
@@ -339,8 +352,9 @@ fn a_yes_that_comes_late() {
     let q = c.call("clear", json!({}));
     sleep(Duration::from_millis(200));
     assert!(asks(&c.back("clear", json!({}), &q, yes())));
-    // Neither does a no last for ever.
+    // A no counts also late, but it does not last for ever.
     let q = c.call("clear", json!({}));
+    sleep(Duration::from_millis(200));
     let no = c.back("clear", json!({}), &q, json!({"action": "decline"}));
     assert_eq!(code(&no), "rejected_by_person");
     assert_eq!(code(&c.call("clear", json!({}))), "rejected_by_person");
@@ -459,6 +473,15 @@ fn an_action_that_asks_twice() {
     assert!(message(&second).ends_with(": Second") && c.items() == 2);
     assert_eq!(code(&c.back("twice", json!({}), &second, yes())), "ok");
     assert_eq!(c.items(), 0);
+    // A no to the second is only about the second.
+    c.app.items.clear();
+    c.app.save().unwrap();
+    let first = c.call("each", json!({}));
+    let second = c.back("each", json!({}), &first, yes());
+    let no = json!({"action": "decline"});
+    assert_eq!(code(&c.back("each", json!({}), &second, no)), "ok");
+    c.app.reload().unwrap();
+    assert_eq!(c.app.items, ["Accepted", "Rejected"]);
     // The first yes went with that call.
     let q = c.call("twice", json!({}));
     assert!(message(&q).ends_with(": First"));
