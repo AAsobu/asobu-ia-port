@@ -3707,3 +3707,21 @@ fn notices_cannot_take_every_line() {
     assert_eq!(l, [Rejected, Accepted, Pending, Pending, Pending]);
     assert_eq!(s.matches("Say which one").count(), 2, "{s}");
 }
+
+/// What was blocked goes away, so what is under it moves.
+#[test]
+fn allowing_again_starts_the_pause_again() {
+    let r = Rig::new("unblock_pause");
+    let pause = Duration::from_millis(300);
+    let (p, mut a) = (r.port_with(Options::new().yes_after(pause)), r.app());
+    let desk = p.desk().unwrap();
+    desk.block("wipe", None).unwrap();
+    assert_eq!(code(&p, &mut a, "maybe", json!({"n": 60})), "too_big");
+    let q = desk.requests().unwrap().remove(0);
+    thread::sleep(pause);
+    assert!(desk.can_accept(&q.id));
+    desk.unblock(&desk.blocked().unwrap()[0].id).unwrap();
+    desk.requests().unwrap();
+    assert!(!desk.can_accept(&q.id));
+    assert_eq!(desk.accept(&q.id).unwrap_err().code, "too_soon");
+}

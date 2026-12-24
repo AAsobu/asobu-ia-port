@@ -295,7 +295,10 @@ impl<S: State + 'static> Desk<S> {
     pub fn unblock(&self, id: &str) -> Result<(), Fail> {
         let i = &self.port.inner;
         let _lock = i.files.lock()?;
-        requests::unblock(&i.files, &i.options, id)
+        let done = requests::unblock(&i.files, &i.options, id);
+        // Its row goes away, so another request may be under the pointer now.
+        self.shown().1 = Instant::now();
+        done
     }
 
     /// What can be undone, oldest first.
