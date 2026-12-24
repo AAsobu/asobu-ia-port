@@ -5,10 +5,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Where the answer comes, and the only answer that is a yes.
+/// Where the answer comes: a box, and only a tick in it is a yes.
 const QUESTION: &str = "permission";
 const FIELD: &str = "answer";
-const YES: &str = "yes";
 /// Longer than this, a program could cut what the person has to read.
 const LETTERS: usize = 3000;
 /// Questions without an answer yet, and refusals. Past this the oldest go, and it is asked again.
@@ -48,7 +47,7 @@ enum Said {
     /// Nothing that counts: it is asked.
     Nothing,
     No,
-    /// Closed, or left without an answer.
+    /// Closed, or sent without a tick.
     Silence,
 }
 /// One call that can ask in the chat.
@@ -101,23 +100,24 @@ impl Chat {
             && sent.args == *args
         {
             let answer = params.get("inputResponses").and_then(|r| r.get(QUESTION));
-            let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_owned);
-            let action = text(answer.and_then(|a| a.get("action")));
-            let field = answer.and_then(|a| a.get("content"));
-            let field = text(field.and_then(|c| c.get(FIELD)));
+            let action = answer.and_then(|a| a.get("action"));
+            let ticked =
+                answer.and_then(|a| a.get("content")?.get(FIELD)) == Some(&Value::Bool(true));
             asking.yes = sent.yes;
             asking.yes.retain(|y| y.1.elapsed() <= lasts);
-            match (action.as_deref(), field.as_deref()) {
-                (Some("accept"), Some(YES)) => {
+            match action.and_then(Value::as_str) {
+                Some("accept") if ticked => {
                     if sent.at.elapsed() <= lasts {
                         asking.yes.push((sent.question, Instant::now()));
                     }
                 }
-                (Some("accept"), Some("no")) | (Some("decline"), _) => {
+                Some("decline") => {
                     self.refused.push((sent.question, Instant::now()));
                     asking.said = Said::No;
                 }
-                (Some("cancel"), _) => asking.said = Said::Silence,
+                // Without a tick it is not a no either: that would stop the question for a while, and the
+                // person would not know.
+                Some("accept" | "cancel") => asking.said = Said::Silence,
                 _ => {}
             }
         }
@@ -154,8 +154,11 @@ impl Chat {
         let schema = json!({
             "type": "object",
             // Without a default: accepting the form as it comes is not a yes.
-            "properties": {FIELD: {"type": "string", "title": "Allow this once?", "enum": [YES, "no"]}},
-            "required": [FIELD],
+            "properties": {FIELD: {
+                "type": "boolean",
+                "title": "Yes, do it once",
+                "description": "Without a tick, nothing is done.",
+            }},
         });
         Some(json!({
             "resultType": "input_required",
@@ -221,7 +224,7 @@ impl Asking {
             Said::Silence => {
                 return Err(Fail::new(
                     "not_answered",
-                    "Nothing was done. The person closed the question or did not answer in time. Do not repeat it by yourself: ask them first.",
+                    "Nothing was done. The person closed the question, did not answer in time or sent it without a tick. Do not repeat it by yourself: ask them first.",
                 ));
             }
         }

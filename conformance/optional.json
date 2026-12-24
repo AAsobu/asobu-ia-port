@@ -31,7 +31,7 @@
 ]},
 {"name": "undoing what was allowed in the chat asks again too", "needs": ["undo", "mcp", "chat"], "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"isError": false}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"isError": false}},
   {"tool": "undo", "can_ask": true, "gets": {"resultType": "input_required"}},
   {"ai": ["undo"], "gets": {"error": {"code": "window_closed"}}},
   {"ai": ["list"], "gets": {"data": {"notes": []}}}

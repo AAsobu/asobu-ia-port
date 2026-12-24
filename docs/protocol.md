@@ -80,9 +80,10 @@ A version says which of these it has. If it has one, this is how it works. What 
 Off unless the app turns it on, and only with MCP 2026-07-28. It is weaker than a window: the yes is whatever the program that started the app says ([the guide](chat.md) has more).
 
 - If a window is open, it is asked there and only there. A request that is only for the app says `window_closed`, as always.
-- If not, the result of `tools/call` is `input_required`, with one question called `permission`, a form with the field `answer` (`yes` or `no`, without a default), and a `requestState`. The question says the app, the action, all that a window would show and, last and quoted, the `reason`.
-- The yes is `accept` with `answer` being exactly `yes`, in the `inputResponses` of a call with the same name and arguments and with that `requestState`. It is good once, in this conversation and in time. Anything else is asked again.
-- `decline`, or `no`: `rejected_by_person`. `cancel`: `not_answered`. A program that cannot show forms, or a text that it could cut (more than 3000 letters): `cannot_ask`.
+- If not, the result of `tools/call` is `input_required`, with one question called `permission`, a form with the field `answer` (a boolean, without a default), and a `requestState`. The question says the app, the action, all that a window would show and, last and quoted, the `reason`.
+- The yes is `accept` with `answer` being exactly `true`, in the `inputResponses` of a call with the same name and arguments and with that `requestState`. It is good once, in this conversation and in time.
+- `accept` with anything else, or without `answer`, does nothing and says `not_answered`. It is not a no, because the person may not know that they left the box as it was: the next call asks again. Some programs send `false` for a box that nobody touched.
+- `decline`: `rejected_by_person`. `cancel`: `not_answered`. What is not one of these is asked again. A program that cannot show forms, or a text that it could cut (more than 3000 letters): `cannot_ask`.
 - With `--read-only`, or on the command line, never.
 
 ## Up to each version

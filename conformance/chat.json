@@ -2,59 +2,75 @@
 {"name": "a yes, once", "app": {"notes": ["a", "b"], "yes_in_chat": true}, "steps": [
   {"tool": "clear", "arguments": {"note": "n", "reason": "so \"tidy\""}, "can_ask": true, "gets": {"resultType": "input_required", "structuredContent": {"$absent": true}, "requestState": {"$save": "q"},
     "inputRequests": {"permission": {"method": "elicitation/create", "params": {"mode": "form", "message": {"$has": ["clear", "Remove 2 notes", "\"a\"", "\"b\"", "\"n\"", "\"so \\\"tidy\\\"\""]},
-      "requestedSchema": {"type": "object", "required": ["answer"], "properties": {"answer": {"type": "string", "enum": ["yes", "no"], "default": {"$absent": true}}}}}}}}},
+      "requestedSchema": {"type": "object", "properties": {"answer": {"type": "boolean", "default": {"$absent": true}}}}}}}}},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a", "b"]}}}},
-  {"tool": "clear", "arguments": {"note": "n", "reason": "so \"tidy\""}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "complete", "isError": false, "structuredContent": {"ok": true}}},
+  {"tool": "clear", "arguments": {"note": "n", "reason": "so \"tidy\""}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "complete", "isError": false, "structuredContent": {"ok": true}}},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": []}}}},
   {"tool": "add", "arguments": {"text": "a"}, "gets": {"isError": false}},
   {"tool": "add", "arguments": {"text": "b"}, "gets": {"isError": false}},
-  {"tool": "clear", "arguments": {"note": "n", "reason": "so \"tidy\""}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required", "requestState": {"$not": "${q}"}}},
+  {"tool": "clear", "arguments": {"note": "n", "reason": "so \"tidy\""}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required", "requestState": {"$not": "${q}"}}},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a", "b"]}}}},
   {"written_nowhere": "${q}"}
 ]},
 {"name": "an answer that nobody asked for", "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
-  {"tool": "clear", "can_ask": true, "with": {"inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "0123456789abcdef0123456789abcdef", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required"}},
-  {"tool": "clear", "can_ask": true, "in": "another", "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required"}},
+  {"tool": "clear", "can_ask": true, "with": {"inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "0123456789abcdef0123456789abcdef", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required"}},
+  {"tool": "clear", "can_ask": true, "in": "another", "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required"}},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a"]}}}}
 ]},
 {"name": "an answer inside the arguments", "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
-  {"tool": "clear", "can_ask": true, "arguments": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "unknown_argument"}}}},
+  {"tool": "clear", "can_ask": true, "arguments": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "unknown_argument"}}}},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a"]}}}}
 ]},
 {"name": "an answer for other arguments or another action", "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
   {"tool": "clear", "arguments": {"note": "x"}, "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
-  {"tool": "clear", "arguments": {"note": "y"}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required"}},
+  {"tool": "clear", "arguments": {"note": "y"}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required"}},
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "p"}}},
-  {"tool": "send", "can_ask": true, "with": {"requestState": "${p}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required"}},
+  {"tool": "send", "can_ask": true, "with": {"requestState": "${p}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required"}},
   {"outside": 0},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a"]}}}}
 ]},
 {"name": "what was shown is not what there is now", "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
   {"tool": "add", "in": "another", "arguments": {"text": "important"}, "gets": {"isError": false}},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required", "inputRequests": {"permission": {"params": {"message": {"$has": ["Remove 2 notes", "important"]}}}}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required", "inputRequests": {"permission": {"params": {"message": {"$has": ["Remove 2 notes", "important"]}}}}}},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a", "important"]}}}}
 ]},
 {"name": "an answer that comes late", "app": {"notes": ["a"], "yes_in_chat": true, "permission_lasts": 1}, "steps": [
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
   {"wait": 1.5},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required"}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required"}},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a"]}}}}
 ]},
-{"name": "accepting the form is not a yes by itself", "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
+{"name": "only a tick is a yes, and without it it is not a no", "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept"}}}, "gets": {"resultType": "input_required", "requestState": {"$save": "p"}}},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "${p}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "YES"}}}}, "gets": {"resultType": "input_required", "requestState": {"$save": "o"}}},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "${o}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required"}},
-  {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a"]}}}}
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept"}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": false}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": null}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "true"}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": 1}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": [true]}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"other": true}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
+  {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a"]}}}},
+  {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "complete", "structuredContent": {"ok": true}}}
 ]},
 {"name": "no, and closing it", "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
   {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "cancel"}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "not_answered"}}}},
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "p"}}},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "${p}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "no"}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "rejected_by_person"}}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${p}", "inputResponses": {"permission": {"action": "decline"}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "rejected_by_person"}}}},
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "rejected_by_person"}}}},
   {"tool": "send", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "o"}}},
   {"tool": "send", "can_ask": true, "with": {"requestState": "${o}", "inputResponses": {"permission": {"action": "decline"}}}, "gets": {"structuredContent": {"error": {"code": "rejected_by_person"}}}},
@@ -64,7 +80,7 @@
 {"name": "a window that is open is the only place", "app": {"notes": ["a"], "yes_in_chat": true}, "steps": [
   {"tool": "clear", "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
   {"person": "opens"},
-  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "needs_person"}}}},
+  {"tool": "clear", "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "complete", "structuredContent": {"error": {"code": "needs_person"}}}},
   {"person": "looks", "sees": [{"action": "clear", "answer": "pending"}]},
   {"tool": "list", "gets": {"structuredContent": {"data": {"notes": ["a"]}}}}
 ]},
@@ -77,8 +93,8 @@
 ]},
 {"name": "what cannot be taken back, once for each yes", "app": {"yes_in_chat": true}, "steps": [
   {"tool": "send", "arguments": {"fail": true}, "can_ask": true, "gets": {"resultType": "input_required", "requestState": {"$save": "q"}}},
-  {"tool": "send", "arguments": {"fail": true}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"structuredContent": {"error": {"code": "on_purpose"}}}},
-  {"tool": "send", "arguments": {"fail": true}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": "yes"}}}}, "gets": {"resultType": "input_required"}},
+  {"tool": "send", "arguments": {"fail": true}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"structuredContent": {"error": {"code": "on_purpose"}}}},
+  {"tool": "send", "arguments": {"fail": true}, "can_ask": true, "with": {"requestState": "${q}", "inputResponses": {"permission": {"action": "accept", "content": {"answer": true}}}}, "gets": {"resultType": "input_required"}},
   {"outside": 1}
 ]}
 ]}

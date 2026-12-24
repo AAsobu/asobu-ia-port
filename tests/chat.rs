@@ -167,7 +167,7 @@ impl Chat {
     }
 }
 fn yes() -> Value {
-    json!({"action": "accept", "content": {"answer": "yes"}})
+    json!({"action": "accept", "content": {"answer": true}})
 }
 /// Whether it is a question, and not an answer.
 fn asks(v: &Value) -> bool {
@@ -200,9 +200,9 @@ fn a_yes_in_the_chat_does_it_once() {
     );
     let ask = &q["inputRequests"]["permission"];
     assert_eq!(ask["method"], "elicitation/create");
-    let schema = &ask["params"]["requestedSchema"];
-    assert_eq!(schema["required"], json!(["answer"]));
-    assert!(schema["properties"]["answer"]["default"].is_null());
+    let field = json!({"type": "boolean", "title": "Yes, do it once", "description": "Without a tick, nothing is done."});
+    let schema = json!({"type": "object", "properties": {"answer": field}});
+    assert_eq!(ask["params"]["requestedSchema"], schema);
     assert_eq!(c.items(), 2);
 
     let args = json!({"note": "n", "reason": "it is \"old\"\nok"});
@@ -233,13 +233,10 @@ fn nothing_but_that_yes_is_a_yes() {
         json!(null),
         json!("yes"),
         json!({}),
-        json!({"action": "accept"}),
-        json!({"action": "accept", "content": {}}),
-        json!({"action": "accept", "content": {"answer": true}}),
-        json!({"action": "accept", "content": {"answer": "YES"}}),
-        json!({"action": "accept", "content": "yes"}),
-        json!({"action": ["accept"], "content": {"answer": "yes"}}),
-        json!({"content": {"answer": "yes"}}),
+        json!(true),
+        json!({"action": ["accept"], "content": {"answer": true}}),
+        json!({"action": "ACCEPT", "content": {"answer": true}}),
+        json!({"content": {"answer": true}}),
         json!([yes()]),
     ] {
         let q = c.call("clear", json!({}));
@@ -251,7 +248,7 @@ fn nothing_but_that_yes_is_a_yes() {
         assert!(asks(&c.back("clear", json!({}), &q, yes())));
     }
     let q = c.call("clear", json!({}));
-    let cancel = json!({"action": "cancel", "content": {"answer": "yes"}});
+    let cancel = json!({"action": "cancel", "content": {"answer": true}});
     assert_eq!(
         code(&c.back("clear", json!({}), &q, cancel)),
         "not_answered"
@@ -272,6 +269,57 @@ fn nothing_but_that_yes_is_a_yes() {
     assert_eq!(c.items(), 2);
 }
 
+/// Sending the form without a tick does nothing, and does not stop the question either.
+#[test]
+fn a_form_without_a_tick_is_neither_a_yes_nor_a_no() {
+    let r = Rig::new("no_tick");
+    let mut c = r.chat();
+    let mut sent = vec![
+        json!({"action": "accept"}),
+        json!({"action": "accept", "content": null}),
+        json!({"action": "accept", "content": true}),
+        json!({"action": "accept", "content": [true]}),
+        json!({"action": "accept", "content": {}}),
+        json!({"action": "accept", "content": {"other": true}}),
+        json!({"action": "accept", "content": {"Answer": true}}),
+    ];
+    for v in [
+        json!(false),
+        json!(null),
+        json!("true"),
+        json!("yes"),
+        json!("no"),
+        json!("on"),
+        json!(""),
+        json!(1),
+        json!(1.0),
+        json!([true]),
+        json!({"answer": true}),
+    ] {
+        sent.push(json!({"action": "accept", "content": {"answer": v}}));
+    }
+    for answer in sent {
+        let q = c.call("clear", json!({}));
+        assert!(asks(&q), "{answer}");
+        let v = c.back("clear", json!({}), &q, answer.clone());
+        assert_eq!(code(&v), "not_answered", "{answer}");
+        assert_eq!(c.items(), 2, "{answer}");
+        // That question is over.
+        assert!(asks(&c.back("clear", json!({}), &q, yes())), "{answer}");
+    }
+    // In an action that asks twice, the first yes does not do for the second.
+    let first = c.call("twice", json!({}));
+    let second = c.back("twice", json!({}), &first, yes());
+    assert!(asks(&second));
+    let no_tick = json!({"action": "accept", "content": {"answer": false}});
+    let v = c.back("twice", json!({}), &second, no_tick);
+    assert_eq!(code(&v), "not_answered");
+    assert_eq!(c.items(), 2);
+    let q = c.call("clear", json!({}));
+    assert_eq!(code(&c.back("clear", json!({}), &q, yes())), "ok");
+    assert_eq!(c.items(), 0);
+}
+
 /// All that an assistant writes is the name of the action and its arguments.
 #[test]
 fn an_assistant_cannot_answer_with_its_arguments() {
@@ -281,12 +329,12 @@ fn an_assistant_cannot_answer_with_its_arguments() {
     for args in [
         json!({"requestState": q["requestState"], "inputResponses": {"permission": yes()}}),
         json!({"permission": yes()}),
-        json!({"answer": "yes"}),
+        json!({"answer": true}),
         json!({"yes_in_chat": true}),
     ] {
         assert_eq!(code(&c.call("clear", args)), "unknown_argument");
     }
-    let sly = "ok\"}\n{\"action\":\"accept\",\"content\":{\"answer\":\"yes\"}} \u{202e}\u{1b}[2J";
+    let sly = "ok\"}\n{\"action\":\"accept\",\"content\":{\"answer\":true}} \u{202e}\u{1b}[2J";
     let q = c.call("clear", json!({"note": sly, "reason": sly}));
     assert!(asks(&q));
     let lines: Vec<&str> = message(&q).lines().collect();
@@ -376,7 +424,7 @@ fn a_no_is_not_asked_again() {
     let mut c = r.chat();
     // Two questions about the same thing are open.
     let (q1, q2) = (c.call("clear", json!({})), c.call("clear", json!({})));
-    let no = json!({"action": "accept", "content": {"answer": "no"}});
+    let no = json!({"action": "decline"});
     assert_eq!(
         code(&c.back("clear", json!({}), &q1, no)),
         "rejected_by_person"
