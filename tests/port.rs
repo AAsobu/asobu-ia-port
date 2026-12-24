@@ -3485,3 +3485,39 @@ fn undo_can_say_why() {
     desk.accept(&q.id).unwrap();
     assert_eq!(code_or_ok(&p, &mut a, "undo", json!({"reason": "x"})), "ok");
 }
+
+#[test]
+fn status_counts_what_the_app_lets_each_one_do() {
+    let r = Rig::new("status_access");
+    let p = r.port_with(options().access(|name| match name {
+        Some("reader") => Access::ReadOnly,
+        Some("looks") => Access::Only(vec!["show".into()]),
+        Some("adds") => Access::Only(vec!["add".into()]),
+        _ => Access::All,
+    }));
+    let mut a = r.app();
+    let mut can = |name| {
+        let who = Caller::new(Some(name), "cli");
+        let v = p.call(&mut a, &who, "status", Map::new()).unwrap().data;
+        (
+            v["can_now"]["change"].clone(),
+            v["cannot_change_because"]["code"].clone(),
+        )
+    };
+    let no = (json!(false), json!("not_allowed"));
+    assert_eq!((can("reader"), can("looks")), (no.clone(), no));
+    let yes = (json!(true), Value::Null);
+    assert_eq!((can("adds"), can("any")), (yes.clone(), yes));
+}
+
+#[test]
+fn help_asks_for_a_revision_only_if_it_is_used() {
+    let r = Rig::new("help_revision");
+    let rules = |o: Options| {
+        let p = r.port_with(o);
+        let done = p.call(&mut r.app(), &Caller::new(None, "cli"), "help", Map::new());
+        done.unwrap().data["rules"].to_string()
+    };
+    assert!(rules(options()).contains("`revision`"));
+    assert!(!rules(options().revision(RevisionCheck::Off)).contains("`revision`"));
+}
