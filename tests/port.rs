@@ -27,6 +27,10 @@ struct Data {
 }
 type App = Saved<Data>;
 
+/// Without the pause before a yes, which has its own test.
+fn options() -> Options {
+    Options::new().yes_after(Duration::ZERO)
+}
 struct Rig {
     dir: PathBuf,
     /// How many times something that cannot be taken back has run.
@@ -50,13 +54,17 @@ impl Rig {
             .secret("token")
     }
     fn port(&self) -> Port<App> {
-        self.port_with(Options::new())
+        self.port_with(options())
     }
     fn port_with(&self, o: Options) -> Port<App> {
         self.finish(Port::new("test", "1", self.dir.join("port")).options(o))
     }
     fn port_in(&self, s: &Shelf) -> Port<App> {
-        self.finish(Port::new("test", "1", self.dir.join("port")).store(s.clone()))
+        self.finish(
+            Port::new("test", "1", self.dir.join("port"))
+                .options(options())
+                .store(s.clone()),
+        )
     }
     fn finish(&self, port: asobu_ia_port::Builder<App>) -> Port<App> {
         let fired = self.fired.clone();
@@ -280,9 +288,9 @@ fn an_old_revision_is_refused() {
     // The one it gets back is good for the next change.
     ok(&p, &mut a, "bump", json!({"revision": after.unwrap()}));
 
-    let strict = r.port_with(Options::new().revision(RevisionCheck::Required));
+    let strict = r.port_with(options().revision(RevisionCheck::Required));
     assert_eq!(code(&strict, &mut a, "bump", json!({})), "revision_needed");
-    let off = r.port_with(Options::new().revision(RevisionCheck::Off));
+    let off = r.port_with(options().revision(RevisionCheck::Off));
     assert_eq!(
         code(&off, &mut a, "bump", json!({"revision": "x"})),
         "unknown_argument"
@@ -414,10 +422,7 @@ fn undo_never_steps_on_something_newer() {
 #[test]
 fn secrets_stay_out_of_what_the_port_writes() {
     let r = Rig::new("secrets");
-    let (p, mut a) = (
-        r.port_with(Options::new().history(History::Values)),
-        r.app(),
-    );
+    let (p, mut a) = (r.port_with(options().history(History::Values)), r.app());
     let desk = p.desk().unwrap();
     ok(&p, &mut a, "login", json!({"token": SECRET, "name": "ann"}));
     assert_eq!(
@@ -501,7 +506,7 @@ fn nothing_runs_without_the_person() {
 fn a_yes_dies_with_the_window_and_with_time() {
     let r = Rig::new("expiry");
     let (p, mut a) = (
-        r.port_with(Options::new().permission_lasts(Duration::from_secs(1))),
+        r.port_with(options().permission_lasts(Duration::from_secs(1))),
         r.app(),
     );
     let desk = p.desk().unwrap();
@@ -539,10 +544,116 @@ fn a_yes_that_failed_can_be_used_but_a_change_under_it_asks_again() {
     ok(&p, &mut a, "maybe", json!({"n": 5}));
 }
 
+/// The window shows one request at a time, in the same place.
+#[test]
+fn a_double_click_does_not_accept_the_next_request() {
+    let r = Rig::new("double");
+    let pause = Duration::from_millis(300);
+    let (p, mut a) = (r.port_with(Options::new().yes_after(pause)), r.app());
+    let desk = p.desk().unwrap();
+    for n in [60, 70] {
+        assert_eq!(code(&p, &mut a, "maybe", json!({"n": n})), "too_big");
+    }
+    let next = || {
+        let l = desk.requests().unwrap();
+        l.into_iter().find(|r| r.answer == Answer::Pending)
+    };
+    let soon = |id: &str| {
+        assert!(!desk.can_accept(id));
+        assert_eq!(desk.accept(id).unwrap_err().code, "too_soon");
+    };
+    let first = next().unwrap();
+    // It appeared under the pointer.
+    soon(&first.id);
+    std::thread::sleep(pause);
+    assert!(desk.can_accept(&first.id));
+    desk.accept(&first.id).unwrap();
+    // The second click on the same button changes nothing.
+    let given = fs::read(r.dir.join("port/requests.json")).unwrap();
+    desk.accept(&first.id).unwrap();
+    // Both were on the list all the time, but this one only gets its turn now.
+    let second = next().unwrap();
+    soon(&second.id);
+    assert_eq!(fs::read(r.dir.join("port/requests.json")).unwrap(), given);
+    assert_eq!(next().unwrap().id, second.id);
+    assert_eq!(code(&p, &mut a, "maybe", json!({"n": 70})), "too_big");
+    std::thread::sleep(pause);
+    assert!(desk.can_accept(&second.id));
+
+    // The first one is used by its assistant, so what is on the screen moves.
+    ok(&p, &mut a, "maybe", json!({"n": 60}));
+    next();
+    soon(&second.id);
+    std::thread::sleep(pause);
+    // A new one comes.
+    assert_eq!(code(&p, &mut a, "maybe", json!({"n": 80})), "too_big");
+    next();
+    soon(&second.id);
+    // A no always counts. It can be changed to a yes, with the same pause.
+    desk.reject(&second.id).unwrap();
+    std::thread::sleep(pause);
+    desk.accept(&second.id).unwrap();
+    ok(&p, &mut a, "maybe", json!({"n": 70}));
+    assert_eq!(desk.accept("no such id").unwrap_err().code, "stale_request");
+}
+
+/// What is pressed while the window waits for somebody else is done later, one after another.
+#[test]
+fn clicks_that_wait_do_not_accept_the_next_request() {
+    let r = Rig::new("clicks_wait");
+    let pause = Duration::from_millis(300);
+    let (p, mut a) = (r.port_with(Options::new().yes_after(pause)), r.app());
+    let desk = p.desk().unwrap();
+    for n in [60, 70] {
+        assert_eq!(code(&p, &mut a, "maybe", json!({"n": n})), "too_big");
+    }
+    let l = desk.requests().unwrap();
+    std::thread::sleep(pause);
+    let slow: Port<App> = Port::new("test", "1", r.dir.join("port"))
+        .options(options())
+        .action(change("slow", "").run(|a: &mut App, _| {
+            a.name = "slow".into();
+            std::thread::sleep(Duration::from_millis(900));
+            Ok(json!({}))
+        }))
+        .build()
+        .unwrap();
+    let mut other = r.app();
+    let busy = std::thread::spawn(move || ok(&slow, &mut other, "slow", json!({})));
+    std::thread::sleep(Duration::from_millis(200));
+    let start = std::time::Instant::now();
+    desk.accept(&l[0].id).unwrap();
+    assert!(start.elapsed() > pause, "it waited for the other one");
+    desk.requests().unwrap();
+    assert_eq!(desk.accept(&l[1].id).unwrap_err().code, "too_soon");
+    busy.join().unwrap();
+}
+
+/// A yes that runs out leaves the list, and the rest moves.
+#[test]
+fn a_yes_that_runs_out_starts_the_pause_again() {
+    let r = Rig::new("runs_out");
+    let pause = Duration::from_millis(300);
+    let o = Options::new()
+        .yes_after(pause)
+        .permission_lasts(Duration::from_secs(1));
+    let (p, mut a) = (r.port_with(o), r.app());
+    let desk = p.desk().unwrap();
+    for n in [60, 70] {
+        assert_eq!(code(&p, &mut a, "maybe", json!({"n": n})), "too_big");
+    }
+    let l = desk.requests().unwrap();
+    std::thread::sleep(pause);
+    desk.accept(&l[0].id).unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+    assert_eq!(desk.requests().unwrap().len(), 1);
+    assert_eq!(desk.accept(&l[1].id).unwrap_err().code, "too_soon");
+}
+
 #[test]
 fn there_is_a_limit_of_requests() {
     let r = Rig::new("limit");
-    let (p, mut a) = (r.port_with(Options::new().max_requests(2)), r.app());
+    let (p, mut a) = (r.port_with(options().max_requests(2)), r.app());
     let _desk = p.desk().unwrap();
     for (n, want) in [
         ("1", "needs_person"),
@@ -563,7 +674,7 @@ fn limits_by_name_and_read_only() {
         Some("bumper") => Access::Only(vec!["bump".into()]),
         _ => Access::Nothing,
     };
-    let (p, mut a) = (r.port_with(Options::new().access(rule)), r.app());
+    let (p, mut a) = (r.port_with(options().access(rule)), r.app());
     let mut go = |who: Caller, action: &str| {
         p.call(&mut a, &who, action, Map::new())
             .err()
@@ -853,7 +964,7 @@ fn mcp_with_a_greeting() {
 #[test]
 fn mcp_over_a_stream() {
     let r = Rig::new("mcp_stream");
-    let (p, mut a) = (r.port_with(Options::new().max_message(600)), r.app());
+    let (p, mut a) = (r.port_with(options().max_message(600)), r.app());
     let input = format!(
         "{}\r\n\n{}\n{}",
         modern("tools/call", json!({"name": "bump"})),
@@ -1009,6 +1120,7 @@ impl State for Fragile {
 fn cut_while_saving() {
     let r = Rig::new("cut");
     let p = Port::new("t", "1", r.dir.join("port"))
+        .options(options())
         .action(change("up", "").run(|s: &mut Fragile, _: &Call<'_>| {
             s.n += 1;
             Ok(json!({}))
@@ -1070,7 +1182,7 @@ fn yes(desk: &asobu_ia_port::Desk<App>) {
 #[test]
 fn a_secret_argument_is_hidden_even_if_the_field_is_not_marked() {
     let r = Rig::new("secret_argument");
-    let p = r.port_with(Options::new().history(History::Values));
+    let p = r.port_with(options().history(History::Values));
     let mut a = Saved::open(r.dir.join("data.json"), Data::default()).unwrap();
     ok(&p, &mut a, "login", json!({"token": SECRET, "name": "ann"}));
     assert_eq!(r.app().token, SECRET);
@@ -1255,7 +1367,7 @@ fn a_damaged_list_does_not_block_anything() {
 #[test]
 fn small_limits_do_not_lock_the_port_itself() {
     let r = Rig::new("small");
-    let o = Options::new().max_text(5).revision(RevisionCheck::Required);
+    let o = options().max_text(5).revision(RevisionCheck::Required);
     let (p, mut a) = (r.port_with(o), r.app());
     let rev = try_call(&p, &mut a, "show", json!({})).unwrap().1;
     let rev = try_call(&p, &mut a, "bump", json!({"revision": rev}))
@@ -1310,7 +1422,7 @@ fn undo_remembers_the_person_even_if_its_list_does_not() {
     // The entry falls off the end, before or after the free change.
     for before in [true, false] {
         let r = Rig::new(&format!("undo_short_{before}"));
-        let (p, mut a) = (r.port_with(Options::new().undo(1)), r.app());
+        let (p, mut a) = (r.port_with(options().undo(1)), r.app());
         let desk = p.desk().unwrap();
         code(&p, &mut a, "maybe", json!({"n": 50}));
         yes(&desk);
@@ -1379,6 +1491,7 @@ fn undo_asks_even_if_too_much_changed_to_remember_or_nobody_knows_what() {
         for blind in [false, true] {
             let r = Rig::new(&format!("undo_wide_{earlier}_{blind}"));
             let p = Port::new("t", "1", r.dir.join("port"))
+                .options(options())
                 .action(
                     ask("one", "")
                         .arg(Arg::integer("n"))
@@ -1433,7 +1546,7 @@ fn undo_asks_even_if_too_much_changed_to_remember_or_nobody_knows_what() {
 fn undo_respects_a_window_that_keeps_no_undo() {
     let r = Rig::new("undo_zero");
     let (p, mut a) = (r.port(), r.app());
-    let window = r.port_with(Options::new().undo(0));
+    let window = r.port_with(options().undo(0));
     let desk = window.desk().unwrap();
     ok(&p, &mut a, "rename", json!({"name": "x"}));
     ok(&p, &mut a, "maybe", json!({"n": 2}));
@@ -1466,10 +1579,7 @@ fn follow_tells_what_changes() {
                 .quiet(json!(t.load(SeqCst)))
         })
     };
-    let (p, mut a) = (
-        r.port_with(Options::new().follow(quick.clone())),
-        app(&tick),
-    );
+    let (p, mut a) = (r.port_with(options().follow(quick.clone())), app(&tick));
     let desk = p.desk().unwrap();
     let mut out = Vec::new();
     thread::scope(|s| {
@@ -1533,11 +1643,11 @@ fn follow_checks_before_it_starts() {
         v["error"]["code"].as_str().unwrap().to_owned()
     };
     for bad in ["seconds=0", "seconds=3601", "seconds=x", "other=1"] {
-        assert_eq!(run(Options::new(), &["follow", bad]), "invalid_argument");
+        assert_eq!(run(options(), &["follow", bad]), "invalid_argument");
     }
-    let nobody = Options::new().access(|_| Access::Nothing);
+    let nobody = options().access(|_| Access::Nothing);
     assert_eq!(run(nobody, &["follow"]), "not_allowed");
-    let off = || Options::new().follow(Follow::off());
+    let off = || options().follow(Follow::off());
     assert_eq!(run(off(), &["follow"]), "unknown_action");
     assert_eq!(run(off(), &["wait"]), "unknown_action");
 }
@@ -1555,7 +1665,7 @@ fn every_word_can_be_another() {
     let r = Rig::new("words");
     let all = port_words();
     let x = |w: &str| format!("x_{w}");
-    let words = || Options::new().words(all.iter().map(|w| (w.clone(), x(w))));
+    let words = || options().words(all.iter().map(|w| (w.clone(), x(w))));
     let quick = Follow::new()
         .check(Duration::from_millis(20))
         .alive(Duration::from_millis(300));
@@ -1694,7 +1804,7 @@ fn another_word_gives_no_other_permission() {
             Some("reader") => Access::ReadOnly,
             _ => Access::Only(only.iter().map(|s| s.to_string()).collect()),
         };
-        r.port_with(Options::new().words(words.iter().copied()).access(rule))
+        r.port_with(options().words(words.iter().copied()).access(rule))
     };
     let go = |p: &Port<App>, who: &Caller, action: &str| {
         let r = p.call(&mut r.app(), who, action, Map::new());
@@ -1752,7 +1862,7 @@ fn another_word_gives_no_other_permission() {
             t["inputSchema"]["properties"].take(),
         )
     };
-    let (old, new) = (r.port(), r.port_with(Options::new().words(words)));
+    let (old, new) = (r.port(), r.port_with(options().words(words)));
     assert_eq!(hints(&old, "undo").0, hints(&new, "status").0);
     assert_eq!(hints(&old, "status").0, hints(&new, "undo").0);
     assert_ne!(hints(&new, "undo").0, hints(&new, "status").0);
@@ -1847,12 +1957,7 @@ fn the_app_keeps_the_lists() {
 fn history_in_a_store_has_an_end() {
     let (r, s) = (Rig::new("store_history"), Shelf::default());
     let p = Port::<App>::new("t", "1", r.dir.join("port"))
-        .options(
-            Options::new()
-                .history(History::Values)
-                .undo(1)
-                .max_text(100_000),
-        )
+        .options(options().history(History::Values).undo(1).max_text(100_000))
         .store(s.clone())
         .action(
             change("rename", "")
@@ -2122,6 +2227,7 @@ fn a_key_behind_a_secret_is_not_in_the_list() {
             .unwrap()
             .secret(secret);
         let p = Port::new("t", "1", r.dir.join("port"))
+            .options(options())
             .action(ask("invite", "").run(|a: &mut Saved<People>, _| {
                 a.entry("people".into())
                     .or_default()
@@ -2194,7 +2300,7 @@ fn other_words_with_a_status_of_the_app() {
     let words = [("quiet", "soft"), ("follow", "watch"), ("undo", "revert")];
     let quick = Follow::new().check(Duration::from_millis(20));
     let p = Port::<App>::new("t", "1", r.dir.join("port"))
-        .options(Options::new().words(words).follow(quick))
+        .options(options().words(words).follow(quick))
         .action(read("status", "").run(|a: &App, _| {
             let tick = asobu_ia_port::serde_json::to_value(std::time::SystemTime::now()).unwrap();
             Ok(json!({"quiet": tick, "soft": a.count}))
@@ -2227,7 +2333,7 @@ fn a_word_that_is_free_is_for_the_app() {
     let r = Rig::new("free_word");
     let build = |list: &[(&str, &str)]| {
         Port::<App>::new("t", "1", r.dir.join("port"))
-            .options(Options::new().words(list.iter().copied()))
+            .options(options().words(list.iter().copied()))
             .action(read("undo", "").run(|_, _| Ok(json!("mine"))))
             .action(change("add", "").run(|s: &mut App, _| {
                 s.count += 1;
@@ -2278,7 +2384,7 @@ fn a_word_that_is_free_is_for_the_app() {
     // The same with an argument of the app. The old word is free for it.
     let with = |new: &'static str, arg: &str| {
         Port::<App>::new("t", "1", r.dir.join("port"))
-            .options(Options::new().words([("revision", new)]))
+            .options(options().words([("revision", new)]))
             .action(
                 change("add", "")
                     .arg(Arg::text(arg))
@@ -2295,7 +2401,7 @@ fn a_word_that_is_free_is_for_the_app() {
 #[test]
 fn wait_for_the_person() {
     let r = Rig::new("wait");
-    let o = Options::new().follow(Follow::new().check(Duration::from_millis(20)));
+    let o = options().follow(Follow::new().check(Duration::from_millis(20)));
     let (p, mut a) = (r.port_with(o), r.app());
     let desk = p.desk().unwrap();
     // Nothing happens.
@@ -2436,6 +2542,7 @@ fn an_answer_in_the_middle_of_a_look_is_not_lost() {
     let (d, now) = (desk.clone(), Arc::new(AtomicUsize::new(0)));
     let n = now.clone();
     let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
+        .options(options())
         .action(read("status", "").run(move |_, _| {
             let l = d.requests()?;
             let waiting = l.iter().filter(|r| r.answer == Answer::Pending).count();
@@ -2464,7 +2571,7 @@ fn a_status_of_the_app_that_changes_things_is_not_run_by_waiting() {
     let m = n.clone();
     let quick = Follow::new().check(Duration::from_millis(20));
     let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
-        .options(Options::new().follow(quick))
+        .options(options().follow(quick))
         .action(
             change("status", "Sets my status")
                 .outside_state()
@@ -2490,7 +2597,7 @@ fn follow_says_when_it_can_be_changed_and_starts_even_if_it_cannot_be_read() {
     let busy = Arc::new(AtomicUsize::new(1));
     let b = busy.clone();
     let quick = Follow::new().check(Duration::from_millis(20));
-    let p = r.port_with(Options::new().follow(quick));
+    let p = r.port_with(options().follow(quick));
     let mut a = r.app().can_change(move |_| match b.load(SeqCst) {
         0 => Ok(()),
         _ => Err(Fail::new("job_running", "")),
@@ -2572,7 +2679,7 @@ fn a_change_is_told_even_without_snapshots() {
 #[test]
 fn following_when_the_app_has_its_own() {
     let r = Rig::new("follow_own");
-    let only = Options::new().access(|_| Access::Only(vec!["show".into()]));
+    let only = options().access(|_| Access::Only(vec!["show".into()]));
     let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
         .options(only)
         .action(read("status", "").run(|_, _| Ok(json!("mine"))))

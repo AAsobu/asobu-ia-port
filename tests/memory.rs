@@ -36,6 +36,10 @@ const SECRET: &str = "invented-secret";
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
+/// Without the pause before a yes, which has its own test.
+fn options() -> Options {
+    Options::new().yes_after(Duration::ZERO)
+}
 struct Rig {
     dir: PathBuf,
     ran: Arc<AtomicUsize>,
@@ -51,7 +55,7 @@ impl Rig {
         }
     }
     fn options() -> Options {
-        Options::new().follow(Follow::new().check(ms(20)))
+        options().follow(Follow::new().check(ms(20)))
     }
     fn port(&self, o: Options) -> Port<App> {
         let (a, b) = (self.ran.clone(), self.ran.clone());
@@ -956,6 +960,7 @@ impl State for Own {
 fn a_failed_replacement_in_a_state_of_the_app() {
     let r = Rig::new("own");
     let p = Port::new("t", "1", &r.dir)
+        .options(options())
         .action(change("swap", "").run(|s: &mut Own, _| {
             *s = Own(2, 0);
             Err(Fail::new("on_purpose", ""))

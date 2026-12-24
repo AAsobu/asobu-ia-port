@@ -98,12 +98,12 @@ That PowerShell also turns accents into `?` there. Written as `\u00e9`, they arr
 |---|---|
 | Saving what the person does | `desk.change(&mut app, "add", \|app\| { ...; Ok(()) })`. The text is only a label for the history |
 | What is waiting | `desk.requests()`: show `r.text()` in full, and `r.reason` as the assistant's own words. `r.asked_by()` has the names of all who asked for exactly the same: one yes is good for one call, by any of them |
-| Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again |
+| Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again. A yes counts only when the requests on the screen have been the same for 0.8 seconds; before that it fails with `too_soon`, so that a double click never accepts the next one. Draw the button by `desk.can_accept(&r.id)`. A no always counts |
 | Undo | `desk.undo(&mut app, None)` undoes the last change, by anyone. `desk.undo_list()` gives the ids for `Some(id)` |
 | What to draw | `desk.connections()`, `desk.activity()`, `desk.history(50)` |
 | When to draw again | `desk.changed_since(&mut mark)`, with `mark` starting as `Mark::default()` |
 
-All of these but `changed_since` return a `Result`, and nothing fails quietly: an id that is gone or having nothing to undo is an `Err`. In a loop, print it (`println!("{e}")`) and go on. A request stays on the list until it is used, runs out or the desk closes; `r.answer` says how it is.
+All of these but `changed_since` return a `Result`, and nothing fails quietly: an id that is gone or having nothing to undo is an `Err`. In a loop, print it (`println!("{e}")`) and go on. A request stays on the list until it is used, runs out or the desk closes; `r.answer` says how it is. Call `requests()` only when you draw them, not while the window is hidden: that is when the person starts to read. To know that something is waiting, `changed_since` is enough.
 
 Two rules keep your window and an assistant from overwriting each other:
 
@@ -174,6 +174,7 @@ You decide how strict to be. All of this is in `Options`:
 | `undo` | The last 30 changes |
 | `max_requests`, `max_reason` | 10 waiting, 200 letters |
 | `permission_lasts` | 10 minutes, and only while that window is open |
+| `yes_after` | 0.8 seconds with the same requests on the screen before a yes counts. Zero takes away the protection from double clicks |
 | `history` | Who, what, when and which fields. `Values` adds the values |
 | `activity` | The last 20 calls, without arguments or values |
 | `max_text`, `max_message` | 4096 letters, 1 MiB |

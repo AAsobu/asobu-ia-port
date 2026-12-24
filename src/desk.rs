@@ -1,5 +1,5 @@
 use crate::{
-    Fail, Port, RequestInfo, State,
+    Answer, Fail, Port, RequestInfo, State,
     files::Lock,
     mailbox::{NOT_KNOWN, Serving},
     port::Job,
@@ -8,7 +8,11 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{cell::RefCell, sync::Mutex, time::SystemTime};
+use std::{
+    cell::RefCell,
+    sync::{Mutex, MutexGuard},
+    time::{Instant, SystemTime},
+};
 
 /// Something an assistant tried. Never holds arguments nor values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +97,8 @@ pub struct Desk<S> {
     pub(crate) port: Port<S>,
     /// If the data is in memory.
     pub(crate) serving: Option<Mutex<Serving>>,
+    /// The requests on the screen, and since when they are exactly these.
+    shown: Mutex<(Vec<String>, Instant)>,
     _open: Lock,
 }
 impl<S> Drop for Desk<S> {
@@ -133,6 +139,7 @@ impl<S: State + 'static> Desk<S> {
         Ok(Self {
             port,
             serving,
+            shown: Mutex::new((Vec::new(), Instant::now())),
             _open: open,
         })
     }
@@ -163,8 +170,29 @@ impl<S: State + 'static> Desk<S> {
     }
 
     /// What the assistants have asked, oldest first, with what was answered.
-    /// Show [`RequestInfo::text`] in full.
+    /// Show [`RequestInfo::text`] in full. Call it only as you draw them, and not while the window is
+    /// hidden: the time before a yes counts starts here. See
+    /// [`Options::yes_after`](crate::Options::yes_after).
     pub fn requests(&self) -> Result<Vec<RequestInfo>, Fail> {
+        let list = self.list()?;
+        let mut shown = self.shown();
+        if !shown.0.iter().eq(list.iter().map(|r| &r.id)) {
+            // One came or went, so another may be under the pointer now.
+            *shown = (list.iter().map(|r| r.id.clone()).collect(), Instant::now());
+        }
+        drop(shown);
+        Ok(list)
+    }
+    fn shown(&self) -> MutexGuard<'_, (Vec<String>, Instant)> {
+        self.shown.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Whether a yes to this request would count now, to draw the button. After an answer, or when a
+    /// request comes or goes, it is no for a moment.
+    pub fn can_accept(&self, id: &str) -> bool {
+        let shown = self.shown();
+        shown.1.elapsed() >= self.port.inner.options.yes_after && shown.0.iter().any(|x| x == id)
+    }
+    fn list(&self) -> Result<Vec<RequestInfo>, Fail> {
         let i = &self.port.inner;
         let list = requests::valid(&i.files, &i.options)?;
         if i.files.requests()?.len() == list.len() {
@@ -173,7 +201,9 @@ impl<S: State + 'static> Desk<S> {
         let _lock = i.files.lock()?;
         requests::tidy(&i.files, &i.options)
     }
-    /// The person says yes, once, to exactly what this request shows.
+    /// The person says yes, once, to exactly what this request shows. It fails with `too_soon`, and
+    /// nothing changes, if the requests were not on the screen for long enough. See
+    /// [`can_accept`](Desk::can_accept).
     pub fn accept(&self, id: &str) -> Result<(), Fail> {
         self.answer(id, true)
     }
@@ -183,8 +213,26 @@ impl<S: State + 'static> Desk<S> {
     }
     fn answer(&self, id: &str, yes: bool) -> Result<(), Fail> {
         let i = &self.port.inner;
+        let soon = yes && !self.can_accept(id);
         let _lock = i.files.lock()?;
-        requests::answer(&i.files, &i.options, id, yes)
+        if soon {
+            let list = requests::valid(&i.files, &i.options)?;
+            match list.iter().find(|r| r.id == id).map(|r| r.answer) {
+                // The second click on the same button. The first one counts, with its own time.
+                Some(Answer::Accepted) => return Ok(()),
+                Some(_) => {
+                    return Err(Fail::new(
+                        "too_soon",
+                        "The requests on the screen changed only a moment ago, so this yes does not count. Read it and accept it again.",
+                    ));
+                }
+                None => {}
+            }
+        }
+        let done = requests::answer(&i.files, &i.options, id, yes);
+        // Also for what was pressed while this waited for the lock.
+        self.shown().1 = Instant::now();
+        done
     }
 
     /// What can be undone, oldest first.
