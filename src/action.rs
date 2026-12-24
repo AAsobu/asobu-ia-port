@@ -1,0 +1,599 @@
+use crate::{Answer, Fail, Options, Request, requests::Gate};
+use serde_json::{Map, Value, json};
+
+pub(crate) type ReadFn<S> = dyn Fn(&S, &Call<'_>) -> Result<Value, Fail> + Send + Sync;
+pub(crate) type ChangeFn<S> = dyn Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync;
+pub(crate) type AskFn<S> = dyn Fn(&S, &Call<'_>) -> Request + Send + Sync;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Kind {
+    Text,
+    Integer,
+    Number,
+    Flag,
+    Choice(Vec<String>),
+    Texts,
+    /// The port's own: a number or a text.
+    Revision,
+}
+
+/// One argument of an action. Anything that does not fit is refused before your code runs.
+#[derive(Debug, Clone)]
+pub struct Arg {
+    pub(crate) name: String,
+    help: String,
+    kind: Kind,
+    required: bool,
+    pub(crate) secret: bool,
+    min: Option<f64>,
+    max: Option<f64>,
+}
+impl Arg {
+    fn new(name: &str, kind: Kind) -> Self {
+        Self {
+            name: name.into(),
+            help: String::new(),
+            kind,
+            required: false,
+            secret: false,
+            min: None,
+            max: None,
+        }
+    }
+    /// Text. `min` and `max` count letters.
+    pub fn text(name: &str) -> Self {
+        Self::new(name, Kind::Text)
+    }
+    /// A whole number.
+    pub fn integer(name: &str) -> Self {
+        Self::new(name, Kind::Integer)
+    }
+    /// Any number.
+    pub fn number(name: &str) -> Self {
+        Self::new(name, Kind::Number)
+    }
+    /// True or false.
+    pub fn flag(name: &str) -> Self {
+        Self::new(name, Kind::Flag)
+    }
+    /// One of these texts.
+    pub fn choice(name: &str, options: &[&str]) -> Self {
+        Self::new(
+            name,
+            Kind::Choice(options.iter().map(|s| s.to_string()).collect()),
+        )
+    }
+    /// A list of texts. `min` and `max` count them.
+    pub fn texts(name: &str) -> Self {
+        Self::new(name, Kind::Texts)
+    }
+    pub(crate) fn revision(required: bool) -> Self {
+        let a = Self::new("revision", Kind::Revision)
+            .help("The revision you last read. The change is refused if the state changed since.");
+        Self { required, ..a }
+    }
+    /// Tells the assistant what it is for.
+    pub fn help(mut self, text: &str) -> Self {
+        self.help = text.into();
+        self
+    }
+    /// It has to be there.
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+    /// Its value is not shown in requests, and the port keeps it out of its own files. If your state
+    /// stores it, mark that field too, with [`Saved::secret`](crate::Saved::secret): this only covers
+    /// the call that sends it. On the command line, other
+    /// programs of the same user can see it: use MCP for secrets.
+    pub fn secret(mut self) -> Self {
+        self.secret = true;
+        self
+    }
+    /// The least allowed.
+    pub fn min(mut self, n: impl Into<f64>) -> Self {
+        self.min = Some(n.into());
+        self
+    }
+    /// The most allowed.
+    pub fn max(mut self, n: impl Into<f64>) -> Self {
+        self.max = Some(n.into());
+        self
+    }
+
+    fn check(&self, v: &Value, options: &Options) -> Result<(), String> {
+        let short = |s: &str| s.chars().count() <= options.max_text;
+        let (what, size) = match (&self.kind, v) {
+            (Kind::Text, Value::String(s)) => {
+                if self.max.is_none() && !short(s) {
+                    return Err(format!("at most {} letters", options.max_text));
+                }
+                (" letters", s.chars().count() as f64)
+            }
+            (Kind::Integer, v) if v.is_i64() => ("", v.as_f64().unwrap_or_default()),
+            (Kind::Number, Value::Number(n)) => ("", n.as_f64().unwrap_or_default()),
+            (Kind::Flag, Value::Bool(_)) => return Ok(()),
+            (Kind::Choice(l), Value::String(s)) if l.contains(s) => return Ok(()),
+            (Kind::Texts, Value::Array(l)) if l.iter().all(|x| x.as_str().is_some_and(short)) => {
+                (" items", l.len() as f64)
+            }
+            (Kind::Revision, Value::String(s)) if s.len() <= 256 => return Ok(()),
+            (Kind::Revision, v) if v.is_u64() => return Ok(()),
+            (Kind::Text, _) => return Err("a text".into()),
+            (Kind::Integer, _) => return Err("a whole number".into()),
+            (Kind::Number, _) => return Err("a number".into()),
+            (Kind::Flag, _) => return Err("true or false".into()),
+            (Kind::Choice(l), _) => return Err(format!("one of: {}", l.join(", "))),
+            (Kind::Texts, _) => {
+                return Err(format!(
+                    "a list of texts of at most {} letters",
+                    options.max_text
+                ));
+            }
+            (Kind::Revision, _) => return Err("a revision that this app gave you".into()),
+        };
+        match (self.min, self.max) {
+            (Some(m), _) if size < m => Err(format!("at least {m}{what}")),
+            (_, Some(m)) if size > m => Err(format!("at most {m}{what}")),
+            _ => Ok(()),
+        }
+    }
+
+    /// From the command line, where everything is text. What does not fit stays as text, so that
+    /// `check` explains it.
+    pub(crate) fn parse(&self, text: &str, old: Option<Value>) -> Value {
+        let same = || Value::from(text);
+        match self.kind {
+            Kind::Integer => text.parse::<i64>().map_or_else(|_| same(), Value::from),
+            Kind::Number => text
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .map_or_else(same, Value::from),
+            Kind::Flag => text.parse::<bool>().map_or_else(|_| same(), Value::from),
+            Kind::Texts => {
+                let mut l = match old {
+                    Some(Value::Array(l)) => l,
+                    _ => Vec::new(),
+                };
+                if !text.is_empty() {
+                    l.push(same());
+                }
+                Value::Array(l)
+            }
+            Kind::Text | Kind::Choice(_) | Kind::Revision => same(),
+        }
+    }
+    pub(crate) fn repeats(&self) -> bool {
+        self.kind == Kind::Texts
+    }
+
+    fn schema(&self, options: &Options) -> Value {
+        let (mut v, limits) = match &self.kind {
+            Kind::Text => (
+                json!({"type": "string", "maxLength": options.max_text}),
+                Some(("minLength", "maxLength")),
+            ),
+            Kind::Integer => (json!({"type": "integer"}), Some(("minimum", "maximum"))),
+            Kind::Number => (json!({"type": "number"}), Some(("minimum", "maximum"))),
+            Kind::Flag => (json!({"type": "boolean"}), None),
+            Kind::Choice(l) => (json!({"type": "string", "enum": l}), None),
+            Kind::Texts => (
+                json!({"type": "array", "items": {"type": "string", "maxLength": options.max_text}}),
+                Some(("minItems", "maxItems")),
+            ),
+            Kind::Revision => (json!({"type": ["string", "integer"]}), None),
+        };
+        if let Some((min, max)) = limits {
+            // Counts have to be whole numbers in a schema.
+            let n = |n: f64| {
+                if n.fract() == 0.0 && n.abs() < 9e15 {
+                    json!(n as i64)
+                } else {
+                    json!(n)
+                }
+            };
+            if let Some(m) = self.min {
+                v[min] = n(m);
+            }
+            if let Some(m) = self.max {
+                v[max] = n(m);
+            }
+        }
+        if !self.help.is_empty() {
+            v["description"] = self.help.as_str().into();
+        }
+        v
+    }
+}
+
+/// What your code receives: the arguments, already checked, and a way to ask the person.
+pub struct Call<'a> {
+    pub(crate) args: &'a Map<String, Value>,
+    pub(crate) by: &'a str,
+    pub(crate) person: bool,
+    pub(crate) gate: Option<&'a Gate<'a>>,
+}
+impl Call<'_> {
+    /// The value, if it was sent.
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.args.get(name)
+    }
+    fn need(&self, name: &str) -> Result<&Value, Fail> {
+        self.get(name).ok_or_else(|| missing(name))
+    }
+    /// A text or a choice. It fails with `missing_argument` if it was not sent.
+    pub fn text(&self, name: &str) -> Result<&str, Fail> {
+        self.need(name)?.as_str().ok_or_else(|| missing(name))
+    }
+    /// A whole number. It fails with `missing_argument` if it was not sent.
+    pub fn integer(&self, name: &str) -> Result<i64, Fail> {
+        self.need(name)?.as_i64().ok_or_else(|| missing(name))
+    }
+    /// A number. It fails with `missing_argument` if it was not sent.
+    pub fn number(&self, name: &str) -> Result<f64, Fail> {
+        self.need(name)?.as_f64().ok_or_else(|| missing(name))
+    }
+    /// True only if it was sent as true.
+    pub fn flag(&self, name: &str) -> bool {
+        self.get(name).and_then(Value::as_bool).unwrap_or(false)
+    }
+    /// A list of texts, empty if it was not sent.
+    pub fn texts(&self, name: &str) -> Vec<&str> {
+        self.get(name)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    }
+    /// The name the assistant gives. Not checked.
+    pub fn by(&self) -> &str {
+        self.by
+    }
+    /// Whether the person is doing this, in the window.
+    pub fn is_person(&self) -> bool {
+        self.person
+    }
+    /// Asks the person in the middle of an action. Go on only with [`Answer::Accepted`], and ask
+    /// before doing anything that cannot be taken back. The person is never asked about their own
+    /// changes.
+    pub fn request(&self, request: Request) -> Result<Answer, Fail> {
+        match self.gate {
+            _ if self.person => Ok(Answer::Accepted),
+            Some(g) => g.request(request),
+            None => Err(Fail::new(
+                "invalid_setup",
+                "An action that reads cannot ask the person.",
+            )),
+        }
+    }
+    /// Like [`request`](Call::request), but anything except a yes is already the right failure.
+    pub fn need_yes(&self, request: Request) -> Result<(), Fail> {
+        match self.request(request)? {
+            Answer::Accepted => Ok(()),
+            Answer::Pending => Err(Fail::new(
+                "needs_person",
+                "Nothing was done. The person has to accept this in the app. Tell them, and call again with the same arguments once they have.",
+            )),
+            Answer::Rejected => Err(Fail::new(
+                "rejected_by_person",
+                "The person said no. Do not insist.",
+            )),
+        }
+    }
+}
+fn missing(name: &str) -> Fail {
+    Fail::new("missing_argument", format!("Missing: {name}."))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Builtin {
+    Help,
+    Status,
+    Requests,
+    Changes,
+    Undo,
+}
+pub(crate) enum Run<S> {
+    Read(Box<ReadFn<S>>),
+    Change(Box<ChangeFn<S>>),
+    Ask(Box<AskFn<S>>, Box<ChangeFn<S>>),
+    PersonOnly,
+    Builtin(Builtin),
+}
+
+/// Something an assistant can do in your app. Made with [`read`], [`change`], [`ask`] or
+/// [`person_only`]: there is no way to leave the class out.
+pub struct Action<S> {
+    pub(crate) base: Base,
+    pub(crate) run: Run<S>,
+}
+impl<S> Action<S> {
+    pub(crate) fn builtin(b: Builtin) -> Self {
+        let (name, help) = match b {
+            Builtin::Help => ("help", "How this app works: its guide and every action."),
+            Builtin::Status => (
+                "status",
+                "What the app is doing now, and whether it can be changed.",
+            ),
+            Builtin::Requests => (
+                "requests",
+                "What is waiting for the person, and what they answered.",
+            ),
+            Builtin::Changes => (
+                "changes",
+                "Changes made by assistants that can still be undone, oldest first.",
+            ),
+            Builtin::Undo => (
+                "undo",
+                "Undoes the last change made by an assistant, or the one you name. It never touches a field that changed later.",
+            ),
+        };
+        let mut base = Base::new(name, help);
+        if b == Builtin::Undo {
+            base.args.push(
+                Arg::text("id")
+                    .max(64)
+                    .help("From `changes`. Without it, the last one."),
+            );
+        }
+        Self {
+            base,
+            run: Run::Builtin(b),
+        }
+    }
+    pub(crate) fn class(&self) -> &'static str {
+        match self.run {
+            Run::Builtin(Builtin::Undo) | Run::Change(_) => "change",
+            Run::Read(_) | Run::Builtin(_) => "read",
+            Run::Ask(..) => "ask",
+            Run::PersonOnly => "person_only",
+        }
+    }
+    /// Whether it may change something. A read-only connection refuses these.
+    pub(crate) fn changes(&self) -> bool {
+        matches!(self.class(), "change" | "ask")
+    }
+    pub(crate) fn schema(&self, options: &Options) -> Value {
+        let list = &self.base.args;
+        let properties: Map<String, Value> = list
+            .iter()
+            .map(|a| (a.name.clone(), a.schema(options)))
+            .collect();
+        let required: Vec<&str> = list
+            .iter()
+            .filter(|a| a.required)
+            .map(|a| a.name.as_str())
+            .collect();
+        json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false})
+    }
+    /// Lets through only what was declared. A `null` counts as not sent.
+    pub(crate) fn check(
+        &self,
+        args: Map<String, Value>,
+        options: &Options,
+    ) -> Result<Map<String, Value>, Fail> {
+        let args: Map<String, Value> = args.into_iter().filter(|(_, v)| !v.is_null()).collect();
+        for name in args.keys() {
+            if !self.base.args.iter().any(|a| a.name == *name) {
+                let known: Vec<&str> = self.base.args.iter().map(|a| a.name.as_str()).collect();
+                let known = if known.is_empty() {
+                    "none".into()
+                } else {
+                    known.join(", ")
+                };
+                return Err(Fail::new(
+                    "unknown_argument",
+                    format!(
+                        "`{}` has no argument `{}`. It takes: {known}.",
+                        self.base.name,
+                        crate::util::clip(name, 40)
+                    ),
+                ));
+            }
+        }
+        for a in &self.base.args {
+            match args.get(&a.name) {
+                Some(v) => a.check(v, options).map_err(|e| {
+                    Fail::new("invalid_argument", format!("`{}` has to be {e}.", a.name))
+                })?,
+                None if a.required && a.kind == Kind::Revision => {
+                    return Err(Fail::new(
+                        "revision_needed",
+                        "Read first, and send the `revision` you got.",
+                    ));
+                }
+                None if a.required => return Err(missing(&a.name)),
+                None => {}
+            }
+        }
+        Ok(args)
+    }
+    /// The arguments without the values of the secret ones.
+    pub(crate) fn shown(&self, args: &Map<String, Value>) -> Map<String, Value> {
+        let secret = |name: &str| self.base.args.iter().any(|a| a.secret && a.name == name);
+        args.iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    if secret(k) {
+                        "(hidden)".into()
+                    } else {
+                        v.clone()
+                    },
+                )
+            })
+            .collect()
+    }
+    /// Mistakes in the declaration, found when the app starts and not when an assistant calls.
+    pub(crate) fn mistake(&self) -> Option<String> {
+        let name = &self.base.name;
+        let good = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
+        };
+        if !good(name) {
+            return Some(format!(
+                "`{name}`: a name takes 1 to 64 letters without accents, digits, `_`, `-` or `.`."
+            ));
+        }
+        for (i, a) in self.base.args.iter().enumerate() {
+            if !good(&a.name) || a.name.starts_with('-') {
+                return Some(format!(
+                    "`{name}`: `{}` is not a good name for an argument.",
+                    a.name
+                ));
+            }
+            if ["revision", "reason"].contains(&a.name.as_str()) {
+                return Some(format!("`{name}`: the port already uses `{}`.", a.name));
+            }
+            if self.base.args[..i].iter().any(|b| b.name == a.name) {
+                return Some(format!("`{name}`: `{}` is there twice.", a.name));
+            }
+            if matches!(&a.kind, Kind::Choice(l) if l.is_empty())
+                || matches!((a.min, a.max), (Some(x), Some(y)) if x > y)
+            {
+                return Some(format!("`{name}`: nothing would fit in `{}`.", a.name));
+            }
+        }
+        None
+    }
+}
+
+pub(crate) struct Base {
+    pub name: String,
+    pub help: String,
+    pub args: Vec<Arg>,
+    pub outside: bool,
+    pub destructive: Option<bool>,
+}
+impl Base {
+    fn new(name: &str, help: &str) -> Self {
+        Self {
+            name: name.into(),
+            help: help.into(),
+            args: Vec::new(),
+            outside: false,
+            destructive: None,
+        }
+    }
+}
+
+/// An action that only reads. See [`read`].
+pub struct Read(Base);
+/// An action that changes something. See [`change`].
+pub struct Change(Base);
+/// An action that waits for the person. See [`ask`].
+pub struct Ask(Base);
+/// An [`Ask`] that already says what to show the person.
+pub struct Asked<S>(Base, Box<AskFn<S>>);
+
+/// Only reads. Your code gets `&S`, so it cannot change the state by accident.
+pub fn read(name: &str, help: &str) -> Read {
+    Read(Base::new(name, help))
+}
+/// Changes the state without asking. The port locks, reads again, runs your code, saves, and goes
+/// back if anything fails.
+pub fn change(name: &str, help: &str) -> Change {
+    Change(Base::new(name, help))
+}
+/// Like [`change`], but your code does not run until the person accepts it in the window.
+pub fn ask(name: &str, help: &str) -> Ask {
+    Ask(Base::new(name, help))
+}
+/// Never runs. It is announced so that the assistant can tell the person to do it.
+pub fn person_only<S>(name: &str, help: &str) -> Action<S> {
+    Action {
+        base: Base::new(name, help),
+        run: Run::PersonOnly,
+    }
+}
+
+impl Read {
+    /// Adds an argument.
+    pub fn arg(mut self, a: Arg) -> Self {
+        self.0.args.push(a);
+        self
+    }
+    /// Your code.
+    pub fn run<S>(
+        self,
+        f: impl Fn(&S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
+    ) -> Action<S> {
+        Action {
+            base: self.0,
+            run: Run::Read(Box::new(f)),
+        }
+    }
+}
+macro_rules! changing {
+    ($t:ty) => {
+        impl $t {
+            /// Adds an argument.
+            pub fn arg(mut self, a: Arg) -> Self {
+                self.0.args.push(a);
+                self
+            }
+            /// It does something outside the saved state, such as opening a program. The state is
+            /// not saved, changes to it are dropped, and it cannot be undone. It can ask the person only
+            /// once.
+            pub fn outside_state(mut self) -> Self {
+                self.0.outside = true;
+                self
+            }
+            /// A hint for MCP clients. Without it, they assume that it may destroy something.
+            pub fn destructive(mut self, yes: bool) -> Self {
+                self.0.destructive = Some(yes);
+                self
+            }
+        }
+    };
+}
+changing!(Change);
+changing!(Ask);
+impl Change {
+    /// Your code.
+    pub fn run<S>(
+        self,
+        f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
+    ) -> Action<S> {
+        Action {
+            base: self.0,
+            run: Run::Change(Box::new(f)),
+        }
+    }
+}
+impl Ask {
+    /// What the person will see, besides the name of the action and its arguments. If it is
+    /// different when the assistant calls again, the person is asked again.
+    pub fn request<S>(
+        self,
+        f: impl Fn(&S, &Call<'_>) -> Request + Send + Sync + 'static,
+    ) -> Asked<S> {
+        Asked(self.0, Box::new(f))
+    }
+    /// Your code. It runs once for each time the person accepts.
+    pub fn run<S>(
+        self,
+        f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
+    ) -> Action<S> {
+        let help = self.0.help.clone();
+        self.request(move |_: &S, _| Request::new(help.clone()))
+            .run(f)
+    }
+}
+impl<S> Asked<S> {
+    /// Your code. It runs once for each time the person accepts.
+    pub fn run(
+        self,
+        f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
+    ) -> Action<S> {
+        Action {
+            base: self.0,
+            run: Run::Ask(self.1, Box::new(f)),
+        }
+    }
+}

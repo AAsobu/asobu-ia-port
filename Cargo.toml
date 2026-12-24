@@ -1,0 +1,11 @@
+[package]
+name = "asobu-ia-port"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+description = "Let a person's AI assistant use your app, under rules your app enforces."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
