@@ -3668,3 +3668,37 @@ fn what_is_damaged_is_kept_aside() {
     let _desk = p.desk().unwrap();
     assert_eq!(fs::read(file("requests.json.damaged")).unwrap(), b"[{");
 }
+
+#[test]
+fn notices_cannot_take_every_line() {
+    let r = Rig::new("console_flood");
+    let (p, mut a, desk) = (r.port(), r.app(), r.port().desk().unwrap());
+    assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "needs_person");
+    let line = |n: usize, line: &'static str| -> Line {
+        let (p, mut other) = (p.clone(), r.app());
+        Box::new(move |_| {
+            let v = json!({"only": n.to_string()});
+            assert_eq!(code_or_ok(&p, &mut other, "wipe", v), "needs_person");
+            thread::sleep(Duration::from_millis(400));
+            line.into()
+        })
+    };
+    let (input, screen) = typing(vec![
+        line(1, "yes 1"),
+        line(2, "no 1"),
+        line(3, "yes 2"),
+        // Not shown when it was typed.
+        line(4, "yes 5"),
+        typed("yes 12"),
+    ]);
+    desk.console()
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    assert_eq!(s.matches("so it was not used").count(), 1, "{s}");
+    assert_eq!(s.matches("Press Enter to see it").count(), 1, "{s}");
+    let l: Vec<_> = desk.requests().unwrap().iter().map(|r| r.answer).collect();
+    use Answer::{Accepted, Pending, Rejected};
+    assert_eq!(l, [Rejected, Accepted, Pending, Pending, Pending]);
+    assert_eq!(s.matches("Say which one").count(), 2, "{s}");
+}

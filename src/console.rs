@@ -48,6 +48,9 @@ const WORDS: &[(&str, &str)] = &[
     ("busy", ""),
 ];
 const COMMANDS: usize = 6;
+/// After a notice made the person lose what they had typed, the next ones wait this long. If not, an
+/// assistant that asks all the time would not let them answer.
+const QUIET: Duration = Duration::from_secs(20);
 /// What an assistant says of itself. The quotes inside are written `\\"`.
 fn quoted(text: &str) -> String {
     serde_json::Value::from(text).to_string()
@@ -116,6 +119,8 @@ pub struct Console<'a, S> {
     words: Vec<(String, String)>,
     /// The ids shown. The number of each one is its place, from 1.
     seen: Vec<String>,
+    /// No notices until then.
+    quiet: Option<Instant>,
 }
 
 impl<S: State + 'static> Desk<S> {
@@ -128,6 +133,7 @@ impl<S: State + 'static> Desk<S> {
             own: Vec::new(),
             words: Vec::new(),
             seen: Vec::new(),
+            quiet: None,
         }
     }
 }
@@ -282,6 +288,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 // The notice asks for Enter, and what was half typed goes with it.
                 if !line.is_empty() {
                     writeln!(out, "{}", self.word("not_used"))?;
+                    self.quiet = Some(Instant::now() + QUIET);
                 }
                 continue;
             }
@@ -339,12 +346,12 @@ impl<'a, S: State + 'static> Console<'a, S> {
                     // Look again the next time.
                     Err(_) => mark = Mark::default(),
                 }
-                if new {
-                    new = false;
-                    interrupted = true;
-                    write!(out, "\n{}\n> ", self.word("new_request"))?;
-                    out.flush()?;
-                }
+            }
+            if new && self.quiet.is_none_or(|end| Instant::now() >= end) {
+                new = false;
+                interrupted = true;
+                write!(out, "\n{}\n> ", self.word("new_request"))?;
+                out.flush()?;
             }
             match lines.recv_timeout(LOOK) {
                 Ok((line, at)) => return Ok((line, at, interrupted)),
