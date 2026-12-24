@@ -1,3 +1,6 @@
+//! `wait` and `ai follow`, with which an assistant finds out that something changed without calling again and
+//! again. Both look at the status every so often. They hold no lock while they wait, so they stop nobody.
+
 use crate::{
     Answer, Caller, Connection, Fail, Options, Port, State,
     action::{Action, Builtin, Run},
@@ -152,6 +155,7 @@ impl<S: State + 'static> Port<S> {
         mut out: impl FnMut(&Value) -> io::Result<()>,
     ) -> io::Result<bool> {
         let i = &*self.inner;
+        // Is it asked for well, and may this assistant do it?
         let times: &Follow = &i.options.follow;
         let included = Action::builtin(Builtin::Status, &i.options);
         let status = i.looks_with().unwrap_or(&included);
@@ -179,6 +183,7 @@ impl<S: State + 'static> Port<S> {
             read_only: who.read_only || i.options.read_only,
             since: util::now(),
         });
+        // The first line says how things are now.
         let start = Instant::now();
         // What was told last: the mark, and the quiet data.
         let mut seen = match i.look(app, who) {
@@ -192,6 +197,7 @@ impl<S: State + 'static> Port<S> {
                 (mark, Value::Null)
             }
         };
+        // After that, a line only when there is something to tell.
         let (mut sent, mut sent_data) = (Instant::now(), Instant::now());
         loop {
             let left = time.saturating_sub(start.elapsed());

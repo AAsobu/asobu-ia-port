@@ -1,3 +1,6 @@
+//! The state of an app that has no file, only the memory of its window. How the calls of other processes
+//! reach that window is in `mailbox.rs`.
+
 use crate::{Call, Fail, State, Status, saved::Rules};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;

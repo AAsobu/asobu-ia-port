@@ -1,3 +1,6 @@
+//! The state of an app that lives in one JSON file. It is read again before each change, because another
+//! process may have written it, and it is replaced whole, so that a cut never leaves half a file.
+
 use crate::{Call, Fail, State, Status, util};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;

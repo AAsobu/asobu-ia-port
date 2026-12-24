@@ -1,3 +1,7 @@
+//! The local MCP server: reads JSON-RPC messages and writes their answers. It speaks the revision of
+//! 2026-07-28, and also the older ones, which start with a greeting. It only carries calls: the rules are in
+//! `port.rs`, and are the same as for the command line.
+
 use crate::{
     Caller, Connection, Port, State,
     action::Run,

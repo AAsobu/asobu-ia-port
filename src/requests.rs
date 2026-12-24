@@ -1,3 +1,6 @@
+//! What the person is asked, and whether a call may go on. `Gate::request` decides it, for every action that
+//! needs a yes. A yes is only for exactly what was shown, and is good once.
+
 use crate::{
     Fail, Options,
     chat::Asking,
@@ -407,6 +410,7 @@ impl Gate<'_> {
                 "An action outside the state can ask only once. Put everything in one request.",
             ));
         }
+        // Without a window, the only other place to ask is the chat.
         if !self.files.window_open()? {
             if let (Some(chat), false) = (self.chat, q.in_app) {
                 let yes = Cell::new(false);
@@ -431,6 +435,7 @@ impl Gate<'_> {
                 "Nothing was done. Only the person can allow this, and the app's window is closed. Ask them to open it, and call again.",
             ));
         }
+        // With a window: has the person already been asked exactly this?
         let mark = util::mark(
             self.files.key(),
             &json!([self.action, self.args, q.summary, q.details]),
@@ -469,6 +474,7 @@ impl Gate<'_> {
             }
             return Ok(answer);
         }
+        // No: from now on it waits for them.
         if list.iter().filter(|r| r.answer == Answer::Pending).count() >= self.options.max_requests
         {
             return Err(Fail::new(

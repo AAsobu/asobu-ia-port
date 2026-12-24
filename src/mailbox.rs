@@ -1,5 +1,6 @@
-//! Calls for a window that keeps its data only in memory. `docs/mailbox.md` describes the format, for
-//! other languages too: keep both the same.
+//! Calls for a window that keeps its data only in memory: the process that an assistant starts leaves each
+//! one in a file, and the window does it and leaves the answer in another. `docs/mailbox.md` describes
+//! those files, for other languages too: keep both the same.
 
 use crate::{
     Arg, Caller, Desk, Fail, Options, State,
@@ -541,6 +542,7 @@ impl<S: State + 'static> Inner<S> {
         let Some(window) = files.window_id()? else {
             return Err(closed());
         };
+        // Leave the call for the window. The lock says that somebody is waiting for the answer.
         let id = util::random_id();
         let lock = files.wait_lock(&format!("{FOLDER}/{id}.lock"), Duration::from_secs(1))?;
         let _sent = Sent {
@@ -565,6 +567,7 @@ impl<S: State + 'static> Inner<S> {
             return Err(e.into());
         }
 
+        // Wait until there is an answer, the window closes or the time is over.
         let (start, mut taken, mut looked) = (Instant::now(), None, Instant::now());
         let options = &self.options;
         let limit = options.window_answers.saturating_add(options.call_lasts);

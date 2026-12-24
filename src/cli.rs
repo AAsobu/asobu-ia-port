@@ -1,3 +1,7 @@
+//! The command line: turns `yourapp ai add text=Hello` into a call, and writes its answer as one line of
+//! JSON. [`Port::run_from_args`] is also what starts the MCP server. Errors here must not repeat the value of
+//! an argument, because it could be a secret.
+
 use crate::{Caller, Fail, Port, State};
 use serde_json::{Map, Value};
 use std::{
@@ -129,6 +133,7 @@ impl<S: State + 'static> Port<S> {
                 format!("{m} {}", usage(&self.inner.options.start[0])),
             )
         };
+        // Before the action: who is calling.
         let (mut name, mut read_only) = (None, false);
         let action = loop {
             match args.next() {
@@ -147,6 +152,7 @@ impl<S: State + 'static> Port<S> {
         let who = Caller::new(name.as_deref(), "cli")
             .read_only(read_only)
             .can_wait(true);
+        // After it: its arguments, one by one, or all of them in one object.
         let known = self
             .inner
             .actions

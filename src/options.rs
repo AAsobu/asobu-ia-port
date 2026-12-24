@@ -1,3 +1,6 @@
+//! The settings of a port and the values they have if the app says nothing. Changing one of those values
+//! changes how existing apps behave.
+
 use crate::Caller;
 use std::time::Duration;
 

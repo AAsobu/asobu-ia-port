@@ -1,3 +1,7 @@
+//! Lets an app change the words that assistants see, with [`Options::words`]: the names of the included
+//! actions, their arguments, the keys of an answer and the codes. Adding a word to `KNOWN` can stop an app that
+//! already uses it as a name for something else, so say it in the notes of that version.
+
 use crate::{Fail, Options, port::Done};
 use serde_json::{Map, Value};
 

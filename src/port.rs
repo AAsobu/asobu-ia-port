@@ -1,3 +1,6 @@
+//! The centre of the library: how a port is declared, and what happens to a call from the moment it arrives
+//! until it is saved. `docs/code.md` follows that way step by step.
+
 use crate::{
     Access, Action, Arg, Call, Desk, Fail, History, Options, Request, RevisionCheck, Session,
     State, Store,
@@ -440,6 +443,7 @@ impl<S: State + 'static> Inner<S> {
             _ => {}
         }
 
+        // `revision` and `reason` are for the port. What is left is for the action.
         app.refresh()?;
         let revision = match self.options.revision {
             RevisionCheck::Off => None,
@@ -474,6 +478,7 @@ impl<S: State + 'static> Inner<S> {
             revision: o.revision,
             warning: o.warning,
         };
+        // Each kind of action goes its own way. All that change something end in `change`.
         match &a.run {
             Run::Read(f) => {
                 let call = Call {
@@ -626,6 +631,7 @@ impl<S: State + 'static> Inner<S> {
         if !job.person {
             app.can_change()?;
         }
+        // From here to the end, nobody else can change anything.
         let _lock = self.files.lock()?;
         app.reload()?;
         if let Some(given) = job.revision {
@@ -642,6 +648,7 @@ impl<S: State + 'static> Inner<S> {
         if !job.person {
             app.can_change()?;
         }
+        // An `ask` action needs its yes here, before its own code runs.
         let gate = Gate {
             files: &self.files,
             options: &self.options,
@@ -670,6 +677,7 @@ impl<S: State + 'static> Inner<S> {
             call.need_yes(q)?;
         }
 
+        // Run it and save it. `before` is to go back if anything fails.
         let (before, old, id) = (app.before(), app.snapshot(), app.identity());
         let mut noted = None;
         let r = catch_unwind(AssertUnwindSafe(|| {
@@ -702,6 +710,7 @@ impl<S: State + 'static> Inner<S> {
             // It was never saved. If this fails too, undo finds out by itself.
             let _ = self.files.save_undo(old);
         }
+        // Write in the history how it ended. If that fails, the change is still good.
         let (value, fields, error) = match r {
             Ok((v, f)) => (Ok(v), f, None),
             Err(e) => (Err(e.clone()), Vec::new(), Some(e.code.to_string())),
@@ -726,6 +735,7 @@ impl<S: State + 'static> Inner<S> {
         body: &mut Body<'_, S, R>,
         noted: &mut Option<Vec<Undo>>,
     ) -> Result<(R, Vec<Field>), Fail> {
+        // The action's own code.
         let value = body(app, call)?;
         if job.outside {
             return Ok((value, Vec::new()));
@@ -736,6 +746,7 @@ impl<S: State + 'static> Inner<S> {
             gate.spend()?;
             return Ok((value, Vec::new()));
         }
+        // The new state is good, so the yes is used up, before anything is saved.
         app.validate(before, call)?;
         gate.spend()?;
         let fields = match (&old, &new) {
@@ -768,6 +779,7 @@ impl<S: State + 'static> Inner<S> {
                 self.files.save_undo(&list)?;
             }
         }
+        // The note for undo is also written before the change it is about.
         if self.options.undo > 0 && !fields.is_empty() && job.undoing.is_none() {
             let permitted = self.files.permitted()?;
             let u = Undo {

@@ -1,3 +1,6 @@
+//! The error that every part of the library returns. Assistants and apps decide by its code, so an existing
+//! code must keep its name and its meaning.
+
 use std::{borrow::Cow, fmt};
 
 /// Why something was not done. An assistant decides by `code`; `message` is for reading.

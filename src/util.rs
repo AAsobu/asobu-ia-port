@@ -1,3 +1,5 @@
+//! Small tools for the other files: the time, identifiers, making text safe to print, and writing files whole.
+
 use serde_json::Value;
 use std::{
     collections::hash_map::{DefaultHasher, RandomState},

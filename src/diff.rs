@@ -1,3 +1,6 @@
+//! Compares two states as JSON: which fields changed, which of them are secret, and how to put them back.
+//! Undo and the history are built on this. It does not read or write files.
+
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 

@@ -1,3 +1,7 @@
+//! The person's side in a terminal, for apps without a window. It is built on [`Desk`] and has no powers of
+//! its own. Whatever an assistant wrote goes through `say` before it is printed, so that it cannot pass for a
+//! line of the console.
+
 use crate::{Answer, Desk, Fail, Mark, State, util::visible};
 use std::{
     io::{self, BufRead, IsTerminal, Write, stdin, stdout},

@@ -1,3 +1,7 @@
+//! The person's side, for the window of an app: the requests and their answers, undo, the history, and
+//! saving what the person does. A yes comes in through here, so nothing in this file may be offered to an
+//! assistant.
+
 use crate::{
     Answer, Block, Fail, Port, RequestInfo, State,
     files::{Files, Listed, Lock, Undo},

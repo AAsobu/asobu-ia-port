@@ -1,3 +1,7 @@
+//! A yes given in the chat, for apps that turn it on with `Options::yes_in_chat`. `mcp.rs` sends the
+//! question and receives the answer, and `Gate::request` in `requests.rs` uses it. All of this stays in the
+//! memory of one conversation: if it were written down, another program could use somebody else's yes.
+
 use crate::{Answer, Fail, Options, Request, requests, util};
 use serde_json::{Map, Value, json};
 use std::{

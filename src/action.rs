@@ -1,3 +1,7 @@
+//! How an app declares its actions: their kind, their arguments and the code they run. Here are also the
+//! actions that come included, and [`Call`], which is what that code receives. Both ways in, the command
+//! line and MCP, have their arguments checked by `Action::check`.
+
 use crate::{
     Answer, Fail, Options, Request,
     follow::{WAIT_DEFAULT, WAIT_MAX},

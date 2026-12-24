@@ -1,3 +1,6 @@
+//! Lets an app keep the lists of the port in a place of its own, such as a database, instead of in files.
+//! Only `files.rs` uses it.
+
 use std::io;
 
 /// Where the port keeps what it has to remember, if not in files of its own folder. For example, to

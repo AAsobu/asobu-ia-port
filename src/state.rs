@@ -1,3 +1,6 @@
+//! What the port needs to be able to do with the state of an app: copy it, put it back, read it again and save
+//! it. [`Saved`](crate::Saved) and [`Memory`](crate::Memory) already do it for most apps.
+
 use crate::{Call, Fail};
 use serde_json::{Value, json};
 
