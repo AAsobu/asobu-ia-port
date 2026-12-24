@@ -33,6 +33,60 @@ pub enum Access {
     /// Nothing.
     Nothing,
 }
+/// How often somebody who follows the app hears from it. See [`Options::follow`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Follow {
+    pub(crate) on: bool,
+    pub(crate) check: Duration,
+    pub(crate) data: Duration,
+    pub(crate) alive: Duration,
+    pub(crate) longest: Duration,
+}
+impl Default for Follow {
+    fn default() -> Self {
+        Self {
+            on: true,
+            check: Duration::from_secs(1),
+            data: Duration::from_secs(10),
+            alive: Duration::from_secs(60),
+            longest: Duration::from_secs(3600),
+        }
+    }
+}
+impl Follow {
+    /// The defaults.
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Offers neither `follow` nor `wait`.
+    pub fn off() -> Self {
+        Self {
+            on: false,
+            ..Self::default()
+        }
+    }
+    /// How often it looks for changes, at least 10 milliseconds. A change is told as soon as it is
+    /// seen. Default: 1 second.
+    pub fn check(mut self, time: Duration) -> Self {
+        self.check = time.max(Duration::from_millis(10));
+        self
+    }
+    /// When only the quiet data changes, how often it is told. Default: 10 seconds.
+    pub fn data(mut self, time: Duration) -> Self {
+        self.data = time;
+        self
+    }
+    /// How long it can be silent before saying that it is still there. Default: 1 minute.
+    pub fn alive(mut self, time: Duration) -> Self {
+        self.alive = time;
+        self
+    }
+    /// How long `follow` lasts at most. Default: 1 hour.
+    pub fn longest(mut self, time: Duration) -> Self {
+        self.longest = time;
+        self
+    }
+}
 type AccessRule = Box<dyn Fn(Option<&str>) -> Access + Send + Sync>;
 
 /// Every setting and its default. The defaults are careful; all of them can be changed.
@@ -47,6 +101,7 @@ pub struct Options {
     pub(crate) activity: usize,
     pub(crate) max_text: usize,
     pub(crate) max_message: usize,
+    pub(crate) follow: Follow,
     pub(crate) access: AccessRule,
 }
 impl Default for Options {
@@ -62,6 +117,7 @@ impl Default for Options {
             activity: 20,
             max_text: 4096,
             max_message: 1 << 20,
+            follow: Follow::default(),
             access: Box::new(|_| Access::All),
         }
     }
@@ -121,6 +177,11 @@ impl Options {
     /// Longest MCP message, in bytes. Default: 1 MiB.
     pub fn max_message(mut self, bytes: usize) -> Self {
         self.max_message = bytes;
+        self
+    }
+    /// Following the app while it changes. Default: on, see [`Follow`].
+    pub fn follow(mut self, times: Follow) -> Self {
+        self.follow = times;
         self
     }
     /// Different limits for each assistant, by the name it gives, or `None` if it gives none.

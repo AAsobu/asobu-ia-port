@@ -96,6 +96,8 @@ pub struct Status {
     pub phase: Phase,
     /// Anything worth telling.
     pub data: Value,
+    /// What changes all the time.
+    pub quiet: Value,
 }
 impl Status {
     /// Nothing is going on.
@@ -103,6 +105,7 @@ impl Status {
         Self {
             phase: Phase::Standby,
             data: Value::Null,
+            quiet: Value::Null,
         }
     }
     /// Something is running.
@@ -124,6 +127,12 @@ impl Status {
         self.data = data;
         self
     }
+    /// Adds data that changes all the time, such as a clock or a percentage. It is told, but it does
+    /// not count as a change for `wait` and `follow`.
+    pub fn quiet(mut self, data: Value) -> Self {
+        self.quiet = data;
+        self
+    }
     pub(crate) fn json(&self, change: Result<(), Fail>) -> Value {
         let (phase, why) = match &self.phase {
             Phase::Standby => ("standby", None),
@@ -131,6 +140,9 @@ impl Status {
             Phase::Unknown(w) => ("unknown", Some(w)),
         };
         let mut v = json!({"phase": phase, "can_now": {"read": true, "change": change.is_ok()}, "data": self.data});
+        if !self.quiet.is_null() {
+            v["quiet"] = self.quiet.clone();
+        }
         if let Some(w) = why {
             v["unknown_because"] = w.as_str().into();
         }

@@ -1,4 +1,8 @@
-use crate::{Answer, Fail, Options, Request, requests::Gate};
+use crate::{
+    Answer, Fail, Options, Request,
+    follow::{WAIT_DEFAULT, WAIT_MAX},
+    requests::Gate,
+};
 use serde_json::{Map, Value, json};
 
 pub(crate) type ReadFn<S> = dyn Fn(&S, &Call<'_>) -> Result<Value, Fail> + Send + Sync;
@@ -294,6 +298,19 @@ pub(crate) enum Builtin {
     Requests,
     Changes,
     Undo,
+    Wait,
+}
+impl Builtin {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Help => "help",
+            Self::Status => "status",
+            Self::Requests => "requests",
+            Self::Changes => "changes",
+            Self::Undo => "undo",
+            Self::Wait => "wait",
+        }
+    }
 }
 pub(crate) enum Run<S> {
     Read(Box<ReadFn<S>>),
@@ -311,26 +328,34 @@ pub struct Action<S> {
 }
 impl<S> Action<S> {
     pub(crate) fn builtin(b: Builtin) -> Self {
-        let (name, help) = match b {
-            Builtin::Help => ("help", "How this app works: its guide and every action."),
-            Builtin::Status => (
-                "status",
-                "What the app is doing now, and whether it can be changed.",
-            ),
-            Builtin::Requests => (
-                "requests",
-                "What is waiting for the person, and what they answered.",
-            ),
-            Builtin::Changes => (
-                "changes",
-                "Changes made by assistants that can still be undone, oldest first.",
-            ),
-            Builtin::Undo => (
-                "undo",
-                "Undoes the last change made by an assistant, or the one you name. It never touches a field that changed later.",
-            ),
+        let help = match b {
+            Builtin::Help => "How this app works: its guide and every action.",
+            Builtin::Status => "What the app is doing now, and whether it can be changed.",
+            Builtin::Requests => "What is waiting for the person, and what they answered.",
+            Builtin::Changes => {
+                "Changes made by assistants that can still be undone, oldest first."
+            }
+            Builtin::Undo => {
+                "Undoes the last change made by an assistant, or the one you name. It never touches a field that changed later."
+            }
+            Builtin::Wait => {
+                "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of asking again and again."
+            }
         };
-        let mut base = Base::new(name, help);
+        let mut base = Base::new(b.name(), help);
+        if b == Builtin::Wait {
+            base.args.push(
+                Arg::integer("seconds")
+                    .min(1)
+                    .max(WAIT_MAX)
+                    .help(&format!("How long at most. Without it, {WAIT_DEFAULT}.")),
+            );
+            base.args.push(
+                Arg::text("since")
+                    .max(64)
+                    .help("The `mark` of the last `wait`, so that nothing in between is missed."),
+            );
+        }
         if b == Builtin::Undo {
             base.args.push(
                 Arg::text("id")

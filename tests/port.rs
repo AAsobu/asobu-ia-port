@@ -2,8 +2,8 @@
 
 use asobu_ia_port::serde_json::{Map, Value, json};
 use asobu_ia_port::{
-    Access, Answer, Arg, Call, Caller, Fail, History, Mark, Options, Port, Request, RevisionCheck,
-    Saved, State, Status, ask, change, person_only, read,
+    Access, Answer, Arg, Call, Caller, Fail, Follow, History, Mark, Options, Port, Request,
+    RevisionCheck, Saved, State, Status, ask, change, person_only, read,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -1386,4 +1386,133 @@ fn undo_respects_a_window_that_keeps_no_undo() {
     ok(&p, &mut a, "undo", json!({}));
     assert_eq!((r.app().count, r.app().name.as_str()), (2, ""));
     assert_eq!(code(&p, &mut a, "undo", json!({})), "nothing_to_undo");
+}
+
+#[test]
+fn follow_tells_what_changes() {
+    let r = Rig::new("follow");
+    let tick = Arc::new(AtomicUsize::new(0));
+    let quick = Follow::new()
+        .check(Duration::from_millis(20))
+        .data(Duration::from_millis(300))
+        .alive(Duration::from_millis(500));
+    let app = |t: &Arc<AtomicUsize>| {
+        let t = t.clone();
+        r.app().status(move |d| {
+            Status::live()
+                .data(json!({"items": d.items.len()}))
+                .quiet(json!(t.load(SeqCst)))
+        })
+    };
+    let (p, mut a) = (
+        r.port_with(Options::new().follow(quick.clone())),
+        app(&tick),
+    );
+    let desk = p.desk().unwrap();
+    let mut out = Vec::new();
+    thread::scope(|s| {
+        s.spawn(|| {
+            let pause = |ms| thread::sleep(Duration::from_millis(ms));
+            let (p, mut b) = (r.port(), r.app());
+            pause(700); // Silence: it says that it is there.
+            assert_eq!(desk.connections().unwrap().len(), 1);
+            ok(&p, &mut b, "add", json!({"item": "x"}));
+            pause(200);
+            tick.store(7, SeqCst); // Only the quiet part.
+            pause(400);
+            fs::rename(r.dir.join("data.json"), r.dir.join("away")).unwrap();
+            fs::write(r.dir.join("data.json"), "{").unwrap();
+            pause(200);
+            fs::rename(r.dir.join("away"), r.dir.join("data.json")).unwrap();
+            pause(200);
+        });
+        let line = ["--name", "eve", "follow", "seconds=2"].map(String::from);
+        assert!(p.cli(&mut a, line, &mut out).unwrap());
+    });
+    let l: Vec<Value> = String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|l| asobu_ia_port::serde_json::from_str(l).unwrap())
+        .collect();
+    let mut events: Vec<&str> = l.iter().map(|v| v["event"].as_str().unwrap()).collect();
+    assert_eq!(events[1], "alive");
+    events.retain(|e| *e != "alive");
+    assert_eq!(
+        events,
+        ["start", "change", "data", "error", "change", "end"]
+    );
+    let at = |e: &str| l.iter().find(|v| v["event"] == e).unwrap();
+    assert_eq!(at("change")["data"]["data"]["items"], 1);
+    assert_eq!(at("data")["data"]["quiet"], 7);
+    assert_eq!(at("error")["error"]["code"], "bad_file");
+    assert!(desk.connections().unwrap().is_empty());
+    let act = desk.activity().unwrap();
+    assert!(act.iter().any(|x| x.action == "follow" && x.by == "eve"));
+}
+
+#[test]
+fn follow_checks_before_it_starts() {
+    let r = Rig::new("follow_no");
+    let run = |o: Options, args: &[&str]| {
+        let mut out = Vec::new();
+        let done = r
+            .port_with(o)
+            .cli(&mut r.app(), args.iter().map(|a| a.to_string()), &mut out)
+            .unwrap();
+        let v: Value = asobu_ia_port::serde_json::from_slice(&out).unwrap();
+        assert!(!done);
+        v["error"]["code"].as_str().unwrap().to_owned()
+    };
+    for bad in ["seconds=0", "seconds=3601", "seconds=x", "other=1"] {
+        assert_eq!(run(Options::new(), &["follow", bad]), "invalid_argument");
+    }
+    let nobody = Options::new().access(|_| Access::Nothing);
+    assert_eq!(run(nobody, &["follow"]), "not_allowed");
+    let off = || Options::new().follow(Follow::off());
+    assert_eq!(run(off(), &["follow"]), "unknown_action");
+    assert_eq!(run(off(), &["wait"]), "unknown_action");
+}
+
+#[test]
+fn wait_for_the_person() {
+    let r = Rig::new("wait");
+    let o = Options::new().follow(Follow::new().check(Duration::from_millis(20)));
+    let (p, mut a) = (r.port_with(o), r.app());
+    let desk = p.desk().unwrap();
+    // Nothing happens.
+    let v = ok(&p, &mut a, "wait", json!({"seconds": 1}));
+    assert_eq!(v["changed"], false);
+    // What happened since then comes back at once.
+    assert_eq!(code(&p, &mut a, "fire", json!({})), "needs_person");
+    let v = ok(
+        &p,
+        &mut a,
+        "wait",
+        json!({"seconds": 50, "since": v["mark"]}),
+    );
+    assert_eq!(
+        (&v["changed"], &v["status"]["waiting_for_person"]),
+        (&json!(true), &json!(1))
+    );
+    // And an answer ends the wait.
+    thread::scope(|s| {
+        s.spawn(|| {
+            thread::sleep(Duration::from_millis(200));
+            yes(&desk);
+        });
+        let v = ok(
+            &p,
+            &mut a,
+            "wait",
+            json!({"seconds": 50, "since": v["mark"]}),
+        );
+        assert_eq!(
+            (&v["changed"], &v["status"]["waiting_for_person"]),
+            (&json!(true), &json!(0))
+        );
+    });
+    assert_eq!(
+        code(&p, &mut a, "wait", json!({"seconds": 51})),
+        "invalid_argument"
+    );
 }

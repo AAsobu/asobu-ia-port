@@ -41,16 +41,32 @@ impl<S: State + 'static> Port<S> {
     }
 
     /// One action from the command line. It writes one line of JSON in ASCII, and returns whether the
-    /// action worked. `args` starts after `ai`.
+    /// action worked. `follow` writes one line for each thing that happens, and takes its time. `args` starts after `ai`.
     pub fn cli(
         &self,
         app: &mut S,
         args: impl IntoIterator<Item = String>,
         mut out: impl Write,
     ) -> io::Result<bool> {
-        let r = self
-            .parse(args.into_iter())
-            .and_then(|(who, action, args)| self.call(app, &who, &action, args));
+        let r = self.parse(args.into_iter()).map(|(who, action, args)| {
+            let own = self.inner.actions.iter().any(|a| a.base.name == action);
+            (
+                who,
+                action == "follow" && !own && self.inner.options.follow.on,
+                action,
+                args,
+            )
+        });
+        let r = match r {
+            Ok((who, true, _, args)) => {
+                return self.follow(app, &who, &args, |v| {
+                    writeln!(out, "{}", crate::util::ascii(v))?;
+                    out.flush()
+                });
+            }
+            Ok((who, _, action, args)) => self.call(app, &who, &action, args),
+            Err(e) => Err(e),
+        };
         writeln!(out, "{}", mcp::line(&r))?;
         out.flush()?;
         Ok(r.is_ok())

@@ -19,6 +19,7 @@ mod desk;
 mod diff;
 mod fail;
 mod files;
+mod follow;
 mod mcp;
 mod options;
 mod port;
@@ -31,7 +32,7 @@ pub use action::{Action, Arg, Ask, Asked, Call, Change, Read, ask, change, perso
 pub use desk::{Activity, Connection, Desk, HistoryEntry, Mark, UndoInfo};
 pub use fail::Fail;
 pub use mcp::Session;
-pub use options::{Access, History, Options, RevisionCheck};
+pub use options::{Access, Follow, History, Options, RevisionCheck};
 pub use port::{Builder, Caller, Done, Port};
 pub use requests::{Answer, Request, RequestInfo};
 pub use saved::Saved;

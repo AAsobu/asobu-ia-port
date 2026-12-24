@@ -119,7 +119,25 @@ Text from an assistant can carry characters that hide or reorder what is around 
 - To ask only sometimes, call `call.need_yes(Request::new("..."))?` inside a `change`, before doing anything.
 - Actions run with a lock held. Keep them short: everybody else waits up to 5 seconds and then gets `busy`.
 - An assistant can undo only what assistants did. If it touches anything that was ever changed with the person's yes, undoing asks them too.
-- Included: `help`, `status`, `requests`, `changes` and `undo`. Declare one with the same name to replace it.
+- Included: `help`, `status`, `requests`, `changes`, `undo` and `wait`. Declare one with the same name to replace it.
+
+## Following the app
+
+An assistant does not have to ask again and again to know what is going on or whether the person has answered.
+
+- **`wait`, for everybody.** It answers as soon as something changes, or after `seconds` (20 if it is not sent, 50 at most). The answer carries a `mark`: sent back as `since`, nothing that happened in between is missed. An MCP connection does nothing else while it waits.
+- **`ai follow`, on the command line.** It writes one line of JSON for each thing that happens, for one hour or `seconds=N`:
+
+| `event` | When |
+|---|---|
+| `start` | At once, with what `status` answers |
+| `change` | The state, the status or a request to the person changed, whoever did it |
+| `data` | Only the quiet data changed, at most every 10 seconds |
+| `alive` | Nothing to tell for a minute |
+| `error` | The state cannot be read now. It keeps trying |
+| `end` | The time is over. Call it again to go on |
+
+Both look at `status` once a second and hold no lock. What moves all the time, such as a clock or a percentage, goes in `Status::live().quiet(json!(...))`: it is told, but it does not count as a change. The times are in `Options::follow`, and `Follow::off()` removes both.
 
 ## Writing actions
 
@@ -150,6 +168,7 @@ You decide how strict to be. All of this is in `Options`:
 | `history` | Who, what, when and which fields. `Values` adds the values |
 | `activity` | The last 20 calls, without arguments or values |
 | `max_text`, `max_message` | 4096 letters, 1 MiB |
+| `follow` | On: changes at once, quiet data every 10 seconds, for one hour |
 | `access` | The same for every assistant. You can set limits by the name it gives |
 
 `Saved` has its own, after `open`:
@@ -180,7 +199,7 @@ What you write now will still be good: actions do not know where a call came fro
 
 ## MCP
 
-Revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25. Only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works, because the assistant gives it its input and output.
+Revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25. Only tools: no resources, prompts, progress or subscriptions. To know when something changes there is the tool `wait`, which works with any client. A program without a console on Windows still works, because the assistant gives it its input and output.
 
 ## State of this
 
