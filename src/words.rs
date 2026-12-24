@@ -105,6 +105,15 @@ impl Options {
 
     /// Mistakes in the list, found when the app starts.
     pub(crate) fn wrong_words(&self) -> Option<String> {
+        let [ai, mcp] = &self.start;
+        for new in [ai, mcp] {
+            if !crate::action::good_name(new) || new.starts_with('-') {
+                return Some(format!("`{new}` is not a good word to start with."));
+            }
+        }
+        if ai == mcp {
+            return Some(format!("`{ai}` would start two things."));
+        }
         for (i, (old, new)) in self.words.iter().enumerate() {
             if !KNOWN.contains(&old.as_str()) {
                 return Some(format!("`{old}` is not a word of the port."));

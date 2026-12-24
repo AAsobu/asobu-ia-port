@@ -108,6 +108,7 @@ pub struct Options {
     pub(crate) secrets_in_calls: bool,
     pub(crate) access: AccessRule,
     pub(crate) words: Vec<(String, String)>,
+    pub(crate) start: [String; 2],
 }
 impl Default for Options {
     fn default() -> Self {
@@ -129,6 +130,7 @@ impl Default for Options {
             secrets_in_calls: false,
             access: Box::new(|_| Access::All),
             words: Vec::new(),
+            start: ["ai".into(), "mcp".into()],
         }
     }
 }
@@ -252,6 +254,15 @@ impl Options {
     ) -> Self {
         let list = list.into_iter().map(|(old, new)| (old.into(), new.into()));
         self.words.extend(list);
+        self
+    }
+    /// The first argument that [`Port::run_from_args`](crate::Port::run_from_args) looks for, if your app
+    /// already uses `ai` or `mcp` for something else: `.start_words("robot", "robot-mcp")`. The usual ones
+    /// are then free for your app, and `help` tells assistants the new one. Building the port fails if
+    /// they are equal or not good as a word. It changes nothing about what may be done.
+    /// Default: `ai` and `mcp`.
+    pub fn start_words(mut self, ai: impl Into<String>, mcp: impl Into<String>) -> Self {
+        self.start = [ai.into(), mcp.into()];
         self
     }
 }

@@ -2915,3 +2915,69 @@ fn the_process_of_an_assistant_does_wait() {
     assert!(String::from_utf8(out).unwrap().contains("changed"));
     assert!(start.elapsed() >= Duration::from_secs(1));
 }
+
+/// This test starts itself again: the first argument of that process is its name.
+#[test]
+fn other_words_to_start() {
+    const AI: &str = "other_words_to_start";
+    let r = Rig::new(if std::env::var_os("START_WORDS").is_some() {
+        "start_child"
+    } else {
+        "start"
+    });
+    let robot = || options().start_words(AI, "robot-mcp");
+    if std::env::var_os("START_WORDS").is_some() {
+        assert!(
+            r.port().run_from_args(&mut r.app()).is_none(),
+            "it is for the app"
+        );
+        assert!(r.port_with(robot()).run_from_args(&mut r.app()).is_some());
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([AI, "--exact", "--nocapture"])
+        .env("START_WORDS", "1")
+        .output()
+        .unwrap();
+    let out = String::from_utf8(out.stdout).unwrap();
+    let line = out
+        .lines()
+        .find_map(|l| l.find("{\"").map(|i| &l[i..]))
+        .expect(&out);
+    // It is ours, so it is read as ours: `--exact` is not an option of the port.
+    let v: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(v["error"]["code"], "invalid_argument");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("Use: {AI} [--name"))
+    );
+    assert!(out.contains("1 passed"), "{out}");
+
+    // Everything that tells how to start says it, and nothing else changes.
+    let mut help = ok(&r.port_with(robot()), &mut r.app(), "help", json!({}));
+    let text = help.to_string();
+    assert!(
+        text.contains(&format!("`{AI} follow`")) && !text.contains(" ai "),
+        "{text}"
+    );
+    let usual = ok(&r.port(), &mut r.app(), "help", json!({}));
+    assert!(
+        usual["command_line"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("With spaces: ai ACTION")
+    );
+    for k in ["follow", "command_line"] {
+        help[k] = usual[k].clone();
+    }
+    assert_eq!(help, usual);
+
+    for (ai, mcp) in [("x", "x"), ("", "m"), ("a b", "m"), ("ai", "-m")] {
+        let p: Result<Port<App>, _> = Port::new("t", "1", r.dir.join("bad"))
+            .options(options().start_words(ai, mcp))
+            .build();
+        assert_eq!(p.err().unwrap().code, "invalid_setup");
+    }
+}

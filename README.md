@@ -92,6 +92,8 @@ That PowerShell also turns accents into `?` there. Written as `\u00e9`, they arr
 
 **4. Connect an assistant.** In its MCP settings, the command is your executable and the only argument is `mcp`. Add `--read-only` for a connection that can never change anything.
 
+If your app already uses `ai` or `mcp` as its first argument, choose others with `Options::start_words("robot", "robot-mcp")`.
+
 **5. Give the person their side.** Call `port.desk()` once and keep it while your window is open, or for the whole loop of a console app. If another window of the app is open, it fails with `window_open`. Without a desk, `ask` actions can never run. Its type is `Desk<App>`, if you pass it around.
 
 | For | Use |
@@ -183,6 +185,7 @@ You decide how strict to be. All of this is in `Options`:
 | `follow` | On: changes at once, quiet data every 10 seconds, for one hour |
 | `access` | The same for every assistant. You can set limits by the name it gives |
 | `words` | None. `.words([("undo", "revert"), ("needs_person", "ask_user")])` changes what assistants see of the port: the names of included actions and their arguments, keys and codes. Not what your actions return. In Rust, included actions have the new names too, but failures keep their codes |
+| `start_words` | `ai` and `mcp`, the first argument that `run_from_args` looks for |
 | `.store(yours)`, on the port and not in `Options` | Files in the port's folder. With a [`Store`](src/store.rs) of two functions, `read` and `write`, you keep requests, undo, history and activity where you want: encrypted, in your database. It has to be exact, because permissions depend on it: a `write` that returned `Ok` is what every process reads from then on, and an old copy of `requests` must never come back. If a list that a call needs fails, that call does nothing; a failure in history or activity does not stop a change. The names of the fields that needed a yes stay in the port's folder, not encrypted; [the file](src/store.rs) says how to hide them |
 
 `Saved` has its own, after `open`:

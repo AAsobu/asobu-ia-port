@@ -526,7 +526,8 @@ impl<S: State + 'static> Inner<S> {
         };
         if self.options.follow.on && !own("follow") {
             let mut text = format!(
-                "Only on the command line: `ai {}` writes one line for each change until its time is over.",
+                "Only on the command line: `{} {}` writes one line for each change until its time is over.",
+                self.options.start[0],
                 word("follow")
             );
             if !own("wait") {
@@ -534,7 +535,7 @@ impl<S: State + 'static> Inner<S> {
             }
             v["follow"] = text.into();
         }
-        v["command_line"] = crate::cli::EXAMPLES.to_vec().into();
+        v["command_line"] = crate::cli::examples(&self.options.start[0]).to_vec().into();
         v
     }
 

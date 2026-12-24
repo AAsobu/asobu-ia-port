@@ -5,13 +5,24 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Use: ai [--name NAME] [--read-only] ACTION [argument=value ...]. Instead of the arguments, --json '{...}', or --json - to read that object from the standard input. Repeat a list: tag=a tag=b.";
-/// For `help`: what is hard to guess from [`USAGE`].
-pub(crate) const EXAMPLES: [&str; 3] = [
-    "With spaces: ai ACTION \"title=Buy milk and bread\" (or --title \"Buy milk and bread\").",
-    "With quotes or line breaks, send JSON through the standard input, because some shells take the quotes away (Windows PowerShell 5 does). In PowerShell: '{\"title\": \"Read \\\"Dune\\\"\"}' | yourapp ai ACTION --json -",
-    "If letters with accents get lost on the way, write them in the JSON as \\u00e9.",
-];
+/// `ai` is the word the app starts with.
+fn usage(ai: &str) -> String {
+    format!(
+        "Use: {ai} [--name NAME] [--read-only] ACTION [argument=value ...]. Instead of the arguments, --json '{{...}}', or --json - to read that object from the standard input. Repeat a list: tag=a tag=b."
+    )
+}
+/// For `help`: what is hard to guess from [`usage`].
+pub(crate) fn examples(ai: &str) -> [String; 3] {
+    [
+        format!(
+            "With spaces: {ai} ACTION \"title=Buy milk and bread\" (or --title \"Buy milk and bread\")."
+        ),
+        format!(
+            "With quotes or line breaks, send JSON through the standard input, because some shells take the quotes away (Windows PowerShell 5 does). In PowerShell: '{{\"title\": \"Read \\\"Dune\\\"\"}}' | yourapp {ai} ACTION --json -"
+        ),
+        "If letters with accents get lost on the way, write them in the JSON as \\u00e9.".into(),
+    ]
+}
 
 /// The object that comes through the standard input, or what is wrong with it.
 fn read_object(from: impl Read, max: usize) -> Result<Map<String, Value>, String> {
@@ -38,13 +49,15 @@ fn read_object(from: impl Read, max: usize) -> Result<Map<String, Value>, String
 impl<S: State + 'static> Port<S> {
     /// Put this first in `main`. If the program was started as `yourapp ai ...` or `yourapp mcp`,
     /// it does that and returns how to end; otherwise it returns `None` and your app goes on.
+    /// For other words, see [`Options::start_words`](crate::Options::start_words).
     pub fn run_from_args(&self, app: &mut S) -> Option<ExitCode> {
         let mut args = std::env::args_os()
             .skip(1)
             .map(|a| a.to_string_lossy().into_owned());
-        let done = match args.next()?.as_str() {
-            "ai" => self.cli(app, args, io::stdout().lock()),
-            "mcp" => {
+        let [ai, mcp] = &self.inner.options.start;
+        let done = match args.next()? {
+            a if a == *ai => self.cli(app, args, io::stdout().lock()),
+            a if a == *mcp => {
                 let rest: Vec<String> = args.collect();
                 match rest.iter().map(String::as_str).collect::<Vec<_>>()[..] {
                     [] => self
@@ -54,7 +67,7 @@ impl<S: State + 'static> Port<S> {
                         .mcp(app, true, io::stdin().lock(), io::stdout().lock())
                         .map(|()| true),
                     _ => {
-                        eprintln!("Use: mcp [--read-only]");
+                        eprintln!("Use: {mcp} [--read-only]");
                         Ok(false)
                     }
                 }
@@ -109,7 +122,12 @@ impl<S: State + 'static> Port<S> {
         &self,
         mut args: impl Iterator<Item = String>,
     ) -> Result<(Caller, String, Map<String, Value>), Fail> {
-        let bad = |m: String| Fail::new("invalid_argument", format!("{m} {USAGE}"));
+        let bad = |m: String| {
+            Fail::new(
+                "invalid_argument",
+                format!("{m} {}", usage(&self.inner.options.start[0])),
+            )
+        };
         let (mut name, mut read_only) = (None, false);
         let action = loop {
             match args.next() {
