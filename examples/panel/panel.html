@@ -32,7 +32,7 @@ const post = (m) => window.parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
 function request(method, params) {
   return new Promise((ok, fail) => {
     const id = ++last;
-    const timer = setTimeout(() => { waiting.delete(id); fail(new Error("no answer")); }, 30000);
+    const timer = setTimeout(() => { waiting.delete(id); fail(new Error("There was no answer.")); }, 30000);
     waiting.set(id, { ok, fail, timer });
     post({ id, method, params });
   });
@@ -64,9 +64,19 @@ function draw(answer) {
   note.textContent = hint(tasks);
   return true;
 }
+// Shown as text, like everything, and not too long: it can say anything.
+function says(what) {
+  const letters = [...String(what).replace(/\s+/g, " ").trim()];
+  if (!letters.length) return "The chat gives no reason.";
+  return `The chat says: ${letters.slice(0, 300).join("")}${letters.length > 300 ? "…" : ""}`;
+}
+// The answers of the app always have `ok`. Without it, it is the chat's program that answers, for example
+// because it did not let the call through.
 async function call(name, args) {
-  const r = await request("tools/call", { name, arguments: args });
-  return (r && r.structuredContent) || {};
+  const r = (await request("tools/call", { name, arguments: args })) || {};
+  if (r.structuredContent && typeof r.structuredContent.ok === "boolean") return r.structuredContent;
+  const texts = Array.isArray(r.content) ? r.content.filter((c) => c && typeof c.text === "string") : [];
+  throw new Error(says(texts.map((c) => c.text).join(" ")));
 }
 const boxes = () => [...list.querySelectorAll("input")];
 // One thing at a time, with the boxes off meanwhile. `work` returns what to tell the person, if anything.
@@ -82,13 +92,13 @@ async function alone(doing, work) {
 }
 async function read() {
   try {
-    if (!draw(await call("list", {}))) throw new Error("no tasks in the answer");
+    if (!draw(await call("list", {}))) throw new Error("There are no tasks in the answer.");
     fresh = true;
     return "";
   } catch (e) {
-    if (!shown) return `The list could not be read (${e.message}).`;
+    if (!shown) return `The list could not be read. ${e.message}`;
     draw(shown);
-    return `The list could not be read again, so this may be old (${e.message}).`;
+    return `The list could not be read again, so this may be old. ${e.message}`;
   }
 }
 async function mark(number, done) {
@@ -101,10 +111,10 @@ async function mark(number, done) {
       marked = r.ok === true;
       if (!marked) {
         const code = r.error && r.error.code;
-        why = code === "revision_changed" ? "The list had changed, so nothing was marked. This is the new one." : `It was not marked (${code || "no reason given"}).`;
+        why = code === "revision_changed" ? "The list had changed, so nothing was marked." : `It was not marked (${code || "no reason given"}).`;
       }
-    } catch (e) { why = `It may not have been marked (${e.message}).`; }
-    return (await read()) || why;
+    } catch (e) { why = `The app did not answer, so it may not be marked. ${e.message}`; }
+    return `${why} ${await read()}`.trim();
   });
   // The boxes are new: whoever uses the keyboard stays in the same one. If nothing was marked, that place
   // can be another task by now, so none is chosen.
@@ -123,7 +133,7 @@ window.addEventListener("message", (e) => {
     if (!w) return;
     waiting.delete(m.id);
     clearTimeout(w.timer);
-    if (m.error) w.fail(new Error(String(m.error.message || m.error.code))); else w.ok(m.result);
+    if (m.error) w.fail(new Error(says(m.error.message || m.error.code || ""))); else w.ok(m.result);
   } else if (m.id !== undefined) {
     if (m.method === "ping" || m.method === "ui/resource-teardown") post({ id: m.id, result: {} });
     else post({ id: m.id, error: { code: -32601, message: "Unknown method." } });
@@ -146,7 +156,7 @@ request("ui/initialize", {
     const d = document.documentElement;
     post({ method: "ui/notifications/size-changed", params: { width: d.scrollWidth, height: Math.ceil(document.body.getBoundingClientRect().height) } });
   }).observe(document.body);
-}).catch((e) => { note.textContent = `The chat did not answer the panel (${e.message}).`; });
+}).catch((e) => { note.textContent = `The panel could not start. ${e.message}`; });
 </script>
 </body>
 </html>

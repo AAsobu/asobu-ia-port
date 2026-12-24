@@ -21,6 +21,9 @@
 //!   asked in the chat or in the console, as without a panel.
 //! - It is the chat's program that keeps the panel to that. The app cannot tell a click from a call by the
 //!   assistant, and the history gives both the same name. So never trust something for coming from a panel.
+//! - The chat's program may not pass a click on, and then the app hears nothing of it. It happened with some
+//!   clicks in the Claude desktop app, with its permissions in automatic mode. Why is not known. The page
+//!   says that the app did not answer, and what the chat's program says, if it says something.
 //! - With the panel, `wait` answers at once, because a click could not be answered while it waits. An
 //!   assistant that follows the list has to ask again and again, which costs it more.
 //! - What the chat hands to the page can be old: it may load the page again and give it the first answer. So
