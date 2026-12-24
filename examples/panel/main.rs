@@ -1,12 +1,17 @@
 //! EXPERIMENTAL: a task list that some chats show as a small panel, with boxes to tick. It may change or
 //! go away in any version, and is not a feature of the library: it shows what an app can add by itself.
 //!
-//! - `main.rs`, this file, is an ordinary app. For the panel it has only `mod panel` and one `if`.
+//! - `main.rs`, this file, is an ordinary app. For the panel it has only `mod panel`, one `if` and
+//!   a sentence in what `list` says of itself.
 //! - `panel.rs` is what the panel adds to the messages, and `panel.html` is the page.
 //!
-//! Set `mcp` as its argument in the chat's program, and ask for the list. The panel was seen working in the
-//! Claude desktop app, in December 2026. A chat that does not show panels gives the list as text, and the
-//! rest is the same. Anything else after the name works as in the example `todo`.
+//! Build it with `cargo build --example panel`. In the MCP settings of the chat's program, the command is the
+//! full path of `target/debug/examples/panel`, with `.exe` on Windows, and the only argument is `mcp`. In the
+//! chat, have it add some tasks, and then show the list.
+//!
+//! The panel was seen working in the Claude desktop app, in December 2026. A chat that does not show panels
+//! gives the list as text, and the rest is the same. So does `mcp --read-only`, which has no panel. Anything
+//! else after the name works as in the example `todo`.
 //!
 //! It keeps `panel-tasks.json` and `panel.ia-port` in the folder where it is started, and a chat may start
 //! it in another one than you expect: then the list is empty. In an app of yours, use full paths.

@@ -12,6 +12,8 @@ const PAGE: &str = include_str!("panel.html");
 const PAGE_URI: &str = "ui://panel-example/tasks.html";
 const PAGE_TYPE: &str = "text/html;profile=mcp-app";
 const EXTENSION: &str = "io.modelcontextprotocol/ui";
+/// The revision that says its version in each message, and wants some more fields in the answers.
+const MODERN: &str = "2026-07-28";
 /// The action that is shown as a panel.
 const SHOWN: &str = "list";
 /// What the page may use. Never an action that needs the person: a click is not a yes.
@@ -19,9 +21,11 @@ const FOR_PAGE: [&str; 2] = [SHOWN, "mark"];
 /// In bytes, for each message.
 const MAX: u64 = 1 << 20;
 
-/// Like [`Port::mcp`], with the panel. A message that is too long, or is not UTF-8, ends it.
+/// Like [`Port::mcp`], with the panel. A message that is too long, or is not UTF-8, ends it. Several messages
+/// in one line, as revision 2025-03-26 allows, are answered without the panel.
 pub fn serve<S: State + 'static>(port: &Port<S>, app: &mut S) -> io::Result<()> {
-    let mut session = port.session(false).can_wait(true);
+    // Without `can_wait`: a click would have to wait for what the assistant is waiting for.
+    let mut session = port.session(false);
     let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
     let mut line = String::new();
     loop {
@@ -51,7 +55,14 @@ pub fn serve<S: State + 'static>(port: &Port<S>, app: &mut S) -> io::Result<()> 
 
 /// Answers what is asked about the page, which the port knows nothing about.
 fn page(method: &str, message: &Value) -> Option<Value> {
-    let id = message.get("id")?;
+    let id = &message["id"];
+    let version = &message["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"];
+    let right = (id.is_string() || id.is_i64() || id.is_u64())
+        && message["jsonrpc"] == "2.0"
+        && (version.is_null() || *version == MODERN);
+    if !right {
+        return None;
+    }
     let mut result = match method {
         "resources/list" => {
             json!({"resources": [{"uri": PAGE_URI, "name": "tasks", "mimeType": PAGE_TYPE}]})
@@ -66,8 +77,7 @@ fn page(method: &str, message: &Value) -> Option<Value> {
         }
         _ => return None,
     };
-    // Revision 2026-07-28 says its version in each message, and wants these in the answers.
-    if !message["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"].is_null() {
+    if !version.is_null() {
         result["resultType"] = "complete".into();
         result["ttlMs"] = 0.into();
         result["cacheScope"] = "private".into();

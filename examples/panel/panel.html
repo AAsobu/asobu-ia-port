@@ -70,11 +70,12 @@ async function mark(number, done) {
   if (busy) return;
   busy = true;
   for (const b of list.querySelectorAll("input")) b.disabled = true;
-  let why = "";
+  let why = "", marked = false;
   try {
     // If the list changed meanwhile, the number could be another task: then nothing is marked.
     const r = await call("mark", { number, done, revision: shown.revision });
-    if (r.ok !== true) {
+    marked = r.ok === true;
+    if (!marked) {
       const code = r.error && r.error.code;
       why = code === "revision_changed" ? "The list had changed, so nothing was marked. This is the new one." : `It was not marked (${code || "no reason given"}).`;
     }
@@ -86,8 +87,9 @@ async function mark(number, done) {
     why = `The list could not be read again, so this may be old (${e.message}).`;
   }
   if (why) note.textContent = why;
-  // The boxes are new: whoever uses the keyboard stays in the same one.
-  const box = list.querySelectorAll("input")[number - 1];
+  // The boxes are new: whoever uses the keyboard stays in the same one. If nothing was marked, that place
+  // can be another task by now, so none is chosen.
+  const box = marked && list.querySelectorAll("input")[number - 1];
   if (box) box.focus();
   busy = false;
 }
