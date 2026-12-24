@@ -1,12 +1,12 @@
 use crate::{
     Answer, Block, Fail, Port, RequestInfo, State,
-    files::{Files, Lock, Undo},
+    files::{Files, Listed, Lock, Undo},
     mailbox::{NOT_KNOWN, Serving},
     port::Job,
     port::names,
     requests,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::{
     cell::RefCell,
@@ -15,7 +15,7 @@ use std::{
 };
 
 /// Something an assistant tried. Never holds arguments nor values.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct Activity {
     /// The last time, in seconds since 1970 (UTC).
@@ -32,7 +32,7 @@ pub struct Activity {
     pub times: u32,
 }
 /// An assistant that is connected now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct Connection {
     /// The last name it gave. Not checked.
@@ -43,7 +43,7 @@ pub struct Connection {
     pub since: u64,
 }
 /// One change that was made or failed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct HistoryEntry {
     /// In seconds since 1970 (UTC).
@@ -62,15 +62,67 @@ pub struct HistoryEntry {
     pub error: Option<String>,
     /// If it needed the person's yes and had it, where they gave it: `app`, or `chat` with
     /// [`Options::yes_in_chat`](crate::Options::yes_in_chat).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub yes_in: Option<String>,
     /// Only with [`History::Values`](crate::History::Values).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<Map<String, Value>>,
     /// Only with [`History::Values`](crate::History::Values).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub values: Option<Value>,
 }
+// How the port reads its own lists. The types above do not say that they can be read: it would be a
+// promise about the files. The compiler checks that the fields are the same.
+#[derive(Deserialize)]
+#[serde(remote = "Activity")]
+struct ActivityFile {
+    at: u64,
+    by: String,
+    via: String,
+    action: String,
+    error: Option<String>,
+    times: u32,
+}
+#[derive(Deserialize)]
+#[serde(remote = "Connection")]
+struct ConnectionFile {
+    name: Option<String>,
+    read_only: bool,
+    since: u64,
+}
+#[derive(Deserialize)]
+#[serde(remote = "HistoryEntry")]
+struct HistoryFile {
+    at: u64,
+    by: String,
+    via: String,
+    person: bool,
+    action: String,
+    fields: Vec<String>,
+    error: Option<String>,
+    #[serde(default)]
+    yes_in: Option<String>,
+    #[serde(default)]
+    args: Option<Map<String, Value>>,
+    #[serde(default)]
+    values: Option<Value>,
+}
+impl Listed for Activity {
+    fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        ActivityFile::deserialize(d)
+    }
+}
+impl Listed for Connection {
+    fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        ConnectionFile::deserialize(d)
+    }
+}
+impl Listed for HistoryEntry {
+    fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        HistoryFile::deserialize(d)
+    }
+}
+
 /// A change that can be undone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

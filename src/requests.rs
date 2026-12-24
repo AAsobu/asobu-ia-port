@@ -1,5 +1,10 @@
-use crate::{Fail, Options, chat::Asking, files::Files, util};
-use serde::{Deserialize, Serialize};
+use crate::{
+    Fail, Options,
+    chat::Asking,
+    files::{Files, Listed},
+    util,
+};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
 
@@ -58,7 +63,7 @@ pub enum Answer {
 }
 
 /// A request, for the window to show.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct RequestInfo {
     /// Identifies exactly this content. If anything changes, it is another request.
@@ -66,7 +71,7 @@ pub struct RequestInfo {
     /// The action that asked.
     pub action: String,
     /// What it is about, if the app said so. It is safe to print.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
     /// What will happen.
     pub summary: String,
@@ -80,23 +85,51 @@ pub struct RequestInfo {
     /// The name the assistant gave. Not checked.
     pub by: String,
     /// How they got here, such as `cli` or `mcp`.
-    #[serde(default)]
     pub via: String,
     /// The name and the way of others who asked for exactly the same while it was waiting.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) also: Vec<(String, String)>,
     /// What the person said.
     pub answer: Answer,
     /// When it was asked, in seconds since 1970 (UTC).
     pub asked_at: u64,
-    #[serde(default)]
     answered_at: u64,
     /// The no to everything that said no to this one. If it is the `id` of this one, this is that no and
     /// not a request: it is kept in the same list, as a no, so that whatever reads it finds a no.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     blocked_by: Option<String>,
     /// Covers the secret arguments too, without holding them.
     mark: String,
+}
+// See `ActivityFile`.
+#[derive(Deserialize)]
+#[serde(remote = "RequestInfo")]
+struct RequestFile {
+    id: String,
+    action: String,
+    #[serde(default)]
+    topic: Option<String>,
+    summary: String,
+    details: Value,
+    args: Map<String, Value>,
+    reason: String,
+    by: String,
+    #[serde(default)]
+    via: String,
+    #[serde(default)]
+    also: Vec<(String, String)>,
+    answer: Answer,
+    asked_at: u64,
+    #[serde(default)]
+    answered_at: u64,
+    #[serde(default)]
+    blocked_by: Option<String>,
+    mark: String,
+}
+impl Listed for RequestInfo {
+    fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        RequestFile::deserialize(d)
+    }
 }
 
 /// A no to everything an action asks, or to one topic of it. See [`Desk::block`](crate::Desk::block).

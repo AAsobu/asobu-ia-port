@@ -4,7 +4,7 @@ use crate::{
     diff::Field,
     util,
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::{
@@ -64,6 +64,24 @@ struct Kept<L> {
 fn careful<T>(f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     catch_unwind(AssertUnwindSafe(f))
         .unwrap_or_else(|_| Err(io::Error::other("The store panicked.")))
+}
+/// What a list can hold.
+pub(crate) trait Listed: Sized {
+    fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error>;
+}
+impl Listed for Undo {
+    fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::deserialize(d)
+    }
+}
+struct One<T>(T);
+impl<'de, T: Listed> Deserialize<'de> for One<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        T::read(d).map(One)
+    }
+}
+fn bare<T>(l: Vec<One<T>>) -> Vec<T> {
+    l.into_iter().map(|One(x)| x).collect()
 }
 /// Not being there is not the same as not being understood.
 enum Found<T> {
@@ -231,7 +249,7 @@ impl Files {
     fn owner(&self) -> String {
         util::mark(&self.key, &"store".into())
     }
-    fn find<T: DeserializeOwned>(&self, name: &str) -> Result<Found<T>, Fail> {
+    fn find<T: Listed>(&self, name: &str) -> Result<Found<T>, Fail> {
         read_key(&self.dir)?;
         let Some(store) = &self.store else {
             let file = format!("{name}.json");
@@ -239,7 +257,7 @@ impl Files {
                 return Ok(Found::Nothing);
             };
             if let Ok(l) = serde_json::from_slice(&b) {
-                return Ok(Found::List(l));
+                return Ok(Found::List(bare(l)));
             }
             // The next one takes its place.
             self.put_aside(&file, &b)?;
@@ -257,7 +275,7 @@ impl Files {
         if k.version != VERSION {
             return Err(other_version("What the store has"));
         }
-        Ok(serde_json::from_value(k.list).map_or(Found::Damaged, Found::List))
+        Ok(serde_json::from_value(k.list).map_or(Found::Damaged, |l| Found::List(bare(l))))
     }
     /// Keeps what cannot be understood, the last one of each name.
     fn put_aside(&self, file: &str, bytes: &[u8]) -> io::Result<()> {
@@ -268,7 +286,7 @@ impl Files {
         util::write_whole(&path, bytes, true)
     }
     /// A list that cannot be understood counts as empty: no permission comes out of it.
-    fn list<T: DeserializeOwned>(&self, name: &str) -> Result<Vec<T>, Fail> {
+    fn list<T: Listed>(&self, name: &str) -> Result<Vec<T>, Fail> {
         Ok(match self.find(name)? {
             Found::List(l) => l,
             _ => Vec::new(),
@@ -471,7 +489,10 @@ impl Files {
         } else {
             for name in ["history.old.jsonl", HISTORY_FILE] {
                 let text = util::read_text(&self.dir.join(name))?.unwrap_or_default();
-                all.extend(text.lines().filter_map(|l| serde_json::from_str(l).ok()));
+                all.extend(text.lines().filter_map(|l| {
+                    let One(e) = serde_json::from_str(l).ok()?;
+                    Some(e)
+                }));
             }
         }
         all.drain(..all.len().saturating_sub(max));
@@ -557,7 +578,7 @@ impl Files {
             if !alive {
                 let _ = fs::remove_file(&path);
                 let _ = fs::remove_file(&lock);
-            } else if let Some(c) =
+            } else if let Some(One(c)) =
                 util::read_text(&path)?.and_then(|t| serde_json::from_str(&t).ok())
             {
                 out.push(c);
@@ -652,5 +673,46 @@ impl Drop for Presence {
         let _ = fs::remove_file(&self.data);
         self.lock = None;
         let _ = fs::remove_file(&self.lock_path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// `all` comes out as it went in, and what older files do not have is not missed.
+    fn check<T: Listed + Serialize>(all: Value, optional: &[&str]) {
+        let read = |v: &Value| serde_json::from_value::<One<T>>(v.clone()).map(|One(x)| x);
+        let same = |x: T| serde_json::to_value(x).unwrap();
+        assert_eq!(same(read(&all).unwrap()), all);
+        for key in all.as_object().unwrap().keys() {
+            let mut v = all.clone();
+            v.as_object_mut().unwrap().remove(key);
+            assert_eq!(read(&v).is_ok(), optional.contains(&key.as_str()), "{key}");
+        }
+    }
+    #[test]
+    fn lists_are_read_as_they_were_written() {
+        check::<Activity>(
+            json!({"at": 1, "by": "a", "via": "cli", "action": "x", "error": "e", "times": 2}),
+            &["error"],
+        );
+        check::<Connection>(
+            json!({"name": "a", "read_only": true, "since": 1}),
+            &["name"],
+        );
+        check::<HistoryEntry>(
+            json!({"at": 1, "by": "a", "via": "cli", "person": false, "action": "x",
+                "fields": ["f"], "error": "e", "yes_in": "app", "args": {"n": 1}, "values": [1]}),
+            &["error", "yes_in", "args", "values"],
+        );
+        check::<RequestInfo>(
+            json!({"id": "i", "action": "x", "topic": "t", "summary": "s", "details": {"d": 1},
+                "args": {"n": 1}, "reason": "r", "by": "a", "via": "cli", "also": [["b", "mcp"]],
+                "answer": "accepted", "asked_at": 1, "answered_at": 2, "blocked_by": "b",
+                "mark": "m"}),
+            &["topic", "via", "also", "answered_at", "blocked_by"],
+        );
     }
 }
