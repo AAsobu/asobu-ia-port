@@ -23,6 +23,8 @@
 //!   assistant, and the history gives both the same name. So never trust something for coming from a panel.
 //! - With the panel, `wait` answers at once, because a click could not be answered while it waits. An
 //!   assistant that follows the list has to ask again and again, which costs it more.
+//! - What the chat hands to the page can be old: it may load the page again and give it the first answer. So
+//!   the page always reads the list itself.
 //! - A panel that is already open does not change when the assistant does something. If the list is no
 //!   longer the one it shows, a click marks nothing, says so, and shows the new list.
 

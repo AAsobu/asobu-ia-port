@@ -26,7 +26,8 @@ p { margin: 8px 0 0; font-size: 13px; opacity: .8; }
 // Talks only with the program that shows it. It has no way to give a yes, and does not try.
 const list = document.getElementById("list"), note = document.getElementById("note");
 const waiting = new Map();
-let last = 0, shown = null, busy = false;
+// `fresh`: the list was read from the app by this page, not only handed over by the chat.
+let last = 0, shown = null, fresh = false, busy = false;
 const post = (m) => window.parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
 function request(method, params) {
   return new Promise((ok, fail) => {
@@ -51,6 +52,7 @@ function draw(answer) {
     const box = document.createElement("input"), text = document.createElement("span");
     box.type = "checkbox";
     box.checked = t.done === true;
+    box.disabled = busy;
     box.addEventListener("change", () => mark(t.number, box.checked));
     // As text, never as HTML: an assistant can write the titles.
     text.textContent = String(t.title);
@@ -66,32 +68,48 @@ async function call(name, args) {
   const r = await request("tools/call", { name, arguments: args });
   return (r && r.structuredContent) || {};
 }
-async function mark(number, done) {
+const boxes = () => [...list.querySelectorAll("input")];
+// One thing at a time, with the boxes off meanwhile. `work` returns what to tell the person, if anything.
+async function alone(doing, work) {
   if (busy) return;
   busy = true;
-  for (const b of list.querySelectorAll("input")) b.disabled = true;
-  let why = "", marked = false;
-  try {
-    // If the list changed meanwhile, the number could be another task: then nothing is marked.
-    const r = await call("mark", { number, done, revision: shown.revision });
-    marked = r.ok === true;
-    if (!marked) {
-      const code = r.error && r.error.code;
-      why = code === "revision_changed" ? "The list had changed, so nothing was marked. This is the new one." : `It was not marked (${code || "no reason given"}).`;
-    }
-  } catch (e) { why = `It may not have been marked (${e.message}).`; }
+  note.textContent = doing;
+  for (const b of boxes()) b.disabled = true;
+  const why = await work();
+  busy = false;
+  for (const b of boxes()) b.disabled = false;
+  if (why) note.textContent = why;
+}
+async function read() {
   try {
     if (!draw(await call("list", {}))) throw new Error("no tasks in the answer");
+    fresh = true;
+    return "";
   } catch (e) {
+    if (!shown) return `The list could not be read (${e.message}).`;
     draw(shown);
-    why = `The list could not be read again, so this may be old (${e.message}).`;
+    return `The list could not be read again, so this may be old (${e.message}).`;
   }
-  if (why) note.textContent = why;
+}
+async function mark(number, done) {
+  let marked = false;
+  await alone("Marking…", async () => {
+    let why = "";
+    try {
+      // If the list changed meanwhile, the number could be another task: then nothing is marked.
+      const r = await call("mark", { number, done, revision: shown.revision });
+      marked = r.ok === true;
+      if (!marked) {
+        const code = r.error && r.error.code;
+        why = code === "revision_changed" ? "The list had changed, so nothing was marked. This is the new one." : `It was not marked (${code || "no reason given"}).`;
+      }
+    } catch (e) { why = `It may not have been marked (${e.message}).`; }
+    return (await read()) || why;
+  });
   // The boxes are new: whoever uses the keyboard stays in the same one. If nothing was marked, that place
   // can be another task by now, so none is chosen.
-  const box = marked && list.querySelectorAll("input")[number - 1];
+  const box = marked && boxes()[number - 1];
   if (box) box.focus();
-  busy = false;
 }
 function look(context) {
   const theme = context && context.theme;
@@ -110,14 +128,12 @@ window.addEventListener("message", (e) => {
     if (m.method === "ping" || m.method === "ui/resource-teardown") post({ id: m.id, result: {} });
     else post({ id: m.id, error: { code: -32601, message: "Unknown method." } });
   } else if (m.method === "ui/notifications/tool-result") {
-    if (!draw(m.params && m.params.structuredContent)) read();
+    // What the chat hands over can be old: it may load this page again and give it the first answer. So it
+    // only fills the page until the list is read, and never replaces one that was.
+    if (!fresh && draw(m.params && m.params.structuredContent)) note.textContent = "Reading…";
+    alone("Reading…", read);
   } else if (m.method === "ui/notifications/host-context-changed") look(m.params);
 });
-// Some programs may not pass on what `list` answered.
-async function read() {
-  try { if (!draw(await call("list", {}))) throw new Error("no tasks in the answer"); }
-  catch (e) { note.textContent = `The list could not be read (${e.message}).`; }
-}
 request("ui/initialize", {
   protocolVersion: "2026-01-26",
   appInfo: { name: "panel-example", version: "0.1.0" },
@@ -125,6 +141,7 @@ request("ui/initialize", {
 }).then((r) => {
   look(r && r.hostContext);
   post({ method: "ui/notifications/initialized", params: {} });
+  alone("Reading…", read);
   new ResizeObserver(() => {
     const d = document.documentElement;
     post({ method: "ui/notifications/size-changed", params: { width: d.scrollWidth, height: Math.ceil(document.body.getBoundingClientRect().height) } });
