@@ -6,8 +6,10 @@
 //!
 //! Set `mcp` as its argument in the chat's program, and ask for the list. The panel was seen working in the
 //! Claude desktop app, in December 2026. A chat that does not show panels gives the list as text, and the
-//! rest is the same. Anything else after the name works as in the example `todo`. It keeps
-//! `panel-tasks.json` and `panel.ia-port` in the folder where it is started.
+//! rest is the same. Anything else after the name works as in the example `todo`.
+//!
+//! It keeps `panel-tasks.json` and `panel.ia-port` in the folder where it is started, and a chat may start
+//! it in another one than you expect: then the list is empty. In an app of yours, use full paths.
 //!
 //! What to know before copying it:
 //! - The panel can only read and mark. A click is never a yes: `clear_done` is not offered to it, and is
