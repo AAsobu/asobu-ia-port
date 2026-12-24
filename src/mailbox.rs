@@ -416,7 +416,7 @@ impl<S: State + 'static> Inner<S> {
         };
         // These wait or read here, and leave the window alone.
         if let Run::Builtin(Builtin::Help | Builtin::Result | Builtin::Wait) = a.run {
-            return (self.dispatch(app, who, a, args), false);
+            return (self.dispatch(app, who, a, args, None), false);
         }
         let secret = |x: &&Arg| x.secret && args.contains_key(&x.name);
         if let Some(x) = a.base.args.iter().find(secret)

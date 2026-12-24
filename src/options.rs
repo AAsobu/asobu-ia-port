@@ -98,6 +98,7 @@ pub struct Options {
     pub(crate) max_reason: usize,
     pub(crate) permission_lasts: Duration,
     pub(crate) yes_after: Duration,
+    pub(crate) yes_in_chat: bool,
     pub(crate) history: History,
     pub(crate) activity: usize,
     pub(crate) max_text: usize,
@@ -120,6 +121,7 @@ impl Default for Options {
             max_reason: 200,
             permission_lasts: Duration::from_secs(600),
             yes_after: Duration::from_millis(800),
+            yes_in_chat: false,
             history: History::Fields,
             activity: 20,
             max_text: 4096,
@@ -176,6 +178,18 @@ impl Options {
     /// Default: 800 milliseconds. Zero takes this protection away: it is only for tests.
     pub fn yes_after(mut self, time: Duration) -> Self {
         self.yes_after = time;
+        self
+    }
+    /// While no window or console of the app is open, an MCP program that knows how can ask the person in
+    /// the chat. A yes is good for that one call. Default: no.
+    ///
+    /// The yes is then whatever that program says. Anything that can start programs on this computer,
+    /// also an assistant with a command line, can start your app, pass for a chat and answer yes, and a
+    /// chat can be set up to answer by itself. So this avoids mistakes; it does not protect. Keep what
+    /// cannot be taken back in [`person_only`](crate::person_only) or
+    /// [`Request::only_in_app`](crate::Request::only_in_app). See `docs/chat.md`.
+    pub fn yes_in_chat(mut self, yes: bool) -> Self {
+        self.yes_in_chat = yes;
         self
     }
     /// Default: [`History::Fields`].

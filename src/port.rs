@@ -2,6 +2,7 @@ use crate::{
     Access, Action, Arg, Call, Desk, Fail, History, Options, Request, RevisionCheck, Session,
     State, Store,
     action::{Builtin, Run},
+    chat::Asking,
     desk::{Activity, HistoryEntry},
     diff::{self, Field},
     files::{Files, Undo},
@@ -233,7 +234,8 @@ impl<S: State + 'static> Port<S> {
             store: None,
         }
     }
-    /// The person's side. Only one can be open at a time; nothing can be asked while there is none.
+    /// The person's side. Only one can be open at a time; nothing can be asked while there is none,
+    /// except in the chat with [`Options::yes_in_chat`].
     /// If your data is in memory, see [`Desk::serve`].
     pub fn desk(&self) -> Result<Desk<S>, Fail> {
         Desk::open(self.clone())
@@ -251,6 +253,17 @@ impl<S: State + 'static> Port<S> {
         action: &str,
         args: Map<String, Value>,
     ) -> Result<Done, Fail> {
+        self.call_from(app, who, action, args, None)
+    }
+    /// The same, for a call that can ask in the chat.
+    pub(crate) fn call_from(
+        &self,
+        app: &mut S,
+        who: &Caller,
+        action: &str,
+        args: Map<String, Value>,
+        chat: Option<&Asking>,
+    ) -> Result<Done, Fail> {
         let i = &*self.inner;
         let found = i.actions.iter().find(|a| a.base.name == action);
         let mut told = false;
@@ -260,7 +273,7 @@ impl<S: State + 'static> Port<S> {
                 told = arrived;
                 r
             }
-            Some(a) => i.dispatch(app, who, a, args),
+            Some(a) => i.dispatch(app, who, a, args, chat),
             None => Err(Fail::new(
                 "unknown_action",
                 format!(
@@ -302,6 +315,7 @@ pub(crate) struct Job<'j> {
     pub revision: Option<&'j Value>,
     /// This is an undo: the entry with this id goes away once it is saved.
     pub undoing: Option<&'j RefCell<String>>,
+    pub chat: Option<&'j Asking>,
 }
 pub(crate) struct Outcome<R> {
     pub value: R,
@@ -366,6 +380,7 @@ impl<S: State + 'static> Inner<S> {
         who: &Caller,
         a: &Action<S>,
         args: Map<String, Value>,
+        chat: Option<&Asking>,
     ) -> Result<Done, Fail> {
         let name = a.base.name.as_str();
         let mut args = self.admit(who, a, args)?;
@@ -430,6 +445,7 @@ impl<S: State + 'static> Inner<S> {
             reason: &job_reason,
             revision: revision.as_ref(),
             undoing: None,
+            chat,
         };
         let done = |o: Outcome<Value>| Done {
             data: o.value,
@@ -586,6 +602,7 @@ impl<S: State + 'static> Inner<S> {
         let gate = Gate {
             files: &self.files,
             options: &self.options,
+            app: &self.name,
             action: job.action,
             args: job.args,
             shown: job.shown,
@@ -593,6 +610,8 @@ impl<S: State + 'static> Inner<S> {
             by: job.by,
             via: job.via,
             at_once: job.outside,
+            chat: job.chat,
+            in_chat: Cell::new(false),
             used: RefCell::default(),
             allowed: Cell::new(false),
         };
@@ -624,7 +643,7 @@ impl<S: State + 'static> Inner<S> {
                 if let Some(id) = &noted {
                     let _ = self.forget(id);
                 }
-                let _ = self.log(job, &[], Some("action_failed".into()));
+                let _ = self.log(job, &gate, &[], Some("action_failed".into()));
                 resume_unwind(panic);
             }
         };
@@ -644,7 +663,7 @@ impl<S: State + 'static> Inner<S> {
             Ok((v, f)) => (Ok(v), f, None),
             Err(e) => (Err(e.clone()), Vec::new(), Some(e.code.to_string())),
         };
-        let logged = self.log(job, &fields, error);
+        let logged = self.log(job, &gate, &fields, error);
         value.map(|value| Outcome {
             value,
             revision: self.revision(app),
@@ -738,7 +757,13 @@ impl<S: State + 'static> Inner<S> {
         self.files.save_undo(&list)
     }
 
-    fn log(&self, job: &Job<'_>, fields: &[Field], error: Option<String>) -> Result<(), Fail> {
+    fn log(
+        &self,
+        job: &Job<'_>,
+        gate: &Gate<'_>,
+        fields: &[Field],
+        error: Option<String>,
+    ) -> Result<(), Fail> {
         if self.options.history == History::Off {
             return Ok(());
         }
@@ -751,6 +776,10 @@ impl<S: State + 'static> Inner<S> {
             action: job.action.into(),
             fields: names(fields),
             error,
+            yes_in: gate
+                .allowed
+                .get()
+                .then(|| if gate.in_chat.get() { "chat" } else { "app" }.into()),
             args: all.then(|| job.shown.clone()),
             values: all.then(|| serde_json::to_value(fields).unwrap_or_default()),
         })

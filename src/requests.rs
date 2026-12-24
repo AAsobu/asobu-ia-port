@@ -1,4 +1,4 @@
-use crate::{Fail, Options, files::Files, util};
+use crate::{Fail, Options, chat::Asking, files::Files, util};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
@@ -9,6 +9,7 @@ pub struct Request {
     pub(crate) summary: String,
     pub(crate) details: Value,
     pub(crate) topic: Option<String>,
+    pub(crate) in_app: bool,
 }
 impl Request {
     /// One sentence: what will happen if they accept.
@@ -17,7 +18,14 @@ impl Request {
             summary: summary.into(),
             details: Value::Null,
             topic: None,
+            in_app: false,
         }
+    }
+    /// Never ask this in the chat, only in the app's own window or console. It only matters with
+    /// [`Options::yes_in_chat`](crate::Options::yes_in_chat).
+    pub fn only_in_app(mut self) -> Self {
+        self.in_app = true;
+        self
     }
     /// Exactly what it would affect, for the window to show. The permission is tied to it: if it
     /// changes, the person is asked again. It is kept in a file, so leave secrets out.
@@ -140,33 +148,37 @@ impl RequestInfo {
     /// details and the arguments. Characters that could hide or reorder the text are written out,
     /// like `\\u{202e}`.
     pub fn text(&self) -> String {
-        let mut out = util::visible(&self.summary);
-        // One line for each thing, always as JSON: a text with a line break inside cannot pass for
-        // another line.
-        match &self.details {
-            Value::Null => {}
-            Value::Array(l) => {
-                for v in l {
-                    out += &format!("\n- {}", util::visible(&v.to_string()));
-                }
-            }
-            Value::Object(o) => {
-                for (k, v) in o {
-                    let k = Value::from(k.as_str());
-                    out += &format!(
-                        "\n{}: {}",
-                        util::visible(&k.to_string()),
-                        util::visible(&v.to_string())
-                    );
-                }
-            }
-            v => out += &format!("\n{}", util::visible(&v.to_string())),
-        }
-        for (name, value) in &self.args {
-            out += &format!("\n{name}: {}", util::visible(&value.to_string()));
-        }
-        out
+        text(&self.summary, &self.details, &self.args)
     }
+}
+/// See [`RequestInfo::text`].
+pub(crate) fn text(summary: &str, details: &Value, args: &Map<String, Value>) -> String {
+    let mut out = util::visible(summary);
+    // One line for each thing, always as JSON: a text with a line break inside cannot pass for
+    // another line.
+    match details {
+        Value::Null => {}
+        Value::Array(l) => {
+            for v in l {
+                out += &format!("\n- {}", util::visible(&v.to_string()));
+            }
+        }
+        Value::Object(o) => {
+            for (k, v) in o {
+                let k = Value::from(k.as_str());
+                out += &format!(
+                    "\n{}: {}",
+                    util::visible(&k.to_string()),
+                    util::visible(&v.to_string())
+                );
+            }
+        }
+        v => out += &format!("\n{}", util::visible(&v.to_string())),
+    }
+    for (name, value) in args {
+        out += &format!("\n{name}: {}", util::visible(&value.to_string()));
+    }
+    out
 }
 
 /// The requests that count now, without the blocks.
@@ -322,6 +334,7 @@ pub(crate) fn answer(files: &Files, options: &Options, id: &str, yes: bool) -> R
 pub(crate) struct Gate<'a> {
     pub files: &'a Files,
     pub options: &'a Options,
+    pub app: &'a str,
     pub action: &'a str,
     pub args: &'a Map<String, Value>,
     pub shown: &'a Map<String, Value>,
@@ -330,6 +343,10 @@ pub(crate) struct Gate<'a> {
     pub via: &'a str,
     /// Spend a permission as soon as it is used: what follows cannot be taken back.
     pub at_once: bool,
+    /// If this call can ask in the chat when no window is open.
+    pub chat: Option<&'a Asking>,
+    /// The last yes came from the chat.
+    pub in_chat: Cell<bool>,
     pub used: RefCell<Vec<String>>,
     /// The person said yes to something in this call.
     pub allowed: Cell<bool>,
@@ -344,6 +361,24 @@ impl Gate<'_> {
             ));
         }
         if !self.files.window_open()? {
+            if let (Some(chat), false) = (self.chat, q.in_app) {
+                let yes = Cell::new(false);
+                let answer = chat.request(
+                    self.app,
+                    self.action,
+                    self.args,
+                    self.shown,
+                    self.reason,
+                    q,
+                    self.options,
+                    &yes,
+                );
+                if yes.get() {
+                    self.allowed.set(true);
+                    self.in_chat.set(true);
+                }
+                return answer;
+            }
             return Err(Fail::new(
                 "window_closed",
                 "Nothing was done. Only the person can allow this, and the app's window is closed. Ask them to open it, and call again.",

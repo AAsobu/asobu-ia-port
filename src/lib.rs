@@ -14,6 +14,7 @@
 #![warn(missing_docs)]
 
 mod action;
+mod chat;
 mod cli;
 mod console;
 mod desk;

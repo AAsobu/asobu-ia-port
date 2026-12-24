@@ -63,14 +63,14 @@ impl<S: State + 'static> Inner<S> {
         // from before it. So it looks again; and if it does not stop, the older mark is the one that
         // counts: at worst the same thing is told twice.
         let mut around = self.around(who)?;
-        let mut done = self.dispatch(app, who, a, Map::new())?;
+        let mut done = self.dispatch(app, who, a, Map::new(), None)?;
         for _ in 0..3 {
             let now = self.around(who)?;
             if now == around {
                 break;
             }
             around = now;
-            done = self.dispatch(app, who, a, Map::new())?;
+            done = self.dispatch(app, who, a, Map::new(), None)?;
         }
         let (answers, last_change, answered) = around;
         let mut still = done.data.clone();

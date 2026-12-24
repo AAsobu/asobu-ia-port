@@ -1,4 +1,10 @@
-use crate::{Caller, Connection, Port, State, action::Run, files::Presence, util};
+use crate::{
+    Caller, Connection, Port, State,
+    action::Run,
+    chat::{self, Chat},
+    files::Presence,
+    util,
+};
 use serde_json::{Map, Value, json};
 use std::io::{self, BufRead, Read, Write};
 
@@ -13,7 +19,8 @@ const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
 const TTL_MS: u64 = 60_000;
 
 /// One MCP conversation, without caring how the messages travel. It understands clients of revision
-/// 2026-07-28 and those from 2024-11-05 to 2025-11-25.
+/// 2026-07-28 and those from 2024-11-05 to 2025-11-25. Use one for each conversation: what the person
+/// answers in the chat counts for the session that asked.
 pub struct Session<S> {
     port: Port<S>,
     read_only: bool,
@@ -22,6 +29,7 @@ pub struct Session<S> {
     greeted: Option<Option<String>>,
     since: u64,
     presence: Option<Presence>,
+    chat: Chat,
 }
 struct Wrong(i64, String, Option<Value>);
 fn wrong(code: i64, message: impl Into<String>) -> Wrong {
@@ -38,6 +46,7 @@ impl<S: State + 'static> Session<S> {
             greeted: None,
             since: util::now(),
             presence: None,
+            chat: Chat::default(),
         };
         // Being on the list is only for show.
         s.presence = s.port.inner.files.connect(s.info(None)).ok();
@@ -140,11 +149,16 @@ impl<S: State + 'static> Session<S> {
                 json!({"tools": self.tools()})
             }
             "tools/list" => return Err(wrong(-32602, "There is only one page.")),
-            "tools/call" => self.tool(app, p, name.as_deref())?,
+            "tools/call" => {
+                let able = meta.and_then(|m| m.get(META_CAPABILITIES));
+                self.tool(app, p, name.as_deref(), modern && chat::able(able))?
+            }
             _ => return Err(wrong(-32601, "Unknown method.")),
         };
         if modern {
-            result["resultType"] = "complete".into();
+            if result.get("resultType").is_none() {
+                result["resultType"] = "complete".into();
+            }
             if method != "tools/call" {
                 result["ttlMs"] = TTL_MS.into();
                 result["cacheScope"] = "private".into();
@@ -207,10 +221,11 @@ impl<S: State + 'static> Session<S> {
     }
 
     fn tool(
-        &self,
+        &mut self,
         app: &mut S,
         p: &Map<String, Value>,
         client: Option<&str>,
+        able: bool,
     ) -> Result<Value, Wrong> {
         let name = p
             .get("name")
@@ -221,14 +236,23 @@ impl<S: State + 'static> Session<S> {
             Some(Value::Object(a)) => a.clone(),
             Some(_) => return Err(wrong(-32602, "`arguments` has to be an object.")),
         };
-        let r = self.port.call(
-            app,
-            &Caller::new(client, "mcp")
-                .read_only(self.read_only)
-                .can_wait(self.can_wait),
-            name,
-            args,
-        );
+        let who = Caller::new(client, "mcp")
+            .read_only(self.read_only)
+            .can_wait(self.can_wait);
+        let o = &self.port.inner.options;
+        let r = if o.yes_in_chat && !self.read_only {
+            let lasts = o.permission_lasts;
+            let asking = self.chat.call(able, lasts, name, &args, p);
+            let r = self
+                .port
+                .call_from(app, &who, name, args.clone(), Some(&asking));
+            if let Some(question) = self.chat.ask(asking, name, args, r.as_ref().err()) {
+                return Ok(question);
+            }
+            r
+        } else {
+            self.port.call(app, &who, name, args)
+        };
         if let Err(e) = &r
             && e.code == "unknown_action"
         {

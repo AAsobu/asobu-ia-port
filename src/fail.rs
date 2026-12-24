@@ -5,7 +5,7 @@ use std::{borrow::Cow, fmt};
 /// Codes used by this crate: `unknown_action`, `unknown_argument`, `missing_argument`,
 /// `invalid_argument`, `person_only`, `read_only_connection`, `not_allowed`, `revision_changed`,
 /// `revision_needed`, `no_revision`, `busy`, `needs_person`, `rejected_by_person`, `window_closed`,
-/// `window_open`, `too_many_requests`, `stale_request`, `too_soon`, `blocked`, `no_such_block`, `too_many_blocks`, `cannot_undo`, `cannot_save`, `nothing_to_undo`,
+/// `window_open`, `too_many_requests`, `stale_request`, `too_soon`, `blocked`, `no_such_block`, `too_many_blocks`, `cannot_ask`, `not_answered`, `cannot_undo`, `cannot_save`, `nothing_to_undo`,
 /// `changed_since`, `holds_secret`, `invalid_setup`, `bad_file` and `io_error`. With the data in
 /// memory, also `window_not_answering`, `window_cut`, `still_running`, `no_such_call`,
 /// `not_known`, `action_failed`, `secret_not_carried` and `other_version`. From [`Console`](crate::Console),

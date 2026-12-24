@@ -60,6 +60,10 @@ pub struct HistoryEntry {
     pub fields: Vec<String>,
     /// The code of the failure, if it failed.
     pub error: Option<String>,
+    /// If it needed the person's yes and had it, where they gave it: `app`, or `chat` with
+    /// [`Options::yes_in_chat`](crate::Options::yes_in_chat).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yes_in: Option<String>,
     /// Only with [`History::Values`](crate::History::Values).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<Map<String, Value>>,
@@ -356,5 +360,6 @@ fn person<'j>(action: &'j str, none: &'j Map<String, Value>) -> Job<'j> {
         reason: "",
         revision: None,
         undoing: None,
+        chat: None,
     }
 }

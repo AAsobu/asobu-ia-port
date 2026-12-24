@@ -73,6 +73,8 @@ const KNOWN: &[&str] = &[
     "rejected_by_person",
     "window_closed",
     "too_many_requests",
+    "cannot_ask",
+    "not_answered",
     "stale_request",
     "cannot_undo",
     "cannot_save",
