@@ -1,5 +1,5 @@
 use crate::{
-    Answer, Fail, Port, RequestInfo, State,
+    Answer, Block, Fail, Port, RequestInfo, State,
     files::Lock,
     mailbox::{NOT_KNOWN, Serving},
     port::Job,
@@ -194,12 +194,11 @@ impl<S: State + 'static> Desk<S> {
     }
     fn list(&self) -> Result<Vec<RequestInfo>, Fail> {
         let i = &self.port.inner;
-        let list = requests::valid(&i.files, &i.options)?;
-        if i.files.requests()?.len() == list.len() {
-            return Ok(list);
+        if !requests::untidy(&i.files, &i.options)? {
+            return requests::valid(&i.files, &i.options);
         }
         let _lock = i.files.lock()?;
-        requests::tidy(&i.files, &i.options)
+        requests::tidied(&i.files, &i.options)
     }
     /// The person says yes, once, to exactly what this request shows. It fails with `too_soon`, and
     /// nothing changes, if the requests were not on the screen for long enough. See
@@ -233,6 +232,43 @@ impl<S: State + 'static> Desk<S> {
         // Also for what was pressed while this waited for the lock.
         self.shown().1 = Instant::now();
         done
+    }
+
+    /// The person says no to everything that this action asks, or only about one topic, until this window
+    /// closes: they are not asked again. It takes back a yes that was not used. What is not asked, such as
+    /// a plain `change`, goes on as always.
+    ///
+    /// For a button next to a request: `desk.block(&r.action, r.topic.as_deref())`. Fails with
+    /// `unknown_action` if nothing is called like that.
+    pub fn block(&self, action: &str, topic: Option<&str>) -> Result<(), Fail> {
+        let i = &self.port.inner;
+        if !i
+            .actions
+            .iter()
+            .any(|a| a.base.name == action && a.changes())
+        {
+            return Err(Fail::new(
+                "unknown_action",
+                format!(
+                    "No action that can ask is called `{}`.",
+                    crate::visible(action)
+                ),
+            ));
+        }
+        let _lock = i.files.lock()?;
+        requests::block(&i.files, &i.options, action, topic)
+    }
+    /// What is blocked, oldest first. Show it, so that the person can take it back.
+    pub fn blocked(&self) -> Result<Vec<Block>, Fail> {
+        let i = &self.port.inner;
+        requests::blocks(&i.files, &i.options)
+    }
+    /// Takes one back, by its `id`: from then on the assistants can ask again. It never becomes a yes, and
+    /// what the person refused one by one stays refused.
+    pub fn unblock(&self, id: &str) -> Result<(), Fail> {
+        let i = &self.port.inner;
+        let _lock = i.files.lock()?;
+        requests::unblock(&i.files, &i.options, id)
     }
 
     /// What can be undone, oldest first.

@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 pub struct Request {
     pub(crate) summary: String,
     pub(crate) details: Value,
+    pub(crate) topic: Option<String>,
 }
 impl Request {
     /// One sentence: what will happen if they accept.
@@ -15,12 +16,20 @@ impl Request {
         Self {
             summary: summary.into(),
             details: Value::Null,
+            topic: None,
         }
     }
     /// Exactly what it would affect, for the window to show. The permission is tied to it: if it
     /// changes, the person is asked again. It is kept in a file, so leave secrets out.
     pub fn details(mut self, details: Value) -> Self {
         self.details = details;
+        self
+    }
+    /// What it is about, such as the name of a profile, so that the person can say no to all of it with
+    /// [`Desk::block`](crate::Desk::block). Take it from your data, after checking the arguments: with a
+    /// text that the assistant can write in more than one way, it could get around the no.
+    pub fn topic(mut self, topic: impl AsRef<str>) -> Self {
+        self.topic = Some(util::visible(topic.as_ref()));
         self
     }
 }
@@ -45,6 +54,9 @@ pub struct RequestInfo {
     pub id: String,
     /// The action that asked.
     pub action: String,
+    /// What it is about, if the app said so. It is safe to print.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
     /// What will happen.
     pub summary: String,
     /// What it would affect.
@@ -68,9 +80,29 @@ pub struct RequestInfo {
     pub asked_at: u64,
     #[serde(default)]
     answered_at: u64,
+    /// The no to everything that said no to this one. If it is the `id` of this one, this is that no and
+    /// not a request: it is kept in the same list, as a no, so that whatever reads it finds a no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blocked_by: Option<String>,
     /// Covers the secret arguments too, without holding them.
     mark: String,
 }
+
+/// A no to everything an action asks, or to one topic of it. See [`Desk::block`](crate::Desk::block).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Block {
+    /// For [`Desk::unblock`](crate::Desk::unblock).
+    pub id: String,
+    /// The action that is not asked about any more.
+    pub action: String,
+    /// Only about this. `None`: about anything.
+    pub topic: Option<String>,
+    /// Since when, in seconds since 1970 (UTC).
+    pub at: u64,
+}
+/// More than a person would ever say.
+const BLOCKS_MAX: usize = 100;
 
 /// Enough for the assistants of one person. Whoever does not fit can still call again.
 const ALSO_MAX: usize = 16;
@@ -85,6 +117,15 @@ impl RequestInfo {
             }
         }
         l
+    }
+    fn is_block(&self) -> bool {
+        self.blocked_by.as_ref() == Some(&self.id)
+    }
+    /// Whether this is a no to everything like that.
+    fn blocks(&self, action: &str, topic: Option<&str>) -> bool {
+        self.is_block()
+            && self.action == action
+            && (self.topic.is_none() || self.topic.as_deref() == topic)
     }
     /// Whether this caller asked for it. A list from before does not say by which way.
     pub(crate) fn is_by(&self, by: &str, via: &str) -> bool {
@@ -124,8 +165,15 @@ impl RequestInfo {
     }
 }
 
-/// The list belongs to the window that is open: opening one starts it empty.
+/// The requests that count now, without the blocks.
 pub(crate) fn valid(files: &Files, options: &Options) -> Result<Vec<RequestInfo>, Fail> {
+    let mut list = all(files, options)?;
+    list.retain(|r| !r.is_block());
+    Ok(list)
+}
+
+/// The list belongs to the window that is open: opening one starts it empty.
+fn all(files: &Files, options: &Options) -> Result<Vec<RequestInfo>, Fail> {
     if !files.window_open()? {
         return Ok(Vec::new());
     }
@@ -146,21 +194,116 @@ pub(crate) fn valid(files: &Files, options: &Options) -> Result<Vec<RequestInfo>
 
 /// The same, and what is not valid is gone for good: the clock could come back to where it was.
 /// Called with the lock held.
-pub(crate) fn tidy(files: &Files, options: &Options) -> Result<Vec<RequestInfo>, Fail> {
-    let list = valid(files, options)?;
+fn tidy(files: &Files, options: &Options) -> Result<Vec<RequestInfo>, Fail> {
+    let list = all(files, options)?;
     if files.requests()?.len() != list.len() {
         files.save_requests(&list)?;
     }
     Ok(list)
 }
 
+/// Whether [`tidy`] has something to do.
+pub(crate) fn untidy(files: &Files, options: &Options) -> Result<bool, Fail> {
+    Ok(files.requests()?.len() != all(files, options)?.len())
+}
+/// Called with the lock held.
+pub(crate) fn tidied(files: &Files, options: &Options) -> Result<Vec<RequestInfo>, Fail> {
+    tidy(files, options)?;
+    valid(files, options)
+}
+
+/// Everything that was asked and answered ends, but not what the person never wants to be asked.
+pub(crate) fn end_answers(files: &Files) -> Result<(), Fail> {
+    let mut list = files.requests()?;
+    list.retain(RequestInfo::is_block);
+    files.save_requests(&list)
+}
+
+pub(crate) fn blocks(files: &Files, options: &Options) -> Result<Vec<Block>, Fail> {
+    let list = all(files, options)?.into_iter().filter(|r| r.is_block());
+    Ok(list
+        .map(|r| Block {
+            id: r.id,
+            action: r.action,
+            topic: r.topic,
+            at: r.asked_at,
+        })
+        .collect())
+}
+
+/// Called with the lock held.
+pub(crate) fn block(
+    files: &Files,
+    options: &Options,
+    action: &str,
+    topic: Option<&str>,
+) -> Result<(), Fail> {
+    let (mut list, topic) = (tidy(files, options)?, topic.map(util::visible));
+    let same = |r: &RequestInfo| r.is_block() && r.action == action && r.topic == topic;
+    if list.iter().any(same) {
+        return Ok(());
+    }
+    if list.iter().filter(|r| r.is_block()).count() >= BLOCKS_MAX {
+        return Err(Fail::new(
+            "too_many_blocks",
+            "Too many things are blocked already. Remove one first.",
+        ));
+    }
+    let (id, now) = (util::random_id(), util::now());
+    let new = RequestInfo {
+        id: id.clone(),
+        action: action.into(),
+        topic,
+        summary: "The person does not want to be asked about this.".into(),
+        details: Value::Null,
+        args: Map::new(),
+        reason: String::new(),
+        by: String::new(),
+        via: String::new(),
+        also: Vec::new(),
+        answer: Answer::Rejected,
+        asked_at: now,
+        answered_at: now,
+        blocked_by: Some(id.clone()),
+        mark: String::new(),
+    };
+    for r in &mut list {
+        if r.answer != Answer::Rejected && new.blocks(&r.action, r.topic.as_deref()) {
+            r.answer = Answer::Rejected;
+            r.answered_at = now;
+            r.blocked_by = Some(id.clone());
+        }
+    }
+    list.push(new);
+    files.save_requests(&list)
+}
+
+/// What it said no to can be asked again. It gives no yes. Called with the lock held.
+pub(crate) fn unblock(files: &Files, options: &Options, id: &str) -> Result<(), Fail> {
+    let mut list = tidy(files, options)?;
+    if !list.iter().any(|r| r.is_block() && r.id == id) {
+        return Err(Fail::new("no_such_block", "That is not blocked any more."));
+    }
+    list.retain(|r| r.blocked_by.as_deref() != Some(id));
+    files.save_requests(&list)
+}
+
 /// The person's answer. Called with the lock held.
 pub(crate) fn answer(files: &Files, options: &Options, id: &str, yes: bool) -> Result<(), Fail> {
     let mut list = tidy(files, options)?;
-    let r = list
-        .iter_mut()
-        .find(|r| r.id == id)
+    let p = list
+        .iter()
+        .position(|r| r.id == id && !r.is_block())
         .ok_or_else(|| Fail::new("stale_request", "That request is not there any more."))?;
+    let blocked = |r: &RequestInfo| r.blocks(&list[p].action, list[p].topic.as_deref());
+    if yes && list.iter().any(blocked) {
+        return Err(Fail::new(
+            "blocked",
+            "You said that you do not want to be asked about this. Remove that first.",
+        ));
+    }
+    let r = &mut list[p];
+    r.blocked_by = None;
     r.answer = if yes {
         Answer::Accepted
     } else {
@@ -206,8 +349,17 @@ impl Gate<'_> {
             &json!([self.action, self.args, q.summary, q.details]),
         );
         let mut list = tidy(self.files, self.options)?;
+        // Before any yes: this no is the last word.
+        if list
+            .iter()
+            .any(|r| r.blocks(self.action, q.topic.as_deref()))
+        {
+            return Ok(Answer::Rejected);
+        }
         let same = |r: &&RequestInfo| {
-            r.mark == mark
+            !r.is_block()
+                && r.mark == mark
+                && r.topic == q.topic
                 && r.action == self.action
                 && r.summary == q.summary
                 && r.details == q.details
@@ -240,6 +392,7 @@ impl Gate<'_> {
         list.push(RequestInfo {
             id: util::random_id(),
             action: self.action.into(),
+            topic: q.topic,
             summary: q.summary,
             details: q.details,
             args: self.shown.clone(),
@@ -250,6 +403,7 @@ impl Gate<'_> {
             answer: Answer::Pending,
             asked_at: util::now(),
             answered_at: 0,
+            blocked_by: None,
             mark,
         });
         self.files.save_requests(&list)?;

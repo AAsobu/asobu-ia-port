@@ -105,7 +105,9 @@ fn main() -> ExitCode {
 }
 
 fn person(desk: &Desk<App>, app: &mut App) -> Result<(), Fail> {
-    println!("add TITLE | undo | yes ID | no ID | erase | quit. Enter alone: look again.");
+    println!(
+        "add TITLE | undo | yes ID | no ID | never ID | again ID | erase | quit. Enter alone: look again."
+    );
     let mut seen = Mark::default();
     loop {
         if desk.changed_since(&mut seen) {
@@ -125,6 +127,9 @@ fn person(desk: &Desk<App>, app: &mut App) -> Result<(), Fail> {
         for r in desk.requests()? {
             println!("{:?} {} (it says: \"{}\")", r.answer, r.id, r.reason);
             println!("    {}", r.text().replace('\n', "\n    "));
+        }
+        for b in desk.blocked()? {
+            println!("Never asked: {} {}", b.id, b.action);
         }
         print!("> ");
         stdout().flush()?;
@@ -150,6 +155,14 @@ fn person(desk: &Desk<App>, app: &mut App) -> Result<(), Fail> {
             "undo" => desk.undo(app, None).map(|_| ()),
             "yes" => desk.accept(rest),
             "no" => desk.reject(rest),
+            // No to this and to everything else that the same action asks.
+            "never" => desk
+                .requests()
+                .and_then(|l| match l.iter().find(|r| r.id == rest) {
+                    Some(r) => desk.block(&r.action, None),
+                    None => Err(Fail::new("stale_request", "That request is not there.")),
+                }),
+            "again" => desk.unblock(rest),
             _ => Err(Fail::new("unknown", "I do not know that word.")),
         };
         if let Err(e) = done {

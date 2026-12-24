@@ -1092,3 +1092,49 @@ fn a_strange_answer_of_the_window_is_an_error_and_not_a_crash() {
     let old = r#"{"ok":true,"data":{},"mark":"m"}"#;
     assert_eq!(answer(old).unwrap()["answered"], json!([]));
 }
+
+/// Opening another document ends every yes, but not what the person never wants to be asked.
+#[test]
+fn a_no_to_everything_outlives_the_document() {
+    let r = Rig::new("blocked");
+    let p = Port::new("t", "1", &r.dir)
+        .options(options())
+        .action(change("swap", "").run(|s: &mut Own, _| {
+            *s = Own(2, 0);
+            Ok(json!({}))
+        }))
+        .action(ask("up", "").run(|_: &mut Own, _| Ok(json!({}))))
+        .action(ask("down", "").run(|_: &mut Own, _| Ok(json!({}))))
+        .build()
+        .unwrap();
+    let (desk, mut a) = (p.desk().unwrap(), Own(1, 0));
+    desk.serve(&mut a).unwrap();
+    let mut run = |action: &str| {
+        let who = Caller::new(None, "test");
+        let code = p
+            .call(&mut a, &who, action, Map::new())
+            .err()
+            .map(|e| e.code);
+        desk.serve(&mut a).unwrap();
+        code.unwrap_or_default()
+    };
+    desk.block("up", None).unwrap();
+    assert_eq!(run("down"), "needs_person");
+    desk.accept(&desk.requests().unwrap()[0].id).unwrap();
+    assert_eq!(run("swap"), "");
+    assert_eq!(
+        run("down"),
+        "needs_person",
+        "that yes was for the other one"
+    );
+    assert_eq!(run("up"), "rejected_by_person");
+
+    // It has its own limit.
+    for n in 1..100 {
+        desk.block("down", Some(&n.to_string())).unwrap();
+    }
+    let e = desk.block("down", None).unwrap_err();
+    assert_eq!(e.code, "too_many_blocks");
+    let l = desk.blocked().unwrap();
+    assert_eq!((l.len(), l[1].topic.as_deref()), (100, Some("1")));
+}

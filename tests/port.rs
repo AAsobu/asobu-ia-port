@@ -721,6 +721,125 @@ fn what_cannot_be_done_is_refused_before_asking() {
     assert_eq!(code(&p, &mut a, "drop", why), "no_such_item");
 }
 
+/// A small change made another request, so a no was only for that exact one.
+#[test]
+fn a_no_to_everything_like_that() {
+    let r = Rig::new("blocked");
+    let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
+        .options(options().max_requests(2))
+        .action(
+            ask("use", "")
+                .arg(Arg::text("name").required())
+                .arg(Arg::integer("n"))
+                .request(|_: &App, c| {
+                    let name = c.text("name")?.to_lowercase();
+                    Ok(Request::new("Use it").topic(name))
+                })
+                .run(|a: &mut App, c| {
+                    a.name = c.text("name")?.into();
+                    Ok(json!({}))
+                }),
+        )
+        .action(change("bump", "").run(|a: &mut App, _| {
+            a.count += 1;
+            Ok(json!({}))
+        }))
+        .build()
+        .unwrap();
+    let (mut a, file) = (r.app(), r.dir.join("port/requests.json"));
+    let desk = p.desk().unwrap();
+    let go =
+        |a: &mut App, name: &str, n: u64| code_or_ok(&p, a, "use", json!({"name": name, "n": n}));
+    let id = |n: usize| desk.requests().unwrap()[n].id.clone();
+
+    // One by one, another number is another request.
+    assert_eq!(go(&mut a, "night", 1), "needs_person");
+    desk.reject(&id(0)).unwrap();
+    assert_eq!(go(&mut a, "night", 1), "rejected_by_person");
+    assert_eq!(go(&mut a, "night", 2), "needs_person");
+    desk.accept(&id(1)).unwrap();
+
+    // It takes back the yes, and stays for whatever comes.
+    let q = desk.requests().unwrap().remove(1);
+    assert_eq!(q.topic.as_deref(), Some("night"));
+    desk.block(&q.action, q.topic.as_deref()).unwrap();
+    desk.block(&q.action, q.topic.as_deref()).unwrap();
+    for n in 1..6 {
+        assert_eq!(go(&mut a, "Night", n), "rejected_by_person");
+        assert_eq!(go(&mut a, "night", n), "rejected_by_person");
+    }
+    assert_eq!(desk.requests().unwrap().len(), 2, "it is not a request");
+    assert_eq!(desk.accept(&q.id).unwrap_err().code, "blocked");
+    let b = desk.blocked().unwrap();
+    assert_eq!((b.len(), b[0].action.as_str()), (1, "use"));
+    assert_eq!(desk.accept(&b[0].id).unwrap_err().code, "stale_request");
+    // Whatever reads the file finds only a no.
+    let l: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert!(
+        l.as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["answer"] == "rejected")
+    );
+
+    // The rest goes on, and it takes no place among those that wait.
+    ok(&p, &mut a, "bump", json!({}));
+    assert_eq!(go(&mut a, "day", 1), "needs_person");
+    assert_eq!(go(&mut a, "dusk", 1), "needs_person");
+    assert_eq!(go(&mut a, "dawn", 1), "too_many_requests");
+    assert_eq!(go(&mut a, "night", 9), "rejected_by_person");
+
+    // Taking it back only lets them ask. What was refused by itself stays refused.
+    desk.unblock(&b[0].id).unwrap();
+    assert_eq!(desk.unblock(&b[0].id).unwrap_err().code, "no_such_block");
+    for r in desk.requests().unwrap() {
+        if r.answer == Answer::Pending {
+            desk.reject(&r.id).unwrap();
+        }
+    }
+    assert_eq!(go(&mut a, "night", 1), "rejected_by_person");
+    assert_eq!(go(&mut a, "night", 2), "needs_person");
+
+    // The whole action, whatever the topic. An assistant has no way to see it as anything but a no.
+    desk.block("use", None).unwrap();
+    assert_eq!(go(&mut a, "new", 1), "rejected_by_person");
+    for name in ["block", "unblock", "blocked"] {
+        assert_eq!(code(&p, &mut a, name, json!({})), "unknown_action");
+    }
+    for name in ["nothing", "status"] {
+        assert_eq!(desk.block(name, None).unwrap_err().code, "unknown_action");
+    }
+    // It ends with the window.
+    drop(desk);
+    let desk = p.desk().unwrap();
+    assert!(desk.blocked().unwrap().is_empty());
+    assert_eq!(go(&mut a, "new", 1), "needs_person");
+}
+fn code_or_ok(p: &Port<App>, a: &mut App, action: &str, v: Value) -> String {
+    match try_call(p, a, action, v) {
+        Ok(_) => "ok".into(),
+        Err(e) => e,
+    }
+}
+
+/// The way round: undoing brings back what was refused.
+#[test]
+fn a_no_to_undoing_is_only_about_that() {
+    let r = Rig::new("blocked_undo");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    ok(&p, &mut a, "add", json!({"item": "x"}));
+    assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+    yes(&desk);
+    ok(&p, &mut a, "wipe", json!({}));
+    desk.block("undo", Some("wipe")).unwrap();
+    assert_eq!(code(&p, &mut a, "undo", json!({})), "rejected_by_person");
+    assert!(desk.requests().unwrap().is_empty());
+    // The person can always do it.
+    desk.undo(&mut a, None).unwrap();
+    assert_eq!(a.items, ["x"]);
+}
+
 #[test]
 fn there_is_a_limit_of_requests() {
     let r = Rig::new("limit");
@@ -1396,8 +1515,7 @@ fn what_the_person_reads_has_one_line_for_each_thing() {
             .unwrap();
         let desk = p.desk().unwrap();
         assert_eq!(code(&p, &mut r.app(), "go", json!({})), "needs_person");
-        let text = desk.requests().unwrap()[0].text();
-        text
+        desk.requests().unwrap().remove(0).text()
     };
     assert_eq!(shown(json!(["a\n- b", "c"])), "Go\n- \"a\\n- b\"\n- \"c\"");
     let v = json!({"mods": ["x"], "a\u{202e}\nok": true});

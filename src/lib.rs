@@ -39,7 +39,7 @@ pub use mcp::Session;
 pub use memory::Memory;
 pub use options::{Access, Follow, History, Options, RevisionCheck};
 pub use port::{Builder, Caller, Done, Port};
-pub use requests::{Answer, Request, RequestInfo};
+pub use requests::{Answer, Block, Request, RequestInfo};
 pub use saved::Saved;
 pub use state::{Phase, Revision, State, Status};
 pub use store::Store;

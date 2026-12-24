@@ -634,7 +634,7 @@ impl<S: State + 'static> Inner<S> {
         }
         if self.still_here(id, app) && !back {
             // Another document, perhaps: a yes about the old one is not good for this one.
-            let _ = self.files.save_requests(&[]);
+            let _ = requests::end_answers(&self.files);
         }
         if let (Err(_), Some(id)) = (&r, &noted) {
             // It was never saved. If this fails too, undo finds out by itself.
@@ -824,7 +824,9 @@ impl<S: State + 'static> Inner<S> {
                     if !means.is_null() {
                         details["means"] = means;
                     }
-                    let q = Request::new(format!("Undo `{}`", list[p].action)).details(details);
+                    let q = Request::new(format!("Undo `{}`", list[p].action))
+                        .topic(&list[p].action)
+                        .details(details);
                     call.need_yes(q)?;
                 }
                 if let Some(c) = chosen {

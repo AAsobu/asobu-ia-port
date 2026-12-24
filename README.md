@@ -101,6 +101,7 @@ If your app already uses `ai` or `mcp` as its first argument, choose others with
 | Saving what the person does | `desk.change(&mut app, "add", \|app\| { ...; Ok(()) })`. The text is only a label for the history |
 | What is waiting | `desk.requests()`: show `r.text()` in full, and `r.reason` as the assistant's own words. `r.asked_by()` has the names of all who asked for exactly the same: one yes is good for one call, by any of them |
 | Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again. A yes counts only when the requests on the screen have been the same for 0.8 seconds; before that it fails with `too_soon`, so that a double click never accepts the next one. Draw the button by `desk.can_accept(&r.id)`. A no always counts |
+| Not being asked again | `desk.block(&r.action, r.topic.as_deref())` says no to everything an action asks, or to one topic of it, until the window closes. `desk.blocked()` lists it and `desk.unblock(&b.id)` takes it back: then it can be asked again, and it never becomes a yes |
 | Undo | `desk.undo(&mut app, None)` undoes the last change, by anyone. `desk.undo_list()` gives the ids for `Some(id)` |
 | What to draw | `desk.connections()`, `desk.activity()`, `desk.history(50)` |
 | When to draw again | `desk.changed_since(&mut mark)`, with `mark` starting as `Mark::default()` |
@@ -165,6 +166,7 @@ Both look at `status` once a second and hold no lock. What moves all the time, s
 - To refuse, return `Err(Fail::new("no_such_note", "There is no note 7."))`. The assistant sees both; choose any code. Nothing is saved.
 - To say exactly what an `ask` will do, put `.request(|app: &App, call| Ok(Request::new("Remove 3 notes").details(json!(app.notes))))` before `.run(...)`. `r.text()` shows both. If either changes before the assistant calls again, the person is asked again.
 - Check there too that it can be done, and return `Err(Fail::new("no_such_profile", "..."))` if not: the assistant gets it, and the person is never asked for something impossible. In a `change` that asks, do it before `call.need_yes(...)`.
+- `Request::new("...").topic("night")` says what it is about, so that the person can refuse all of it with one no, and not only that exact request. Take it from your own data, after checking the arguments: if it is a text that the assistant can write in several ways, it gets around the no.
 - `call.reason()` is why the assistant wants it, in its own words. Nobody checked them.
 
 ## Settings
