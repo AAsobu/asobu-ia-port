@@ -15,11 +15,11 @@ There is no network code and no helper program: the assistant starts your own ex
 
 ## Your app in 15 minutes
 
-**1. Add it.** There is no published version yet, so point to the folder:
+**1. Add it.** There is no published version yet, so put this repository beside your app:
 
 ```toml
 [dependencies]
-asobu-ia-port = { path = "../ia_port" }
+asobu-ia-port = { path = "../asobu-ia-port" }
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -92,14 +92,18 @@ That PowerShell also turns accents into `?` there. Written as `\u00e9`, they arr
 
 **4. Connect an assistant.** In its MCP settings, the command is your executable and the only argument is `mcp`. Add `--read-only` for a connection that can never change anything. If your app already uses `ai` or `mcp` for something else, see `start_words` in [Settings](#settings).
 
-**5. Give the person their side.** Call `port.desk()` once and keep it while your window is open, or for the whole loop of a console app. If another window of the app is open, it fails with `window_open`. Without a desk, `ask` actions can never run. Its type is `Desk<App>`, if you pass it around.
+**5. Give the person their side.** Call `port.desk()` once and keep it while your window is open. If another window of the app is open, it fails with `window_open`. Without a desk, `ask` actions can never run. Its type is `Desk<App>`, if you pass it around.
+
+**Without a window**, that side is already made: `port.desk()?.console().run(&mut app)?`. The person sees the requests in the terminal and types `yes 1`, `no 1`, `never 1` (no to everything that action asks), `allow 2` (takes that back), `undo` or `quit`. Show your state with `.show(...)`, add commands with `.command(...)` and change the texts with `.words(...)`: `cargo run --example todo` is a complete app. Your commands get the whole desk, which can also accept, so what they do with it is up to you. `run` fails with `no_person` outside a terminal, so nobody accepts through a pipe; an assistant that can use a whole terminal could still type there. `run_with`, for tests or a terminal of your own, does not check who is there.
+
+With a window, or to do it your way:
 
 | For | Use |
 |---|---|
 | Saving what the person does | `desk.change(&mut app, "add", \|app\| { ...; Ok(()) })`. The text is only a label for the history |
 | What is waiting | `desk.requests()`: show `r.text()` in full, and `r.reason` as the assistant's own words. `r.asked_by()` has the names of all who asked for exactly the same: one yes is good for one call, by any of them |
-| Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again |
-| Undo | `desk.undo(&mut app, None)` undoes the last change, by anyone. `desk.undo_list()` gives the ids for `Some(id)` |
+| Answering | `desk.accept(&r.id)` or `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again. After a no, asking exactly the same gives it `rejected_by_person` until the desk closes, and the person is not asked |
+| Undo | `desk.undo(&mut app, None)` undoes the last change, by anyone. It returns the names of the secret fields that it had to leave as they are, almost always none. `desk.undo_list()` gives the ids for `Some(id)` |
 | What to draw | `desk.connections()`, `desk.activity()`, `desk.history(50)` |
 | When to draw again | `desk.changed_since(&mut mark)`, with `mark` starting as `Mark::default()` |
 
@@ -112,8 +116,6 @@ Two rules keep your window and an assistant from overwriting each other:
 
 Text from an assistant can carry characters that hide or reorder what is around it, or that a console obeys. `r.text()`, `r.reason` and `r.by` are already safe; `r.reason` is empty if it gave none. Pass anything else through `asobu_ia_port::visible(...)` before showing it.
 
-`cargo run --example todo` is a complete app.
-
 ## The four kinds of action
 
 | | What happens |
@@ -121,7 +123,7 @@ Text from an assistant can carry characters that hide or reorder what is around 
 | `read` | Runs. Your code cannot change the state by accident |
 | `change` | Runs, is saved, and can be undone |
 | `ask` | Does nothing until the person accepts. Then the assistant calls again and it runs once. The yes is only for that action, those arguments and what was shown |
-| `person_only` | Never runs. The assistant is told to tell the person |
+| `person_only` | Never runs, so it takes no arguments. The assistant is told to tell the person, so say in its description where it is and what to choose |
 
 - `.outside_state()` is for things that do not live in your state, such as opening a program. There is no undo for them, so consider `ask`. They can ask the person only once.
 - To ask only sometimes, call `call.need_yes(Request::new("..."))?` inside a `change`, before doing anything.
@@ -255,9 +257,7 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 }
 ```
 
-**2. Call `desk.serve(&mut app)` often.** It does what the assistants asked for and returns. It never waits for them, but your actions run there: a slow one stops the window as a slow button would. For long work, start it, return at once, and let `status` tell how it goes. If `serve` fails, the folder could not be read or was busy just now: nothing is lost, so show it and go on. If you also use the port inside the window's own process, call `serve` once right after `port.desk()`: until then those calls fail.
-
-A console app that waits for the person to type cannot call `serve` meanwhile. Read the lines in another thread and send them through a channel; `on_call` can send a message to the same channel.
+**2. Call `desk.serve(&mut app)` often.** It does what the assistants asked for and returns. It never waits for them, but your actions run there: a slow one stops the window as a slow button would. For long work, start it, return at once, and let `status` tell how it goes. If `serve` fails, the folder could not be read or was busy just now: nothing is lost, so show it and go on. If you also use the port inside the window's own process, call `serve` once right after `port.desk()`: until then those calls fail. `desk.console()` does all this for you.
 
 **3. Change your data as always.** Assistants see direct changes the next time they look. Use `desk.change` for what should be in the history and can be undone. It is also safer: undo notices a direct change only if the value is now different, not if the person chose the same one again. If your type has fields with `#[serde(skip)]`, use `.keep(...)`, or undo empties them. There is nothing to `reload`.
 
