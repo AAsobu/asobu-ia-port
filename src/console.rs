@@ -40,6 +40,7 @@ const WORDS: &[(&str, &str)] = &[
     ("which_one", ""),
     ("stale_request", ""),
     ("too_soon", ""),
+    ("blocked", ""),
     ("no_such_block", ""),
     ("too_many_blocks", ""),
     ("nothing_to_undo", ""),
@@ -167,7 +168,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
     /// The commands are `yes`, `no`, `never`, `allow`, `undo` and `quit`. The rest is `number`, `look`,
     /// `connected`, `no_name`, `pending`, `accepted`, `rejected`, `asked_by`, `reason`, `not_asked`, `secret`
     /// `new_request` and `not_used`, and the message of a failure by its code: `unknown_command`, `which_one`,
-    /// `stale_request`, `too_soon`, `no_such_block`, `too_many_blocks`, `nothing_to_undo`,
+    /// `stale_request`, `too_soon`, `blocked`, `no_such_block`, `too_many_blocks`, `nothing_to_undo`,
     /// `changed_since`, `cannot_undo` and `busy`.
     pub fn words<A: Into<String>, B: Into<String>>(
         mut self,
@@ -425,7 +426,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
                         Answer::Accepted => "accepted",
                         Answer::Rejected => "rejected",
                     });
-                    writeln!(out, "[{n}] {answer}")?;
+                    say(out, "", &format!("[{n}] {answer}: {}", r.action))?;
                     for line in r.text().split('\n') {
                         say(out, "    ", line)?;
                     }

@@ -3305,7 +3305,7 @@ fn words_of_an_assistant_cannot_pass_for_the_console() {
         .run_with(&mut a, input, screen.clone())
         .unwrap();
     let s = screen.text();
-    let at = s.find("[1] WAITING FOR YOU\n    ").unwrap();
+    let at = s.find("[1] WAITING FOR YOU: wipe\n    ").unwrap();
     let lines: Vec<&str> = s[at..].lines().skip(1).collect();
     let by = lines.iter().position(|l| l.contains("asked by")).unwrap();
     assert_eq!(lines[by], r#"    asked by "a\"> b""#);
@@ -3724,4 +3724,23 @@ fn allowing_again_starts_the_pause_again() {
     desk.requests().unwrap();
     assert!(!desk.can_accept(&q.id));
     assert_eq!(desk.accept(&q.id).unwrap_err().code, "too_soon");
+}
+
+/// The help of an action can say little, and `never` is about the whole action.
+#[test]
+fn a_console_says_which_action_it_is() {
+    let r = Rig::new("console_action");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+    assert_eq!(code(&p, &mut a, "fire", json!({})), "needs_person");
+    let (input, screen) = typing(vec![typed("never 1"), typed("yes 1")]);
+    desk.console()
+        .words([("blocked", "Not while you say never.")])
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    assert!(s.contains("[1] WAITING FOR YOU: wipe\n"), "{s}");
+    assert!(s.contains("[2] WAITING FOR YOU: fire\n"), "{s}");
+    assert!(s.contains("Not while you say never."), "{s}");
 }
