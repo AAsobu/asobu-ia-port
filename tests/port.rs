@@ -651,6 +651,77 @@ fn a_yes_that_runs_out_starts_the_pause_again() {
 }
 
 #[test]
+fn what_cannot_be_done_is_refused_before_asking() {
+    let r = Rig::new("impossible");
+    let rule = |name: Option<&str>| match name {
+        Some("reader") => Access::ReadOnly,
+        _ => Access::All,
+    };
+    let looked = Arc::new(AtomicUsize::new(0));
+    let count = looked.clone();
+    let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
+        .options(options().access(rule))
+        .action(
+            ask("drop", "")
+                .arg(Arg::text("item").required())
+                .request(move |a: &App, c| {
+                    count.fetch_add(1, SeqCst);
+                    let item = c.text("item")?;
+                    if !a.items.iter().any(|i| i == item) {
+                        return Err(Fail::new("no_such_item", "It is not there."));
+                    }
+                    Ok(Request::new(format!("Drop it. {}", c.reason())))
+                })
+                .run(|a: &mut App, c| {
+                    let item = c.text("item")?;
+                    a.items.retain(|i| i != item);
+                    Ok(json!(c.reason()))
+                }),
+        )
+        .build()
+        .unwrap();
+    let (desk, mut a) = (p.desk().unwrap(), r.app());
+    let set = |a: &mut App, l: &[&str]| {
+        desk.change(a, "set", |a| {
+            a.items = l.iter().map(|i| i.to_string()).collect();
+            Ok(())
+        })
+        .unwrap();
+    };
+    set(&mut a, &["x"]);
+    assert_eq!(
+        code(&p, &mut a, "drop", json!({"item": "y"})),
+        "no_such_item"
+    );
+    assert!(desk.requests().unwrap().is_empty());
+
+    // Whoever may not do it does not get to look either.
+    let before = looked.load(SeqCst);
+    for who in [
+        Caller::new(Some("reader"), "test"),
+        Caller::new(Some("ai"), "test").read_only(true),
+    ] {
+        assert!(
+            p.call(&mut a, &who, "drop", args(json!({"item": "x"})))
+                .is_err()
+        );
+    }
+    assert_eq!(looked.load(SeqCst), before);
+
+    // A yes is not used up by what became impossible, and it is looked at again.
+    let why = json!({"item": "x", "reason": "old\u{202e}"});
+    assert_eq!(code(&p, &mut a, "drop", why.clone()), "needs_person");
+    let q = desk.requests().unwrap().remove(0);
+    assert!(q.summary.starts_with("Drop it. old") && !q.summary.contains('\u{202e}'));
+    desk.accept(&q.id).unwrap();
+    set(&mut a, &[]);
+    assert_eq!(code(&p, &mut a, "drop", why.clone()), "no_such_item");
+    set(&mut a, &["x"]);
+    ok(&p, &mut a, "drop", why.clone());
+    assert_eq!(code(&p, &mut a, "drop", why), "no_such_item");
+}
+
+#[test]
 fn there_is_a_limit_of_requests() {
     let r = Rig::new("limit");
     let (p, mut a) = (r.port_with(options().max_requests(2)), r.app());
@@ -1318,7 +1389,7 @@ fn what_the_person_reads_has_one_line_for_each_thing() {
         let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
             .action(
                 ask("go", "")
-                    .request(move |_: &App, _| Request::new("Go").details(details.clone()))
+                    .request(move |_: &App, _| Ok(Request::new("Go").details(details.clone())))
                     .run(|_, _| Ok(json!({}))),
             )
             .build()

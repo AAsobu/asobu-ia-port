@@ -66,7 +66,11 @@ fn port() -> Result<Port<App>, Fail> {
             ask("clear_done", "Removes the finished tasks.")
                 .request(|app: &App, _| {
                     let titles: Vec<&str> = app.tasks.iter().filter(|t| t.done).map(|t| t.title.as_str()).collect();
-                    Request::new(format!("Remove {} finished tasks", titles.len())).details(json!(titles))
+                    if titles.is_empty() {
+                        // The person is not asked for nothing.
+                        return Err(Fail::new("nothing_done", "No task is finished."));
+                    }
+                    Ok(Request::new(format!("Remove {} finished tasks", titles.len())).details(json!(titles)))
                 })
                 .run(|app: &mut App, _| {
                     let before = app.tasks.len();

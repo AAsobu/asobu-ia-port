@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 
 pub(crate) type ReadFn<S> = dyn Fn(&S, &Call<'_>) -> Result<Value, Fail> + Send + Sync;
 pub(crate) type ChangeFn<S> = dyn Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync;
-pub(crate) type AskFn<S> = dyn Fn(&S, &Call<'_>) -> Request + Send + Sync;
+pub(crate) type AskFn<S> = dyn Fn(&S, &Call<'_>) -> Result<Request, Fail> + Send + Sync;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
@@ -254,6 +254,11 @@ impl Call<'_> {
     /// The name the assistant gives. Not checked.
     pub fn by(&self) -> &str {
         self.by
+    }
+    /// Why, in the assistant's words, or empty. Nobody checked it: show it only as a quote. Invisible
+    /// characters are already gone. In an action that reads it is empty.
+    pub fn reason(&self) -> &str {
+        self.gate.map_or("", |g| g.reason)
     }
     /// Whether the person is doing this, in the window.
     pub fn is_person(&self) -> bool {
@@ -627,9 +632,13 @@ impl Change {
 impl Ask {
     /// What the person will see, besides the name of the action and its arguments. If it is
     /// different when the assistant calls again, the person is asked again.
+    ///
+    /// Return a failure for what cannot be done, such as a name that does not exist: the assistant
+    /// gets it and the person is never asked. It is checked again when the assistant calls after a
+    /// yes, and a failure then does not use the yes up.
     pub fn request<S>(
         self,
-        f: impl Fn(&S, &Call<'_>) -> Request + Send + Sync + 'static,
+        f: impl Fn(&S, &Call<'_>) -> Result<Request, Fail> + Send + Sync + 'static,
     ) -> Asked<S> {
         Asked(self.0, Box::new(f))
     }
@@ -639,7 +648,7 @@ impl Ask {
         f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
     ) -> Action<S> {
         let help = self.0.help.clone();
-        self.request(move |_: &S, _| Request::new(help.clone()))
+        self.request(move |_: &S, _| Ok(Request::new(help.clone())))
             .run(f)
     }
 }

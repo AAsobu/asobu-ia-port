@@ -161,7 +161,9 @@ Both look at `status` once a second and hold no lock. What moves all the time, s
 - Add `.required()`, `.secret()`, `.help("...")`, `.min(1)` and `.max(200)`. Limits are included, and count letters or items where it is not a number. They take whole numbers of up to 32 bits, or `f64`.
 - For an optional argument, `call.get("a")` gives `None` when it is missing, and the others fail with `missing_argument`.
 - To refuse, return `Err(Fail::new("no_such_note", "There is no note 7."))`. The assistant sees both; choose any code. Nothing is saved.
-- To say exactly what an `ask` will do, put `.request(|app: &App, call| Request::new("Remove 3 notes").details(json!(app.notes)))` before `.run(...)`. `r.text()` shows both. If either changes before the assistant calls again, the person is asked again.
+- To say exactly what an `ask` will do, put `.request(|app: &App, call| Ok(Request::new("Remove 3 notes").details(json!(app.notes))))` before `.run(...)`. `r.text()` shows both. If either changes before the assistant calls again, the person is asked again.
+- Check there too that it can be done, and return `Err(Fail::new("no_such_profile", "..."))` if not: the assistant gets it, and the person is never asked for something impossible. In a `change` that asks, do it before `call.need_yes(...)`.
+- `call.reason()` is why the assistant wants it, in its own words. Nobody checked them.
 
 ## Settings
 

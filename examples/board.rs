@@ -32,8 +32,11 @@ fn port() -> Result<Port<App>, Fail> {
         .action(
             ask("clear", "Removes every note.")
                 .request(|app: &App, _| {
-                    Request::new(format!("Remove {} notes", app.notes.len()))
-                        .details(json!(app.notes))
+                    if app.notes.is_empty() {
+                        return Err(Fail::new("no_notes", "There are no notes."));
+                    }
+                    Ok(Request::new(format!("Remove {} notes", app.notes.len()))
+                        .details(json!(app.notes)))
                 })
                 .run(|app: &mut App, _| {
                     app.notes.clear();

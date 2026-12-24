@@ -413,6 +413,11 @@ impl<S: State + 'static> Inner<S> {
         } else {
             None
         };
+        let job_reason = job_reason
+            .as_ref()
+            .and_then(Value::as_str)
+            .map(|r| util::clip(r, self.options.max_reason))
+            .unwrap_or_default();
         let shown = a.shown(&args);
         let job = Job {
             action: name,
@@ -422,10 +427,7 @@ impl<S: State + 'static> Inner<S> {
             outside: a.base.outside,
             args: &args,
             shown: &shown,
-            reason: job_reason
-                .as_ref()
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
+            reason: &job_reason,
             revision: revision.as_ref(),
             undoing: None,
         };
@@ -600,7 +602,8 @@ impl<S: State + 'static> Inner<S> {
             gate: Some(&gate),
         };
         if let Some(ask) = ask {
-            let q: Request = ask(app, &call);
+            // A failure here is about something that cannot be done: the person is not asked.
+            let q: Request = ask(app, &call)?;
             call.need_yes(q)?;
         }
 
