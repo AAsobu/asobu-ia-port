@@ -6,7 +6,9 @@ use std::{borrow::Cow, fmt};
 /// `invalid_argument`, `person_only`, `read_only_connection`, `not_allowed`, `revision_changed`,
 /// `revision_needed`, `no_revision`, `busy`, `needs_person`, `rejected_by_person`, `window_closed`,
 /// `window_open`, `too_many_requests`, `stale_request`, `cannot_undo`, `cannot_save`, `nothing_to_undo`,
-/// `changed_since`, `holds_secret`, `invalid_setup`, `bad_file` and `io_error`. Add your own.
+/// `changed_since`, `holds_secret`, `invalid_setup`, `bad_file` and `io_error`. With the data in
+/// memory, also `window_not_answering`, `window_cut`, `still_running`, `no_such_call`,
+/// `not_known`, `action_failed`, `secret_not_carried` and `other_version`. Add your own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Fail {

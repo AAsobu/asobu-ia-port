@@ -1,6 +1,6 @@
 use crate::{
     Caller, Connection, Fail, Port, State,
-    action::Builtin,
+    action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
     port::{Done, Inner},
@@ -15,37 +15,72 @@ use std::{
 
 /// What `status` said at one moment.
 pub(crate) struct Look {
-    done: Done,
+    pub done: Done,
     /// Different when anything but the quiet data is.
-    mark: String,
+    pub mark: String,
     quiet: Value,
 }
 
+impl Look {
+    pub fn new(done: Done, mark: String) -> Self {
+        let quiet = done.data.get("quiet").cloned().unwrap_or_default();
+        Self { done, mark, quiet }
+    }
+}
+
 impl<S: State + 'static> Inner<S> {
-    fn look(&self, app: &mut S, who: &Caller) -> Result<Look, Fail> {
-        let status = Builtin::Status.name();
-        let a = self
-            .actions
-            .iter()
-            .find(|a| a.base.name == status)
-            .ok_or_else(|| Fail::new("unknown_action", "There is no `status`."))?;
-        let done = self.dispatch(app, who, a, Map::new())?;
+    /// An app can have a `status` of its own, and not only for reading: that one is not run to look.
+    fn looks_with(&self) -> Option<&Action<S>> {
+        self.actions.iter().find(|a| {
+            a.base.name == Builtin::Status.name()
+                && matches!(a.run, Run::Read(_) | Run::Builtin(_))
+                && a.check(Map::new(), &self.options).is_ok()
+        })
+    }
+    pub(crate) fn look(&self, app: &mut S, who: &Caller) -> Result<Look, Fail> {
+        let included = Action::builtin(Builtin::Status);
+        let a = self.looks_with().unwrap_or(&included);
+        self.admit(who, a, Map::new())?;
+        if self.away(app) {
+            return self.far_look(who);
+        }
+        // If something moves between the two, it would say that there is a change and give the status
+        // from before it. So it looks again; and if it does not stop, the older mark is the one that
+        // counts: at worst the same thing is told twice.
+        let mut around = self.around()?;
+        let mut done = self.dispatch(app, who, a, Map::new())?;
+        for _ in 0..3 {
+            let now = self.around()?;
+            if now == around {
+                break;
+            }
+            around = now;
+            done = self.dispatch(app, who, a, Map::new())?;
+        }
+        let (answers, last_change) = around;
         let mut still = done.data.clone();
-        let quiet = still
-            .as_object_mut()
-            .and_then(|m| m.remove("quiet"))
-            .unwrap_or_default();
+        if let Some(m) = still.as_object_mut() {
+            m.remove("quiet");
+        }
         let revision = done.revision.clone().or_else(|| {
             // Not offered to the assistant, but it still tells one state from another.
-            self.current(app).map(|r| r.json())
+            self.current(app)
+                .map(|r| r.json())
+                .or_else(|| last_change.map(Value::from))
         });
-        // One answered while another arrives: the number waiting would be the same.
-        let answers: Vec<Value> = requests::valid(&self.files, &self.options)?
+        let mark = util::mark(self.files.key(), &json!([still, revision, answers]));
+        Ok(Look::new(done, mark))
+    }
+
+    /// What can change without this process doing anything: the answers of the person, and the last
+    /// change that was saved. The number waiting is not enough: one can be answered while another
+    /// arrives.
+    fn around(&self) -> Result<(Vec<Value>, Option<String>), Fail> {
+        let answers = requests::valid(&self.files, &self.options)?
             .iter()
             .map(|r| json!([r.id, r.answer]))
             .collect();
-        let mark = util::mark(self.files.key(), &json!([still, revision, answers]));
-        Ok(Look { done, mark, quiet })
+        Ok((answers, self.files.last_change()))
     }
 
     /// Answers as soon as something is not as it was, or when the time is over. Holds no lock.
@@ -56,7 +91,14 @@ impl<S: State + 'static> Inner<S> {
         args: &Map<String, Value>,
     ) -> Result<Done, Fail> {
         let seconds = args.get("seconds").and_then(Value::as_u64);
-        let end = Instant::now() + Duration::from_secs(seconds.unwrap_or(WAIT_DEFAULT));
+        // The window itself never waits: it would stop.
+        let window = S::in_memory() && !self.away(app);
+        let seconds = if who.can_wait && !window {
+            seconds.unwrap_or(WAIT_DEFAULT)
+        } else {
+            0
+        };
+        let end = Instant::now() + Duration::from_secs(seconds);
         let mut now = self.look(app, who)?;
         let since = match args.get("since").and_then(Value::as_str) {
             Some(s) => s.to_owned(),
@@ -92,8 +134,10 @@ impl<S: State + 'static> Port<S> {
     ) -> io::Result<bool> {
         let i = &*self.inner;
         let times: &Follow = &i.options.follow;
-        let who = &who.clone().read_only(true);
-        let first = seconds(args, times.longest).and_then(|t| Ok((t, i.look(app, who)?)));
+        let included = Action::builtin(Builtin::Status);
+        let status = i.looks_with().unwrap_or(&included);
+        let first =
+            seconds(args, times.longest).and_then(|t| i.admit(who, status, Map::new()).map(|_| t));
         let entry = Activity {
             at: util::now(),
             by: who.shown().into(),
@@ -104,7 +148,7 @@ impl<S: State + 'static> Port<S> {
         };
         // Only for show, like being on the list of who is connected.
         let _ = i.files.log_activity(entry, i.options.activity);
-        let (time, mut seen) = match first {
+        let time = match first {
             Ok(x) => x,
             Err(e) => {
                 out(&event("error", &Err(e)))?;
@@ -113,11 +157,22 @@ impl<S: State + 'static> Port<S> {
         };
         let _presence = i.files.connect(Connection {
             name: who.name.clone(),
-            read_only: true,
+            read_only: who.read_only || i.options.read_only,
             since: util::now(),
         });
         let start = Instant::now();
-        out(&event("start", &Ok(seen.done.clone())))?;
+        // What was told last: the mark, and the quiet data.
+        let mut seen = match i.look(app, who) {
+            Ok(l) => {
+                out(&event("start", &Ok(l.done)))?;
+                (l.mark, l.quiet)
+            }
+            Err(e) => {
+                let mark = format!("error {}", e.code);
+                out(&event("error", &Err(e)))?;
+                (mark, Value::Null)
+            }
+        };
         let (mut sent, mut sent_data) = (Instant::now(), Instant::now());
         loop {
             let left = time.saturating_sub(start.elapsed());
@@ -128,24 +183,23 @@ impl<S: State + 'static> Port<S> {
             sleep(times.check.min(left));
             let (what, r) = match i.look(app, who) {
                 Ok(l) => {
-                    let what = if l.mark != seen.mark {
+                    let what = if l.mark != seen.0 {
                         "change"
-                    } else if l.quiet != seen.quiet && sent_data.elapsed() >= times.data {
+                    } else if l.quiet != seen.1 && sent_data.elapsed() >= times.data {
                         "data"
                     } else {
                         ""
                     };
-                    let done = l.done.clone();
                     if !what.is_empty() {
-                        seen = l;
+                        seen = (l.mark, l.quiet);
                     }
-                    (what, Ok(done))
+                    (what, Ok(l.done))
                 }
                 // Said once. When it can be read again, that is a change.
                 Err(e) => {
                     let mark = format!("error {}", e.code);
-                    let what = if seen.mark == mark { "" } else { "error" };
-                    seen.mark = mark;
+                    let what = if seen.0 == mark { "" } else { "error" };
+                    seen.0 = mark;
                     (what, Err(e))
                 }
             };

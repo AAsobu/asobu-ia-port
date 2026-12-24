@@ -17,6 +17,23 @@ pub trait State: Sized {
     /// Saves all of it or nothing. Called with the lock held.
     fn save(&mut self) -> Result<(), Fail>;
 
+    /// Whether the state exists only in the memory of the window. Then other processes hand their
+    /// calls to it, and the window has to call [`Desk::serve`](crate::Desk::serve). Nothing about undo
+    /// or requests is written to disk.
+    fn in_memory() -> bool {
+        false
+    }
+    /// Only for states in memory: tells this one from another in the same process, so that a copy is
+    /// never taken for the one that the window shows. Anything but 0.
+    fn identity(&self) -> u64 {
+        0
+    }
+    /// Fields that move by themselves, such as a percentage. They do not make another revision, so
+    /// `wait` and `follow` do not tell them and an assistant can change the rest. Like
+    /// [`secret_fields`](State::secret_fields).
+    fn unwatched_fields(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// Called before every action, without the lock, so that reads are up to date.
     fn refresh(&mut self) -> Result<(), Fail> {
         self.reload()
@@ -128,7 +145,8 @@ impl Status {
         self
     }
     /// Adds data that changes all the time, such as a clock or a percentage. It is told, but it does
-    /// not count as a change for `wait` and `follow`.
+    /// not count as a change for `wait` and `follow`. If it comes from your state, say so there too, with
+    /// [`Saved::unwatched`](crate::Saved::unwatched): the state is watched as a whole.
     pub fn quiet(mut self, data: Value) -> Self {
         self.quiet = data;
         self

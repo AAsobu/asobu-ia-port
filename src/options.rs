@@ -102,6 +102,9 @@ pub struct Options {
     pub(crate) max_text: usize,
     pub(crate) max_message: usize,
     pub(crate) follow: Follow,
+    pub(crate) window_answers: Duration,
+    pub(crate) call_lasts: Duration,
+    pub(crate) secrets_in_calls: bool,
     pub(crate) access: AccessRule,
 }
 impl Default for Options {
@@ -118,6 +121,9 @@ impl Default for Options {
             max_text: 4096,
             max_message: 1 << 20,
             follow: Follow::default(),
+            window_answers: Duration::from_secs(5),
+            call_lasts: Duration::from_secs(45),
+            secrets_in_calls: false,
             access: Box::new(|_| Access::All),
         }
     }
@@ -182,6 +188,25 @@ impl Options {
     /// Following the app while it changes. Default: on, see [`Follow`].
     pub fn follow(mut self, times: Follow) -> Self {
         self.follow = times;
+        self
+    }
+    /// Only for apps that keep their data in memory: how long a call waits for the window to start it.
+    /// After that it is taken back, and nothing was done. Default: 5 seconds.
+    pub fn window_answers(mut self, time: Duration) -> Self {
+        self.window_answers = time;
+        self
+    }
+    /// Only for apps that keep their data in memory: how long to wait for an action that has started.
+    /// After that the assistant is told how to ask for the answer later. Many clients give up after a
+    /// minute. Default: 45 seconds.
+    pub fn call_lasts(mut self, time: Duration) -> Self {
+        self.call_lasts = time;
+        self
+    }
+    /// Only for apps that keep their data in memory: lets secret arguments go through a file, for an
+    /// instant, on their way to the window. Default: no, they are refused.
+    pub fn secrets_in_calls(mut self, yes: bool) -> Self {
+        self.secrets_in_calls = yes;
         self
     }
     /// Different limits for each assistant, by the name it gives, or `None` if it gives none.

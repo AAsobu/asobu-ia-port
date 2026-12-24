@@ -157,6 +157,11 @@ impl Rig {
 fn args(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()
 }
+/// Someone who can wait.
+fn wait(p: &Port<App>, a: &mut App, v: Value) -> Value {
+    let who = Caller::new(None, "test").can_wait(true);
+    p.call(a, &who, "wait", args(v)).unwrap().data
+}
 fn try_call(
     p: &Port<App>,
     a: &mut App,
@@ -1420,10 +1425,17 @@ fn follow_tells_what_changes() {
             pause(200);
             tick.store(7, SeqCst); // Only the quiet part.
             pause(400);
-            fs::rename(r.dir.join("data.json"), r.dir.join("away")).unwrap();
-            fs::write(r.dir.join("data.json"), "{").unwrap();
+            // In one step: an instant without a file would be one more change.
+            let put = |from: &str| {
+                while fs::rename(r.dir.join(from), r.dir.join("data.json")).is_err() {
+                    pause(1);
+                }
+            };
+            fs::copy(r.dir.join("data.json"), r.dir.join("good")).unwrap();
+            fs::write(r.dir.join("bad"), "{").unwrap();
+            put("bad");
             pause(200);
-            fs::rename(r.dir.join("away"), r.dir.join("data.json")).unwrap();
+            put("good");
             pause(200);
         });
         let line = ["--name", "eve", "follow", "seconds=2"].map(String::from);
@@ -1480,16 +1492,11 @@ fn wait_for_the_person() {
     let (p, mut a) = (r.port_with(o), r.app());
     let desk = p.desk().unwrap();
     // Nothing happens.
-    let v = ok(&p, &mut a, "wait", json!({"seconds": 1}));
+    let v = wait(&p, &mut a, json!({"seconds": 1}));
     assert_eq!(v["changed"], false);
     // What happened since then comes back at once.
     assert_eq!(code(&p, &mut a, "fire", json!({})), "needs_person");
-    let v = ok(
-        &p,
-        &mut a,
-        "wait",
-        json!({"seconds": 50, "since": v["mark"]}),
-    );
+    let v = wait(&p, &mut a, json!({"seconds": 50, "since": v["mark"]}));
     assert_eq!(
         (&v["changed"], &v["status"]["waiting_for_person"]),
         (&json!(true), &json!(1))
@@ -1500,12 +1507,7 @@ fn wait_for_the_person() {
             thread::sleep(Duration::from_millis(200));
             yes(&desk);
         });
-        let v = ok(
-            &p,
-            &mut a,
-            "wait",
-            json!({"seconds": 50, "since": v["mark"]}),
-        );
+        let v = wait(&p, &mut a, json!({"seconds": 50, "since": v["mark"]}));
         assert_eq!(
             (&v["changed"], &v["status"]["waiting_for_person"]),
             (&json!(true), &json!(0))
@@ -1515,4 +1517,190 @@ fn wait_for_the_person() {
         code(&p, &mut a, "wait", json!({"seconds": 51})),
         "invalid_argument"
     );
+}
+
+#[test]
+fn an_answer_in_the_middle_of_a_look_is_not_lost() {
+    let r = Rig::new("middle");
+    let desk = Arc::new(r.port().desk().unwrap());
+    let (d, now) = (desk.clone(), Arc::new(AtomicUsize::new(0)));
+    let n = now.clone();
+    let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
+        .action(read("status", "").run(move |_, _| {
+            let l = d.requests()?;
+            let waiting = l.iter().filter(|r| r.answer == Answer::Pending).count();
+            // The person answers just after it was counted.
+            if n.swap(0, SeqCst) == 1 {
+                d.accept(&l[0].id)?;
+            }
+            Ok(json!(waiting))
+        }))
+        .action(ask("fire", "").run(|_, _| Ok(json!({}))))
+        .build()
+        .unwrap();
+    let mut a = r.app();
+    assert_eq!(code(&p, &mut a, "fire", json!({})), "needs_person");
+    let v = wait(&p, &mut a, json!({"seconds": 1}));
+    assert_eq!(v["status"], 1);
+    now.store(1, SeqCst);
+    let v = wait(&p, &mut a, json!({"seconds": 1, "since": v["mark"]}));
+    assert_eq!((&v["changed"], &v["status"]), (&json!(true), &json!(0)));
+}
+
+#[test]
+fn a_status_of_the_app_that_changes_things_is_not_run_by_waiting() {
+    let r = Rig::new("own_status");
+    let n = Arc::new(AtomicUsize::new(0));
+    let m = n.clone();
+    let quick = Follow::new().check(Duration::from_millis(20));
+    let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
+        .options(Options::new().follow(quick))
+        .action(
+            change("status", "Sets my status")
+                .outside_state()
+                .run(move |_, _| {
+                    m.fetch_add(1, SeqCst);
+                    Ok(json!({}))
+                }),
+        )
+        .action(read("follow", "").run(|_, _| Ok(json!("mine"))))
+        .build()
+        .unwrap();
+    let mut a = r.app();
+    assert_eq!(wait(&p, &mut a, json!({"seconds": 1}))["changed"], false);
+    assert_eq!(n.load(SeqCst), 0);
+    // `follow` is the app's own here, and `help` does not say otherwise.
+    assert_eq!(ok(&p, &mut a, "follow", json!({})), "mine");
+    assert!(ok(&p, &mut a, "help", json!({})).get("follow").is_none());
+}
+
+#[test]
+fn follow_says_when_it_can_be_changed_and_starts_even_if_it_cannot_be_read() {
+    let r = Rig::new("follow_can");
+    let busy = Arc::new(AtomicUsize::new(1));
+    let b = busy.clone();
+    let quick = Follow::new().check(Duration::from_millis(20));
+    let p = r.port_with(Options::new().follow(quick));
+    let mut a = r.app().can_change(move |_| match b.load(SeqCst) {
+        0 => Ok(()),
+        _ => Err(Fail::new("job_running", "")),
+    });
+    fs::write(r.dir.join("data.json"), "{").unwrap();
+    let mut out = Vec::new();
+    thread::scope(|s| {
+        s.spawn(|| {
+            thread::sleep(Duration::from_millis(300));
+            fs::remove_file(r.dir.join("data.json")).unwrap();
+            thread::sleep(Duration::from_millis(300));
+            busy.store(0, SeqCst);
+        });
+        let line = ["follow", "seconds=1"].map(String::from);
+        assert!(p.cli(&mut a, line, &mut out).unwrap());
+    });
+    let l: Vec<Value> = String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|l| asobu_ia_port::serde_json::from_str(l).unwrap())
+        .collect();
+    let events: Vec<&str> = l.iter().map(|v| v["event"].as_str().unwrap()).collect();
+    assert_eq!(events, ["error", "change", "change", "end"]);
+    assert_eq!(l[1]["data"]["cannot_change_because"]["code"], "job_running");
+    assert_eq!(l[2]["data"]["can_now"]["change"], true);
+}
+
+#[test]
+fn a_session_inside_a_window_does_not_stop_it() {
+    let r = Rig::new("session_wait");
+    let (p, mut a) = (r.port(), r.app());
+    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    let ask = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait","arguments":{"seconds":5}}}"#;
+    let mut s = p.session(false);
+    s.handle(&mut a, hello);
+    let start = std::time::Instant::now();
+    let v = parsed(s.handle(&mut a, ask));
+    assert_eq!(v["result"]["structuredContent"]["data"]["changed"], false);
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+/// Only what is required.
+#[derive(Default)]
+struct Bare(u64);
+impl State for Bare {
+    type Before = u64;
+    fn before(&self) -> u64 {
+        self.0
+    }
+    fn rollback(&mut self, b: u64) {
+        self.0 = b;
+    }
+    fn reload(&mut self) -> Result<(), Fail> {
+        Ok(())
+    }
+    fn save(&mut self) -> Result<(), Fail> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_change_is_told_even_without_snapshots() {
+    let r = Rig::new("bare");
+    let p = Port::new("t", "1", r.dir.join("port"))
+        .action(change("up", "").run(|s: &mut Bare, _| {
+            s.0 += 1;
+            Ok(json!({}))
+        }))
+        .build()
+        .unwrap();
+    let mut s = Bare::default();
+    let who = Caller::new(None, "test");
+    let mark = p.call(&mut s, &who, "wait", Map::new()).unwrap().data["mark"].clone();
+    p.call(&mut s, &who, "up", Map::new()).unwrap();
+    let v = p.call(&mut s, &who, "wait", args(json!({"since": mark})));
+    assert_eq!(v.unwrap().data["changed"], true);
+}
+
+#[test]
+fn following_when_the_app_has_its_own() {
+    let r = Rig::new("follow_own");
+    let only = Options::new().access(|_| Access::Only(vec!["show".into()]));
+    let p: Port<App> = Port::new("t", "1", r.dir.join("port"))
+        .options(only)
+        .action(read("status", "").run(|_, _| Ok(json!("mine"))))
+        .action(read("wait", "").run(|_, _| Ok(json!("mine"))))
+        .action(read("show", "").run(|_, _| Ok(json!(1))))
+        .build()
+        .unwrap();
+    let (mut a, mut out) = (r.app(), Vec::new());
+    // The app's own `status` is not for this one, so there is nothing to follow.
+    let line = ["follow", "seconds=1"].map(String::from);
+    assert!(!p.cli(&mut a, line, &mut out).unwrap());
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.lines().count() == 1 && out.contains("not_allowed"),
+        "{out}"
+    );
+    let help = ok(&p, &mut a, "help", json!({}));
+    let text = help["follow"].as_str().unwrap();
+    assert!(text.contains("ai follow") && !text.contains("wait"));
+}
+
+#[test]
+fn the_process_of_an_assistant_does_wait() {
+    let r = Rig::new("really_waits");
+    let (p, mut a) = (r.port(), r.app());
+    let start = std::time::Instant::now();
+    let line = ["wait", "seconds=1"].map(String::from);
+    assert!(p.cli(&mut a, line, &mut Vec::new()).unwrap());
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    let start = std::time::Instant::now();
+    let lines = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait","arguments":{"seconds":1}}}"#,
+        "\n"
+    );
+    let mut out = Vec::new();
+    p.mcp(&mut a, false, lines.as_bytes(), &mut out).unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("changed"));
+    assert!(start.elapsed() >= Duration::from_secs(1));
 }

@@ -299,6 +299,7 @@ pub(crate) enum Builtin {
     Changes,
     Undo,
     Wait,
+    Result,
 }
 impl Builtin {
     pub fn name(self) -> &'static str {
@@ -309,6 +310,7 @@ impl Builtin {
             Self::Changes => "changes",
             Self::Undo => "undo",
             Self::Wait => "wait",
+            Self::Result => "result",
         }
     }
 }
@@ -338,11 +340,22 @@ impl<S> Action<S> {
             Builtin::Undo => {
                 "Undoes the last change made by an assistant, or the one you name. It never touches a field that changed later."
             }
+            Builtin::Result => {
+                "The answer of a call that said `still_running`. It can be read once."
+            }
             Builtin::Wait => {
                 "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of asking again and again."
             }
         };
         let mut base = Base::new(b.name(), help);
+        if b == Builtin::Result {
+            base.args.push(
+                Arg::text("id")
+                    .required()
+                    .max(64)
+                    .help("The one that came with `still_running`."),
+            );
+        }
         if b == Builtin::Wait {
             base.args.push(
                 Arg::integer("seconds")

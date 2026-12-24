@@ -111,6 +111,40 @@ fn reach(path: &[String], secret: Option<&str>) -> Option<usize> {
         .map(|n| n + 1)
 }
 
+/// Takes a field out. `*` stands for any key or any item of a list, and a key can have dots of its
+/// own. A whole item is left empty and not taken out, so that how many there are still counts.
+pub fn without(v: &mut Value, field: &str) {
+    if let Value::Array(l) = v {
+        let (first, rest) = field
+            .split_once('.')
+            .map_or((field, None), |(a, b)| (a, Some(b)));
+        for (i, v) in l.iter_mut().enumerate() {
+            if first == "*" || first == i.to_string() {
+                match rest {
+                    Some(rest) => without(v, rest),
+                    None => *v = Value::Null,
+                }
+            }
+        }
+        return;
+    }
+    let Some(m) = v.as_object_mut() else { return };
+    m.retain(|k, v| {
+        for start in ["*", k.as_str()] {
+            match field.strip_prefix(start) {
+                Some("") => return false,
+                Some(rest) => {
+                    if let Some(rest) = rest.strip_prefix('.') {
+                        without(v, rest);
+                    }
+                }
+                None => {}
+            }
+        }
+        true
+    });
+}
+
 /// Whether one of these secrets is somewhere in `v`. Short ones have to be the whole text, or they
 /// would be found everywhere.
 fn holds(v: &Value, secrets: &[&Value]) -> bool {
@@ -178,6 +212,24 @@ pub fn revert(v: &Value, fields: &[Field]) -> Result<Value, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn takes_fields_out() {
+        let all = json!({"p": 1, "a.b": {"p": 1, "q": 2}, "l": [{"p": 1, "q": 2}, {"p": 3}], "n": [1, 2]});
+        for (field, at, left) in [
+            ("p", "/p", None),
+            ("a.b.p", "/a.b", Some(json!({"q": 2}))),
+            ("*.p", "/a.b", Some(json!({"q": 2}))),
+            ("l.*.p", "/l", Some(json!([{"q": 2}, {}]))),
+            ("l.1.p", "/l", Some(json!([{"p": 1, "q": 2}, {}]))),
+            ("n.*", "/n", Some(json!([null, null]))),
+            ("n.x", "/n", Some(json!([1, 2]))),
+        ] {
+            let mut v = all.clone();
+            without(&mut v, field);
+            assert_eq!(v.pointer(at), left.as_ref(), "{field}");
+        }
+    }
 
     #[test]
     fn goes_back_field_by_field() {

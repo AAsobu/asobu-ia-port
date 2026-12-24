@@ -31,6 +31,13 @@ pub fn random_id() -> String {
     format!("{:016x}{:016x}", part(), part())
 }
 
+/// Whether [`random_id`] could have made it.
+pub fn is_id(s: &str) -> bool {
+    s.len() == 32
+        && s.bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
 /// Same value, same text, whatever the order of its keys.
 fn canonical(v: &Value, out: &mut String) {
     match v {
@@ -97,9 +104,10 @@ pub fn visible(text: &str) -> String {
     out
 }
 
+pub const INSIST: u32 = 20;
 /// While another process is replacing a file, Windows can refuse it for an instant.
-fn insist<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    for _ in 0..20 {
+pub fn insist<T>(times: u32, mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 1..times {
         match f() {
             // 32 and 33: somebody has it open or locked, an antivirus for example.
             Err(e)
@@ -122,7 +130,7 @@ pub fn read_text(path: &Path) -> io::Result<Option<String>> {
 
 /// `None` if there is no such file.
 pub fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    match insist(|| fs::read(path)) {
+    match insist(INSIST, || fs::read(path)) {
         Ok(b) => Ok(Some(b)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
@@ -134,8 +142,17 @@ pub fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
 pub fn write_whole(path: &Path, bytes: &[u8], sure: bool) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".tmp");
-    let tmp = path.with_file_name(name);
-    let mut f = insist(|| File::create(&tmp))?;
+    write_through(&path.with_file_name(name), path, bytes, sure, INSIST)
+}
+/// The same, saying which file to use on the way.
+pub fn write_through(
+    tmp: &Path,
+    path: &Path,
+    bytes: &[u8],
+    sure: bool,
+    times: u32,
+) -> io::Result<()> {
+    let mut f = insist(times, || File::create(tmp))?;
     // A file only its owner can read stays that way.
     #[cfg(unix)]
     if let Ok(m) = fs::metadata(path) {
@@ -146,7 +163,7 @@ pub fn write_whole(path: &Path, bytes: &[u8], sure: bool) -> io::Result<()> {
         f.sync_all()?;
     }
     drop(f);
-    insist(|| fs::rename(&tmp, path))
+    insist(times, || fs::rename(tmp, path))
 }
 
 /// JSON with only ASCII characters: it survives any console.

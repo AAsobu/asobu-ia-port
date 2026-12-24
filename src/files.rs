@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, PoisonError},
     thread::sleep,
     time::{Duration, Instant, SystemTime},
 };
@@ -25,6 +26,16 @@ const HISTORY_MAX: u64 = 2 << 20;
 pub(crate) struct Files {
     dir: PathBuf,
     key: String,
+    /// Where the lists are if the app keeps its data in memory: they hold parts of it.
+    memory: Option<Mutex<Lists>>,
+}
+#[derive(Default)]
+pub(crate) struct Lists {
+    requests: Vec<RequestInfo>,
+    undo: Vec<Undo>,
+    permitted: Vec<Vec<String>>,
+    /// Grows with every change to them.
+    changes: u64,
 }
 
 /// Held until it is dropped. The system lets go of it if the program is cut.
@@ -47,15 +58,19 @@ pub(crate) struct Undo {
 }
 
 impl Files {
-    pub fn open(dir: PathBuf) -> Result<Self, Fail> {
+    pub fn open(dir: PathBuf, in_memory: bool) -> Result<Self, Fail> {
         let mut make = fs::DirBuilder::new();
         make.recursive(true);
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
         make.create(dir.join("connections"))?;
+        if in_memory {
+            make.create(dir.join("calls"))?;
+        }
         let mut files = Self {
             dir,
             key: String::new(),
+            memory: in_memory.then(Mutex::default),
         };
         let path = files.dir.join("key");
         files.key = match util::read_text(&path)? {
@@ -80,14 +95,33 @@ impl Files {
     }
 
     fn lock_file(&self, name: &str) -> io::Result<File> {
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(self.dir.join(name))
+        util::insist(util::INSIST, || {
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(self.dir.join(name))
+        })
     }
-    fn wait_lock(&self, name: &str, wait: Duration) -> Result<Lock, Fail> {
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+    fn lists(&self) -> Option<MutexGuard<'_, Lists>> {
+        let l = self.memory.as_ref()?;
+        Some(l.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+    /// For a window that opens or closes: what it had was about its own memory.
+    pub fn forget_lists(&self) {
+        if let Some(mut l) = self.lists() {
+            let changes = l.changes + 1;
+            *l = Lists {
+                changes,
+                ..Lists::default()
+            };
+        }
+    }
+    pub fn wait_lock(&self, name: &str, wait: Duration) -> Result<Lock, Fail> {
         let (f, end) = (self.lock_file(name)?, Instant::now() + wait);
         loop {
             match f.try_lock() {
@@ -107,9 +141,11 @@ impl Files {
     }
     /// One change at a time, in any process. Taking it twice in a row fails with `busy`.
     pub fn lock(&self) -> Result<Lock, Fail> {
-        self.wait_lock(STATE, Duration::from_secs(5))
+        // With the data in memory only the window comes here, and it cannot stop.
+        let long = if self.memory.is_some() { 100 } else { 5000 };
+        self.wait_lock(STATE, Duration::from_millis(long))
     }
-    /// Held by the window while it is open. Take [`Files::lock`] first.
+    /// Held by the window while it is open. Take [`Files::lock`] first, unless the lists are in memory.
     pub fn window(&self) -> Result<Lock, Fail> {
         self.wait_lock(WINDOW, Duration::from_millis(500))
             .map_err(|e| match &*e.code {
@@ -132,14 +168,27 @@ impl Files {
         Ok(util::write_whole(&self.dir.join(name), &bytes, sure)?)
     }
     pub fn requests(&self) -> Result<Vec<RequestInfo>, Fail> {
-        self.list("requests.json")
+        match self.lists() {
+            Some(m) => Ok(m.requests.clone()),
+            None => self.list("requests.json"),
+        }
     }
     pub fn save_requests(&self, l: &[RequestInfo]) -> Result<(), Fail> {
-        self.save_list("requests.json", l, true)
+        match self.lists() {
+            Some(mut m) => {
+                m.requests = l.to_vec();
+                m.changes += 1;
+                Ok(())
+            }
+            None => self.save_list("requests.json", l, true),
+        }
     }
     /// Every field that was ever changed with a permission. Undo looks here, because its own list
     /// forgets. An empty path stands for all of them: too many to list, or a list that cannot be read.
     pub fn permitted(&self) -> Result<Vec<Vec<String>>, Fail> {
+        if let Some(m) = self.lists() {
+            return Ok(m.permitted.clone());
+        }
         Ok(match util::read(&self.dir.join(PERMITTED))? {
             None => Vec::new(),
             Some(b) => serde_json::from_slice(&b).unwrap_or_else(|_| vec![Vec::new()]),
@@ -162,13 +211,27 @@ impl Files {
         if list.len() > PERMITTED_MAX {
             list = vec![Vec::new()];
         }
+        if let Some(mut m) = self.lists() {
+            m.permitted = list;
+            return Ok(());
+        }
         self.save_list(PERMITTED, &list, true)
     }
     pub fn undo(&self) -> Result<Vec<Undo>, Fail> {
-        self.list("undo.json")
+        match self.lists() {
+            Some(m) => Ok(m.undo.clone()),
+            None => self.list("undo.json"),
+        }
     }
     pub fn save_undo(&self, l: &[Undo]) -> Result<(), Fail> {
-        self.save_list("undo.json", l, true)
+        match self.lists() {
+            Some(mut m) => {
+                m.undo = l.to_vec();
+                m.changes += 1;
+                Ok(())
+            }
+            None => self.save_list("undo.json", l, true),
+        }
     }
     pub fn activity(&self) -> Result<Vec<Activity>, Fail> {
         self.list("activity.json")
@@ -178,7 +241,8 @@ impl Files {
         if keep == 0 {
             return Ok(());
         }
-        let _lock = self.wait_lock("activity.lock", Duration::from_secs(1))?;
+        let long = if self.memory.is_some() { 50 } else { 1000 };
+        let _lock = self.wait_lock("activity.lock", Duration::from_millis(long))?;
         let mut list = self.activity()?;
         match list.last_mut() {
             Some(l)
@@ -226,6 +290,9 @@ impl Files {
             false,
         )?)
     }
+    pub fn last_change(&self) -> Option<String> {
+        util::read_text(&self.dir.join("last_change")).ok()?
+    }
     pub fn stamps(&self) -> Vec<Option<(SystemTime, u64)>> {
         [
             "last_change",
@@ -241,6 +308,10 @@ impl Files {
                 .ok()
                 .and_then(|m| Some((m.modified().ok()?, m.len())))
         })
+        .chain(
+            self.lists()
+                .map(|m| Some((SystemTime::UNIX_EPOCH, m.changes))),
+        )
         .collect()
     }
 
@@ -262,7 +333,11 @@ impl Files {
         let mut out: Vec<Connection> = Vec::new();
         for e in fs::read_dir(self.dir.join("connections"))? {
             let path = e?.path();
-            if path.extension().is_none_or(|x| x != "json") {
+            let ours = path
+                .file_stem()
+                .and_then(|n| n.to_str())
+                .is_some_and(util::is_id);
+            if !ours || path.extension().is_none_or(|x| x != "json") {
                 continue;
             }
             // The data is written after taking the lock, so data without a held lock is a leftover.
@@ -292,7 +367,7 @@ impl Files {
 }
 
 /// Whether somebody holds it. Several can look at once.
-fn held(f: &File) -> io::Result<bool> {
+pub(crate) fn held(f: &File) -> io::Result<bool> {
     match f.try_lock_shared() {
         Ok(()) => f.unlock().map(|()| false),
         Err(TryLockError::WouldBlock) => Ok(true),

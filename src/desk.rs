@@ -1,7 +1,14 @@
-use crate::{Fail, Port, RequestInfo, State, files::Lock, port::Job, port::names, requests};
+use crate::{
+    Fail, Port, RequestInfo, State,
+    files::Lock,
+    mailbox::{NOT_KNOWN, Serving},
+    port::Job,
+    port::names,
+    requests,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{cell::RefCell, time::SystemTime};
+use std::{cell::RefCell, sync::Mutex, time::SystemTime};
 
 /// Something an assistant tried. Never holds arguments nor values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,18 +90,51 @@ pub struct Mark(Vec<Option<(SystemTime, u64)>>);
 ///
 /// Nothing here can be reached by an assistant through the port. Do not offer it as an action.
 pub struct Desk<S> {
-    port: Port<S>,
+    pub(crate) port: Port<S>,
+    /// If the data is in memory.
+    pub(crate) serving: Option<Mutex<Serving>>,
     _open: Lock,
+}
+impl<S> Drop for Desk<S> {
+    fn drop(&mut self) {
+        let i = &self.port.inner;
+        if let Some(s) = &mut self.serving {
+            *i.here.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            s.get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .stop(&i.files);
+            i.files.forget_lists();
+        }
+    }
 }
 impl<S: State + 'static> Desk<S> {
     pub(crate) fn open(port: Port<S>) -> Result<Self, Fail> {
         let files = &port.inner.files;
-        // Permissions are looked at with this lock held, so nobody sees the old ones as valid.
-        let lock = files.lock()?;
-        let open = files.window()?;
+        let (lock, open) = if S::in_memory() {
+            // The window that is open must not find this lock taken while this one waits.
+            let open = files.window()?;
+            (files.lock()?, open)
+        } else {
+            // Permissions are looked at with this lock held, so nobody sees the old ones as valid.
+            let lock = files.lock()?;
+            (lock, files.window()?)
+        };
+        files.forget_lists();
         files.save_requests(&[])?;
+        let serving = if S::in_memory() {
+            Some(Mutex::new(Serving::start(files)?))
+        } else {
+            None
+        };
+        if S::in_memory() {
+            *port.inner.here.lock().unwrap_or_else(|e| e.into_inner()) = Some(NOT_KNOWN);
+        }
         drop(lock);
-        Ok(Self { port, _open: open })
+        Ok(Self {
+            port,
+            serving,
+            _open: open,
+        })
     }
 
     /// Makes and saves a change by the person. Always save through here: it takes the same lock and
@@ -109,6 +149,7 @@ impl<S: State + 'static> Desk<S> {
         what: &str,
         f: impl FnOnce(&mut S) -> Result<R, Fail>,
     ) -> Result<R, Fail> {
+        self.port.inner.adopt(app)?;
         let (none, mut f) = (Map::new(), Some(f));
         let mut body = |s: &mut S, _: &crate::Call<'_>| match f.take() {
             Some(f) => f(s),
@@ -163,6 +204,7 @@ impl<S: State + 'static> Desk<S> {
     /// Undoes the last change, or the one with this id, whoever made it. If one of its fields changed
     /// later nothing is touched. Returns the fields that stay as they are because they are secret.
     pub fn undo(&self, app: &mut S, id: Option<&str>) -> Result<Vec<String>, Fail> {
+        self.port.inner.adopt(app)?;
         let (none, chosen) = (Map::new(), RefCell::default());
         let job = Job {
             undoing: Some(&chosen),

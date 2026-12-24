@@ -11,8 +11,9 @@ use crate::{
 use serde_json::{Map, Value, json};
 use std::{
     cell::{Cell, RefCell},
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 /// Who is calling. The name is only what they say.
@@ -21,6 +22,7 @@ pub struct Caller {
     pub(crate) name: Option<String>,
     pub(crate) via: String,
     pub(crate) read_only: bool,
+    pub(crate) can_wait: bool,
 }
 impl Caller {
     /// `via` says how they got here, such as `cli` or `mcp`.
@@ -29,7 +31,14 @@ impl Caller {
             name: name.map(|n| util::clip(n, 40)).filter(|n| !n.is_empty()),
             via: via.into(),
             read_only: false,
+            can_wait: false,
         }
+    }
+    /// Whether `wait` can stop this thread until something happens. The command line and
+    /// [`Port::mcp`] say yes. Without it, `wait` answers at once: a window must not stop. Default: no.
+    pub fn can_wait(mut self, yes: bool) -> Self {
+        self.can_wait = yes;
+        self
     }
     /// Refuses every change.
     pub fn read_only(mut self, yes: bool) -> Self {
@@ -87,7 +96,7 @@ impl<S: State + 'static> Builder<S> {
         self
     }
     /// Adds an action. One called `help`, `status`, `requests`, `changes`, `undo` or `wait`
-    /// takes the place of the one that comes included.
+    /// takes the place of the one that comes included. With the data in memory, `result` is taken.
     pub fn action(mut self, a: Action<S>) -> Self {
         self.actions.push(a);
         self
@@ -116,6 +125,12 @@ impl<S: State + 'static> Builder<S> {
                 return Err(wrong(format!("`{}` is there twice.", a.base.name)));
             }
         }
+        let collect = Builtin::Result.name();
+        if S::in_memory() && actions.iter().any(|a| a.base.name == collect) {
+            return Err(wrong(format!(
+                "`{collect}` is how the answer of a slow call is collected. Give yours another name."
+            )));
+        }
         for b in [
             Builtin::Help,
             Builtin::Status,
@@ -123,11 +138,13 @@ impl<S: State + 'static> Builder<S> {
             Builtin::Changes,
             Builtin::Undo,
             Builtin::Wait,
+            Builtin::Result,
         ] {
             let new = Action::builtin(b);
             let off = match b {
                 Builtin::Changes | Builtin::Undo => options.undo == 0,
                 Builtin::Wait => !options.follow.on,
+                Builtin::Result => !S::in_memory(),
                 _ => false,
             };
             if !off && !actions.iter().any(|a| a.base.name == new.base.name) {
@@ -146,7 +163,7 @@ impl<S: State + 'static> Builder<S> {
                 ));
             }
         }
-        let files = Files::open(folder)?;
+        let files = Files::open(folder, S::in_memory())?;
         Ok(Port {
             inner: Arc::new(Inner {
                 name,
@@ -155,6 +172,7 @@ impl<S: State + 'static> Builder<S> {
                 actions,
                 options,
                 files,
+                here: Mutex::default(),
             }),
         })
     }
@@ -178,6 +196,8 @@ pub(crate) struct Inner<S> {
     pub actions: Vec<Action<S>>,
     pub options: Options,
     pub files: Files,
+    /// If the data is in memory and the window is in this process: which state it is.
+    pub here: Mutex<Option<u64>>,
 }
 
 impl<S: State + 'static> Port<S> {
@@ -199,6 +219,7 @@ impl<S: State + 'static> Port<S> {
         }
     }
     /// The person's side. Only one can be open at a time; nothing can be asked while there is none.
+    /// If your data is in memory, see [`Desk::serve`].
     pub fn desk(&self) -> Result<Desk<S>, Fail> {
         Desk::open(self.clone())
     }
@@ -217,7 +238,13 @@ impl<S: State + 'static> Port<S> {
     ) -> Result<Done, Fail> {
         let i = &*self.inner;
         let found = i.actions.iter().find(|a| a.base.name == action);
+        let mut told = false;
         let r = match found {
+            Some(a) if i.away(app) => {
+                let (r, arrived) = i.relay(app, who, a, args);
+                told = arrived;
+                r
+            }
             Some(a) => i.dispatch(app, who, a, args),
             None => Err(Fail::new(
                 "unknown_action",
@@ -227,6 +254,9 @@ impl<S: State + 'static> Port<S> {
                 ),
             )),
         };
+        if told {
+            return r;
+        }
         let entry = Activity {
             at: util::now(),
             by: who.shown().into(),
@@ -264,13 +294,13 @@ pub(crate) struct Outcome<R> {
 }
 
 impl<S: State + 'static> Inner<S> {
-    pub fn dispatch(
+    /// What is refused without looking at the state. Gives back the arguments that count.
+    pub fn admit(
         &self,
-        app: &mut S,
         who: &Caller,
         a: &Action<S>,
         args: Map<String, Value>,
-    ) -> Result<Done, Fail> {
+    ) -> Result<Map<String, Value>, Fail> {
         let name = a.base.name.as_str();
         if matches!(a.run, Run::PersonOnly) {
             return Err(Fail::new(
@@ -285,7 +315,9 @@ impl<S: State + 'static> Inner<S> {
                 l.iter().any(|x| x == name)
                     || matches!(
                         a.run,
-                        Run::Builtin(Builtin::Help | Builtin::Status | Builtin::Wait)
+                        Run::Builtin(
+                            Builtin::Help | Builtin::Status | Builtin::Wait | Builtin::Result
+                        )
                     )
             }
             Access::Nothing => false,
@@ -299,7 +331,18 @@ impl<S: State + 'static> Inner<S> {
         if a.changes() {
             self.writable(who)?;
         }
-        let mut args = a.check(args, &self.options)?;
+        a.check(args, &self.options)
+    }
+
+    pub fn dispatch(
+        &self,
+        app: &mut S,
+        who: &Caller,
+        a: &Action<S>,
+        args: Map<String, Value>,
+    ) -> Result<Done, Fail> {
+        let name = a.base.name.as_str();
+        let mut args = self.admit(who, a, args)?;
         let read = |v| Done {
             data: v,
             revision: None,
@@ -322,6 +365,9 @@ impl<S: State + 'static> Inner<S> {
                 return Ok(read(json!({"changes": l.collect::<Vec<_>>()})));
             }
             Run::Builtin(Builtin::Wait) => return self.wait(app, who, &args),
+            Run::Builtin(Builtin::Result) => {
+                return self.result(args.get("id").and_then(Value::as_str).unwrap_or_default());
+            }
             _ => {}
         }
 
@@ -438,8 +484,19 @@ impl<S: State + 'static> Inner<S> {
             ],
             "actions": self.actions.iter().map(one).collect::<Vec<_>>(),
         });
-        if self.options.follow.on {
-            v["follow"] = "Only on the command line: `ai follow` writes one line for each change until its time is over. Anywhere else, use `wait`.".into();
+        let own = |n: &str| {
+            self.actions
+                .iter()
+                .any(|a| a.base.name == n && !matches!(a.run, Run::Builtin(_)))
+        };
+        if self.options.follow.on && !own("follow") {
+            let mut text = String::from(
+                "Only on the command line: `ai follow` writes one line for each change until its time is over.",
+            );
+            if !own("wait") {
+                text += " Anywhere else, use `wait`.";
+            }
+            v["follow"] = text.into();
         }
         v
     }
@@ -452,8 +509,11 @@ impl<S: State + 'static> Inner<S> {
     }
     pub fn current(&self, app: &S) -> Option<crate::Revision> {
         app.revision().or_else(|| {
-            app.snapshot()
-                .map(|v| crate::Revision::Text(util::mark(self.files.key(), &v)))
+            let mut v = app.snapshot()?;
+            for f in app.unwatched_fields() {
+                diff::without(&mut v, &f);
+            }
+            Some(crate::Revision::Text(util::mark(self.files.key(), &v)))
         })
     }
 
@@ -508,11 +568,33 @@ impl<S: State + 'static> Inner<S> {
             call.need_yes(q)?;
         }
 
-        let (before, old) = (app.before(), app.snapshot());
+        let (before, old, id) = (app.before(), app.snapshot(), app.identity());
         let mut noted = None;
-        let r = self.apply(app, job, &call, &gate, &before, old, body, &mut noted);
-        if r.is_err() || job.outside {
+        let r = catch_unwind(AssertUnwindSafe(|| {
+            self.apply(app, job, &call, &gate, &before, old, body, &mut noted)
+        }));
+        let r = match r {
+            Ok(r) => r,
+            Err(panic) => {
+                // The app may go on after this, so it must not go on with half a change, nor with a
+                // permission for something that may have been done.
+                app.rollback(before);
+                self.still_here(id, app);
+                let _ = gate.spend();
+                if let Some(id) = &noted {
+                    let _ = self.forget(id);
+                }
+                let _ = self.log(job, &[], Some("action_failed".into()));
+                resume_unwind(panic);
+            }
+        };
+        let back = r.is_err() || job.outside;
+        if back {
             app.rollback(before);
+        }
+        if self.still_here(id, app) && !back {
+            // Another document, perhaps: a yes about the old one is not good for this one.
+            let _ = self.files.save_requests(&[]);
         }
         if let (Err(_), Some(id)) = (&r, &noted) {
             // It was never saved. If this fails too, undo finds out by itself.

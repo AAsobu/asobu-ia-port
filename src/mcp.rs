@@ -19,6 +19,7 @@ const TTL_MS: u64 = 60_000;
 pub struct Session<S> {
     port: Port<S>,
     read_only: bool,
+    can_wait: bool,
     /// The name given in the greeting, once there has been one.
     greeted: Option<Option<String>>,
     since: u64,
@@ -35,6 +36,7 @@ impl<S: State + 'static> Session<S> {
         let mut s = Self {
             port,
             read_only,
+            can_wait: false,
             greeted: None,
             since: util::now(),
             presence: None,
@@ -42,6 +44,12 @@ impl<S: State + 'static> Session<S> {
         // Being on the list is only for show.
         s.presence = s.port.inner.files.connect(s.info(None)).ok();
         s
+    }
+    /// Whether `wait` can stop this thread until something happens. [`Port::mcp`] says yes. If you
+    /// carry the messages into your window, leave it as it is: `wait` answers at once.
+    pub fn can_wait(mut self, yes: bool) -> Self {
+        self.can_wait = yes;
+        self
     }
     fn info(&self, name: Option<String>) -> Connection {
         Connection {
@@ -213,7 +221,9 @@ impl<S: State + 'static> Session<S> {
         };
         let r = self.port.call(
             app,
-            &Caller::new(client, "mcp").read_only(self.read_only),
+            &Caller::new(client, "mcp")
+                .read_only(self.read_only)
+                .can_wait(self.can_wait),
             name,
             args,
         );
@@ -280,7 +290,7 @@ impl<S: State + 'static> Port<S> {
         mut input: impl BufRead,
         mut output: impl Write,
     ) -> io::Result<()> {
-        let mut session = self.session(read_only);
+        let mut session = self.session(read_only).can_wait(true);
         let max = self.inner.options.max_message as u64;
         let mut line = Vec::new();
         loop {

@@ -5,8 +5,8 @@
 //! person's own changes. There is no network code and no helper program: the assistant starts your
 //! own executable a second time.
 //!
-//! Works today for apps that keep their state on disk. Apps that hold it only in memory are planned;
-//! see "Apps that keep data only in memory" in the README for what is already in place.
+//! It works for apps that keep their state on disk ([`Saved`]) and for those that keep it only in the
+//! memory of their window ([`Memory`]).
 //!
 //! What it does not do: it cannot protect against another program running as the same user, and the
 //! name an assistant gives is only what it claims to be.
@@ -20,7 +20,9 @@ mod diff;
 mod fail;
 mod files;
 mod follow;
+mod mailbox;
 mod mcp;
+mod memory;
 mod options;
 mod port;
 mod requests;
@@ -32,6 +34,7 @@ pub use action::{Action, Arg, Ask, Asked, Call, Change, Read, ask, change, perso
 pub use desk::{Activity, Connection, Desk, HistoryEntry, Mark, UndoInfo};
 pub use fail::Fail;
 pub use mcp::Session;
+pub use memory::Memory;
 pub use options::{Access, Follow, History, Options, RevisionCheck};
 pub use port::{Builder, Caller, Done, Port};
 pub use requests::{Answer, Request, RequestInfo};

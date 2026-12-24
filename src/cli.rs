@@ -92,7 +92,9 @@ impl<S: State + 'static> Port<S> {
                 Some(a) => break a,
             }
         };
-        let who = Caller::new(name.as_deref(), "cli").read_only(read_only);
+        let who = Caller::new(name.as_deref(), "cli")
+            .read_only(read_only)
+            .can_wait(true);
         let known = self
             .inner
             .actions
