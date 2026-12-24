@@ -478,6 +478,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
             lines.push(line);
         }
         if !kept.is_empty() {
+            let kept: Vec<String> = kept.iter().map(|f| quoted(f)).collect();
             lines.push(format!("{} {}", self.word("secret"), kept.join(", ")));
         }
         Ok(lines)

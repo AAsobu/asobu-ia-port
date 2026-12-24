@@ -4212,7 +4212,7 @@ fn a_console_says_what_it_undid() {
     assert!(s.contains("Undone: mine: \"name\"\n"), "{s}");
     // What stays is not told as undone, and never its value.
     assert!(
-        s.contains("because it is secret: token\n") && !s.contains(SECRET),
+        s.contains("because it is secret: \"token\"\n") && !s.contains(SECRET),
         "{s}"
     );
     assert!(s.contains("Nothing left.") && !s.contains("Ana\n"), "{s}");
