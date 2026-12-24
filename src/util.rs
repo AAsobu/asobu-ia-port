@@ -80,7 +80,7 @@ pub fn mark(key: &str, v: &Value) -> String {
 fn sneaky(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
-            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+            | '\u{2800}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
             | '\u{fe00}'..='\u{fe0f}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
 }
 
@@ -143,6 +143,19 @@ pub fn write_whole(path: &Path, bytes: &[u8], sure: bool) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".tmp");
     write_through(&path.with_file_name(name), path, bytes, sure, INSIST)
+}
+/// The same for a file that is not in a folder of the port: another file of the person could have the
+/// usual name, and the file itself could be a link to where it really is.
+pub fn write_theirs(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let link = fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink());
+    let real = if link {
+        fs::canonicalize(path)?
+    } else {
+        path.to_owned()
+    };
+    let mut name = real.file_name().unwrap_or_default().to_owned();
+    name.push(".ia-port.tmp");
+    write_through(&real.with_file_name(name), &real, bytes, true, INSIST)
 }
 /// The same, saying which file to use on the way.
 pub fn write_through(

@@ -247,7 +247,7 @@ impl<T: Serialize + DeserializeOwned + Clone> State for Saved<T> {
                 ),
             ));
         }
-        Ok(util::write_whole(&self.path, &text, true)?)
+        Ok(util::write_theirs(&self.path, &text)?)
     }
     shared!();
 }

@@ -3949,3 +3949,51 @@ fn a_damaged_count_does_not_stop_a_call() {
     ok(&p, &mut a, "bump", json!({}));
     assert_eq!(a.count, 2);
 }
+
+#[test]
+fn saving_leaves_other_files_alone() {
+    let r = Rig::new("saving_beside");
+    let mine = r.dir.join("data.json.tmp");
+    fs::write(&mine, "of the person").unwrap();
+    ok(&r.port(), &mut r.app(), "bump", json!({}));
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "of the person");
+}
+
+/// The file can be somewhere else, with a link in its place.
+#[test]
+fn saving_goes_where_a_link_says() {
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file as symlink;
+    let r = Rig::new("saving_link");
+    let (link, real) = (r.dir.join("data.json"), r.dir.join("real.json"));
+    fs::write(&real, r#"{"items":[],"name":"","token":"","count":4}"#).unwrap();
+    if let Err(e) = symlink(&real, &link) {
+        // Windows only lets some people make them.
+        assert_eq!(std::env::consts::OS, "windows", "{e}");
+        return println!("not tested: {e}");
+    }
+    ok(&r.port(), &mut r.app(), "bump", json!({}));
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(fs::read_to_string(&real).unwrap().contains("\"count\": 5"));
+    // To nowhere: it is not known what was meant.
+    fs::remove_file(&real).unwrap();
+    let mut a = r.app();
+    assert_eq!(code(&r.port(), &mut a, "bump", json!({})), "io_error");
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+}
+
+#[test]
+fn every_character_that_does_not_show_is_written_out() {
+    for c in [
+        '\u{2800}',
+        '\u{1bca0}',
+        '\u{1bca3}',
+        '\u{1d173}',
+        '\u{1d17a}',
+    ] {
+        let shown = asobu_ia_port::visible(&format!("Ana{c}"));
+        assert_eq!(shown, format!("Ana{}", c.escape_unicode()));
+    }
+}
