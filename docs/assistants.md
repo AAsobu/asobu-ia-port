@@ -5,13 +5,28 @@ The port should work with any assistant that can run a command or speak MCP. Thi
 | | Claude Code, in the Claude desktop app | GitHub Copilot desktop app |
 |---|---|---|
 | Command line, `ai` | Not tried | Works |
-| MCP: reading and changing | Works | Works, once you trust the folder |
+| MCP: reading and changing | Works | Works |
 | Undo | Not tried | Works |
 | A yes in the console | Works | Works |
 | Waits by itself for that yes | Works | Not tried |
 | [A yes in the chat](chat.md) | Works | Not tried |
-| The [panel](chat.md#a-panel-experimental) | Works. Some clicks were lost, and why is not known. On a phone only text was seen | Works, but it asked for permission for every click and every reading |
+| The [panel](chat.md#a-panel-experimental) | Works on the computer | Works |
 
-- **Other assistants** were not tried enough to say.
-- **Waiting depends on the assistant.** The port tells it to wait, but cannot make it. If it does not, tell it in the chat once you have answered.
-- **A yes written in the chat is not a yes.** With Copilot it was tried: the port asked again, until the person answered in the console.
+Other assistants were not tried enough to say.
+
+## What depends on the assistant's program
+
+The port sends its answers. What the program does with them is not in its hands:
+
+- **Whether a panel is shown.** The same conversation of Claude Code showed it on the computer and only text on a phone, through Remote Control. There, ask for things by writing.
+- **What it asks you to allow.** Copilot, set to always ask, did so for every click and every reading of the panel. It also does not load the `.mcp.json` of a folder until you trust that folder.
+- **Whether the assistant waits.** The port tells it to, but cannot make it. If it does not, tell it in the chat once you have answered.
+
+## What depends on the port
+
+- **A yes typed as a message in the chat is not a yes.** This is on purpose: only an answer in the app counts, or one to the question that the port itself asks in the chat. With Copilot it was tried: the port asked again, until the person answered in the console.
+- **An app with a panel like the one of the example cannot wait for the person.** It could not answer a click meanwhile.
+
+## Not known yet
+
+- **Some clicks on the panel were lost** in the Claude desktop app. The app never got them, and why is not known.
