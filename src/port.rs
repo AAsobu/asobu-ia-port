@@ -28,6 +28,8 @@ pub struct Caller {
     pub(crate) via: String,
     pub(crate) read_only: bool,
     pub(crate) can_wait: bool,
+    /// How things were when a change of its was refused. Only a conversation knows it.
+    pub(crate) refused: Option<String>,
 }
 impl Caller {
     /// `via` says how they got here, such as `cli` or `mcp`.
@@ -38,6 +40,7 @@ impl Caller {
             via: util::clip(via, 40),
             read_only: false,
             can_wait: false,
+            refused: None,
         }
     }
     /// Whether `wait` can stop this thread until something happens. The command line and

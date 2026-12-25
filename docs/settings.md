@@ -5,7 +5,7 @@ You decide how strict to be. All of this is in `Options`:
 | Setting | Default |
 |---|---|
 | `read_only` | No |
-| `revision` | Checked when it is sent. `Required` refuses changes without it |
+| `revision` | Checked when it is sent; an empty one (`null`) is refused. `Required` refuses changes without it. With `Off`, an action of yours can have an argument called `revision` |
 | `undo` | The last 30 changes |
 | `max_requests`, `max_reason` | 10 waiting, 200 letters |
 | `permission_lasts` | 10 minutes, and only while that window is open |
@@ -16,7 +16,7 @@ You decide how strict to be. All of this is in `Options`:
 | `max_text`, `max_message` | 4096 letters, 1 MiB |
 | `follow` | On: changes at once, quiet data every 10 seconds, for one hour |
 | `access` | The same for every assistant. You can set limits by the name it gives and how it calls: `.access(\|who\| if who.via() == "mcp" { Access::ReadOnly } else { Access::All })`. It only takes away, and it is not security: the name is not checked, and an assistant with a terminal can call in another way. `help` and the list of tools of MCP also show the actions that it does not let use: they are refused when called |
-| `words` | None. `.words([("undo", "revert"), ("needs_person", "ask_user")])` changes what assistants see of the port: the names of included actions and their arguments, keys and codes. Not what your actions return. In Rust, included actions have the new names too, but failures keep their codes |
+| `words` | None. `.words([("undo", "revert"), ("needs_person", "ask_user")])` changes what assistants see of the port: the names of included actions and their arguments, keys and codes. Not what your actions return. In your own Rust code, call an included action by its new name, `port.call(&mut app, &who, "revert", args)`, but compare a failure with the old code: `e.code == "needs_person"`. Only what goes out to an assistant says `ask_user` |
 | `start_words` | `ai` and `mcp`, the first argument that `run_from_args` looks for |
 | `.store(yours)`, on the port and not in `Options` | Files in the port's folder. With a [`Store`](../src/store.rs) of two functions, `read` and `write`, you keep requests, undo, history and activity where you want: encrypted, in your database. Accept any name: a later version can keep more lists. It has to be exact, because permissions depend on it: a `write` that returned `Ok` is what every process reads from then on, and an old copy of `requests` must never come back. If a list that a call needs fails, that call does nothing; a failure in history or activity does not stop a change. The names of the fields that needed a yes stay in the port's folder, not encrypted; [the file](../src/store.rs) says how to hide them |
 
@@ -31,7 +31,7 @@ You decide how strict to be. All of this is in `Options`:
 | `.check(\|s\| ...)` | Return an error to refuse saving a state that makes no sense. The assistant reads its message, so leave secrets out. If it depends on how the state was before, implement `State` and its `validate` |
 | `.status(\|s\| Status::live().data(json!(...)))` | What `status` answers: `standby()`, `live()` or `unknown("why")` |
 
-For full control, implement `State` for your own type.
+For full control, implement `State` for your own type. If your app already saves, checks and undoes by itself, see [your app already has its rules](own-rules.md).
 
 ## The port's folder
 

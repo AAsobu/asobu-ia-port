@@ -3,7 +3,7 @@
 
 use crate::{
     Answer, Caller, Connection, Fail, Options, Port, State,
-    action::{Action, Builtin, Run},
+    action::{ASKED, Action, Builtin, Run},
     desk::Activity,
     options::Follow,
     port::{Done, Inner},
@@ -104,6 +104,24 @@ impl<S: State + 'static> Inner<S> {
         Ok((answers, self.files.last_change(), answered))
     }
 
+    /// How things are just after a change was refused, for the next `wait`: the person may answer a request
+    /// of the app before it is called. The port's own requests do not need it, and a window that is busy
+    /// is not asked again.
+    pub(crate) fn after_refusal(&self, app: &mut S, who: &Caller, e: &Fail) -> Option<String> {
+        let own = e.code == "needs_person" && e.message.starts_with(ASKED);
+        let busy = [
+            "window_closed",
+            "window_not_answering",
+            "window_cut",
+            "still_running",
+            "not_known",
+        ];
+        if own || busy.contains(&&*e.code) {
+            return None;
+        }
+        self.look(app, who).ok().map(|l| l.mark)
+    }
+
     /// Answers as soon as something is not as it was, or when the time is over. Holds no lock.
     pub(crate) fn wait(
         &self,
@@ -137,7 +155,8 @@ impl<S: State + 'static> Inner<S> {
         }
         let since = match args.get(word("since")).and_then(Value::as_str) {
             Some(s) => s.to_owned(),
-            None => now.mark.clone(),
+            None if ready => now.mark.clone(),
+            None => who.refused.clone().unwrap_or_else(|| now.mark.clone()),
         };
         loop {
             let left = end.saturating_duration_since(Instant::now());

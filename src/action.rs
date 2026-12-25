@@ -3,7 +3,7 @@
 //! line and MCP, have their arguments checked by `Action::check`.
 
 use crate::{
-    Answer, Fail, Options, Request,
+    Answer, Fail, Options, Request, RevisionCheck,
     follow::{WAIT_DEFAULT, WAIT_MAX},
     requests::Gate,
 };
@@ -227,6 +227,11 @@ impl Call<'_> {
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.args.get(name)
     }
+    /// All that was sent, already checked, to hand it over to code that you already have. The port's own
+    /// `revision` and `reason` are not in it. The secret ones are.
+    pub fn args(&self) -> &Map<String, Value> {
+        self.args
+    }
     fn need(&self, name: &str) -> Result<&Value, Fail> {
         self.get(name).ok_or_else(|| missing(name))
     }
@@ -293,6 +298,8 @@ impl Call<'_> {
         }
     }
 }
+/// How the port starts to say it, here and in `Inner::to_wait`.
+pub(crate) const ASKED: &str = "Nothing was done. The person has to answer in the app's own window";
 /// Where `wait` can wait, `Inner::to_wait` says it in another way.
 pub(crate) const NEEDS_PERSON: &str = "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and call again with the same arguments once they have accepted.";
 fn missing(name: &str) -> Fail {
@@ -432,12 +439,21 @@ impl<S> Action<S> {
             .collect();
         json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false})
     }
-    /// Lets through only what was declared. A `null` counts as not sent.
+    /// Lets through only what was declared. A `null` counts as not sent, except for a revision: whoever
+    /// sends one wants it checked, and without it the change would be done anyway.
     pub(crate) fn check(
         &self,
         args: Map<String, Value>,
         options: &Options,
     ) -> Result<Map<String, Value>, Fail> {
+        let word = options.word("revision");
+        let empty = args.get(word).is_some_and(Value::is_null);
+        if empty && self.base.args.iter().any(|a| a.name == word && !a.required) {
+            return Err(Fail::new(
+                "invalid_argument",
+                format!("`{word}` is empty, and nothing was done. Send the one you last read."),
+            ));
+        }
         let args: Map<String, Value> = args.into_iter().filter(|(_, v)| !v.is_null()).collect();
         for name in args.keys() {
             if !self.base.args.iter().any(|a| a.name == *name) {
@@ -506,7 +522,9 @@ impl<S> Action<S> {
                     a.name
                 ));
             }
-            if [options.word("revision"), options.word("reason")].contains(&a.name.as_str()) {
+            // Without its check, the port has no `revision`, and the app can have one.
+            let checked = options.revision != RevisionCheck::Off;
+            if a.name == options.word("reason") || checked && a.name == options.word("revision") {
                 return Some(format!("`{name}`: the port already uses `{}`.", a.name));
             }
             if self.base.args[..i].iter().any(|b| b.name == a.name) {

@@ -4,7 +4,7 @@
 
 use crate::{
     Caller, Connection, Port, State,
-    action::Run,
+    action::{Builtin, Run},
     chat::{self, Chat},
     files::Presence,
     util,
@@ -34,6 +34,8 @@ pub struct Session<S> {
     since: u64,
     presence: Option<Presence>,
     chat: Chat,
+    /// How things were when the last change was refused, until the next `wait`.
+    refused: Option<String>,
 }
 struct Wrong(i64, String, Option<Value>);
 fn wrong(code: i64, message: impl Into<String>) -> Wrong {
@@ -51,6 +53,7 @@ impl<S: State + 'static> Session<S> {
             since: util::now(),
             presence: None,
             chat: Chat::default(),
+            refused: None,
         };
         // Being on the list is only for show.
         s.presence = s.port.inner.files.connect(s.info(None)).ok();
@@ -240,10 +243,23 @@ impl<S: State + 'static> Session<S> {
             Some(Value::Object(a)) => a.clone(),
             Some(_) => return Err(wrong(-32602, "`arguments` has to be an object.")),
         };
-        let who = Caller::new(client, "mcp")
+        let mut who = Caller::new(client, "mcp")
             .read_only(self.read_only)
             .can_wait(self.can_wait);
-        let o = &self.port.inner.options;
+        let i = self.port.inner.clone();
+        let is_wait = |a: &crate::Action<S>| matches!(a.run, Run::Builtin(Builtin::Wait));
+        let action = i.actions.iter().find(|a| a.base.name == name);
+        let changes = action.is_some_and(|a| a.changes());
+        let waits = action.is_some_and(is_wait);
+        let o = &i.options;
+        // What it reads in `status` is no news for the next `wait`. Looked at before: at worst it is
+        // told twice, and never lost.
+        let mut seen = None;
+        if waits {
+            who.refused = self.refused.take();
+        } else if self.refused.is_some() && name == o.word("status") {
+            seen = i.look(app, &who).ok().map(|l| l.mark);
+        }
         let r = if o.yes_in_chat && !self.read_only {
             let lasts = o.permission_lasts;
             let asking = self.chat.call(able, lasts, name, &args, p);
@@ -257,6 +273,17 @@ impl<S: State + 'static> Session<S> {
         } else {
             self.port.call(app, &who, name, args)
         };
+        match &r {
+            // The request, if there is one, is already noted. From here on, its answer is news.
+            Err(e) if changes && self.can_wait && i.actions.iter().any(is_wait) => {
+                self.refused = i.after_refusal(app, &who, e);
+            }
+            _ if changes => self.refused = None,
+            // It asked for it wrongly, and did not wait.
+            Err(_) if waits => self.refused = who.refused,
+            Ok(_) if seen.is_some() => self.refused = seen,
+            _ => {}
+        }
         // Not when it is what an action of the app says.
         if let Err(e) = &r
             && e.code == "unknown_action"

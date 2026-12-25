@@ -299,6 +299,54 @@ fn an_old_revision_is_refused() {
     assert_eq!(try_call(&off, &mut a, "bump", json!({})).unwrap().1, None);
 }
 
+/// Whoever sends one wants it checked: an empty one must not let the change through.
+#[test]
+fn an_empty_revision_is_refused() {
+    let r = Rig::new("empty_revision");
+    let mut a = r.app();
+    let p = r.port_with(options().words([("revision", "seen")]));
+    let who = Caller::new(None, "test");
+    for action in ["bump", "undo"] {
+        let e = p.call(&mut a, &who, action, args(json!({"seen": null})));
+        let e = e.unwrap_err();
+        assert_eq!(e.code, "invalid_argument");
+        assert!(e.message.contains("`seen`"), "{e}");
+    }
+    assert_eq!(r.app().count, 0);
+    // Without it, as always.
+    ok(&p, &mut a, "bump", json!({}));
+    let p = r.port_with(options().revision(RevisionCheck::Required));
+    assert_eq!(
+        code(&p, &mut a, "bump", json!({"revision": null})),
+        "revision_needed"
+    );
+    assert_eq!(r.app().count, 1);
+}
+
+#[test]
+fn an_action_gets_all_its_arguments_at_once() {
+    let r = Rig::new("all_arguments");
+    let p = Port::<App>::new("t", "1", r.dir.join("port"))
+        .options(options())
+        .action(
+            change("set", "")
+                .arg(Arg::text("name").required())
+                .arg(Arg::text("token").secret())
+                .arg(Arg::flag("on"))
+                .run(|_, c| Ok(Value::from(c.args().clone()))),
+        )
+        .build()
+        .unwrap();
+    let mut a = r.app();
+    let rev = p
+        .call(&mut a, &Caller::new(None, "test"), "status", Map::new())
+        .unwrap()
+        .revision;
+    let sent = json!({"name": "x", "token": "t", "on": null, "revision": rev, "reason": "why"});
+    let got = ok(&p, &mut a, "set", sent);
+    assert_eq!(got, json!({"name": "x", "token": "t"}));
+}
+
 #[test]
 fn changing_only_a_secret_changes_the_revision() {
     let r = Rig::new("secret_revision");
@@ -2726,6 +2774,26 @@ fn a_word_that_is_free_is_for_the_app() {
     ] {
         assert_eq!(build(bad).err().unwrap().code, "invalid_setup", "{bad:?}");
     }
+    // The name of the revision is free too, if the port does not check it.
+    let own = |o: Options| {
+        Port::<App>::new("t", "1", r.dir.join("port"))
+            .options(o)
+            .action(
+                change("set", "")
+                    .arg(Arg::integer("revision"))
+                    .run(|_, c| Ok(json!(c.integer("revision")?))),
+            )
+            .build()
+    };
+    let taken = own(options()).err().unwrap();
+    assert_eq!(taken.code, "invalid_setup");
+    let p = own(options().revision(RevisionCheck::Off)).unwrap();
+    assert_eq!(ok(&p, &mut a, "set", json!({"revision": 7})), 7);
+    // And an empty one is as if it was not sent, like any other argument.
+    assert_eq!(
+        code(&p, &mut a, "set", json!({"revision": null})),
+        "missing_argument"
+    );
     // The same with an argument of the app. The old word is free for it.
     let with = |new: &'static str, arg: &str| {
         Port::<App>::new("t", "1", r.dir.join("port"))
@@ -2775,6 +2843,105 @@ fn wait_for_the_person() {
         code(&p, &mut a, "wait", json!({"seconds": 51})),
         "invalid_argument"
     );
+}
+
+/// An app with requests of its own: the port only sees them in `status`. The person may answer before the
+/// assistant gets to call `wait`.
+#[test]
+fn wait_tells_an_answer_to_a_request_of_the_app_given_before() {
+    let r = Rig::new("wait_own_requests");
+    // What waits, and what was answered.
+    let asked: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let (in_status, in_set) = (asked.clone(), asked.clone());
+    let p = Port::<App>::new("t", "1", r.dir.join("port"))
+        .options(options().follow(Follow::new().check(Duration::from_millis(20))))
+        .action(
+            read("status", "")
+                .run(move |_: &App, _| Ok(json!({"requests": *in_status.lock().unwrap()}))),
+        )
+        .action(change("set", "").run(move |_: &mut App, _| {
+            in_set.lock().unwrap().push("waiting");
+            Err(Fail::new("needs_person", "In the window."))
+        }))
+        .action(change("bump", "").run(|a: &mut App, _| {
+            a.count += 1;
+            Ok(json!({}))
+        }))
+        .action(ask("fire", "").run(|_: &mut App, _| Ok(json!({}))))
+        .build()
+        .unwrap();
+    let mut a = r.app();
+    let answer = |say| *asked.lock().unwrap().last_mut().unwrap() = say;
+    let new = || {
+        let mut s = p.session(false).can_wait(true);
+        s.handle(
+            &mut r.app(),
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        );
+        s
+    };
+    let go = |s: &mut asobu_ia_port::Session<App>, a: &mut App, name: &str, v: Value| {
+        let v = json!({"name": name, "arguments": v});
+        let line = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": v});
+        parsed(s.handle(a, &line.to_string()))["result"]["structuredContent"].take()
+    };
+    let waits = |s: &mut asobu_ia_port::Session<App>, a: &mut App| {
+        let start = std::time::Instant::now();
+        let v = go(s, a, "wait", json!({"seconds": 1}));
+        let whole = start.elapsed() >= Duration::from_secs(1);
+        // Either there is something to tell, or it waits all the time.
+        assert_eq!(v["data"]["changed"], json!(!whole), "{v}");
+        !whole
+    };
+    let (mut one, mut two) = (new(), new());
+    for say in ["accepted", "rejected"] {
+        go(&mut one, &mut a, "set", json!({}));
+        answer(say);
+        // One that asks for too long did not wait.
+        let v = go(&mut one, &mut a, "wait", json!({"seconds": 99}));
+        assert_eq!(v["error"]["code"], "invalid_argument");
+        assert!(waits(&mut one, &mut a), "{say}");
+        // Told once. The second waits as always.
+        assert!(!waits(&mut one, &mut a));
+    }
+    // Nobody answers: its own request is no news.
+    go(&mut one, &mut a, "set", json!({}));
+    assert!(!waits(&mut one, &mut a));
+    // The other conversation had nothing refused.
+    go(&mut one, &mut a, "set", json!({}));
+    answer("accepted");
+    assert!(!waits(&mut two, &mut a));
+    assert!(waits(&mut one, &mut a));
+    // What it already read in `status`, or did itself, is no news either.
+    go(&mut one, &mut a, "set", json!({}));
+    answer("accepted");
+    go(&mut one, &mut a, "status", json!({}));
+    assert!(!waits(&mut one, &mut a));
+    go(&mut one, &mut a, "set", json!({}));
+    go(&mut one, &mut a, "bump", json!({}));
+    assert!(!waits(&mut one, &mut a));
+    // But what comes after reading is.
+    go(&mut one, &mut a, "set", json!({}));
+    go(&mut one, &mut a, "status", json!({}));
+    answer("rejected");
+    assert!(waits(&mut one, &mut a));
+    // `since` comes first, whatever was refused.
+    let mark = go(&mut one, &mut a, "wait", json!({"seconds": 1}))["data"]["mark"].take();
+    go(&mut one, &mut a, "set", json!({}));
+    answer("waiting");
+    let v = go(
+        &mut one,
+        &mut a,
+        "wait",
+        json!({"seconds": 50, "since": mark}),
+    );
+    assert_eq!(v["data"]["changed"], true);
+    // The port's own requests go on as before: only a yes is told at once.
+    let desk = p.desk().unwrap();
+    go(&mut one, &mut a, "fire", json!({}));
+    let q = desk.requests().unwrap().remove(0);
+    desk.reject(&q.id).unwrap();
+    assert!(!waits(&mut one, &mut a));
 }
 
 /// If it is only told to call again, an assistant ends its turn, and nobody sees the yes.

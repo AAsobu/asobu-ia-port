@@ -7,6 +7,7 @@
 - Actions that change something run with a lock held. Keep them short: other changes wait up to 5 seconds and then get `busy`.
 - Undo goes field by field. A list is one field: if somebody changed it later, an older change to it cannot be undone.
 - An assistant can undo only what assistants did. If it touches anything that was ever changed with the person's yes, undoing asks them too, after checking your rules.
+- `call.args()` has all the arguments at once, already checked, for code that you already have.
 - Included: `help`, `status`, `requests`, `changes`, `undo` and `wait`. Declare one with the same name to replace it, or give the included one another name with `Options::words` and keep both. The same goes for `follow` on the command line. Apps that keep data only in memory also have `result`, which cannot be replaced.
 
 ## Asking
@@ -21,7 +22,7 @@
 
 An assistant does not have to ask again and again to know what is going on or whether the person has answered.
 
-- **`wait`, for everybody.** It answers as soon as something changes, or after `seconds` (20 if it is not sent, 50 at most). The answer carries a `mark`: sent back as `since`, nothing that happened in between is missed. `answered` has what the person said to the requests of this assistant. Without `since`, a yes that is there and was not used is told at once, if nothing else of this assistant waits. `needs_person` itself tells the assistant to wait, twice at most, and then to stop and ask the person to tell it. Not every assistant may do so. If one has no answer yet, `message` says where the person gives it. An MCP connection does nothing else while it waits. It waits in the assistant's process, never in your window. If you use `Port::session` or `Port::call` yourself, it answers at once unless you say `can_wait(true)`.
+- **`wait`, for everybody.** It answers as soon as something changes, or after `seconds` (20 if it is not sent, 50 at most). The answer carries a `mark`: sent back as `since`, nothing that happened in between is missed. `answered` has what the person said to the requests of this assistant. Without `since`, a yes that is there and was not used is told at once, if nothing else of this assistant waits. If your app keeps requests of its own, show them in `status`: the first `wait` after a refused change also tells an answer that came before it. That is only within one MCP conversation. On the command line each call is a new process, so send `since`. `needs_person` itself tells the assistant to wait, twice at most, and then to stop and ask the person to tell it. Not every assistant may do so. If one has no answer yet, `message` says where the person gives it. An MCP connection does nothing else while it waits. It waits in the assistant's process, never in your window. If you use `Port::session` or `Port::call` yourself, it answers at once unless you say `can_wait(true)`.
 - **`ai follow`, on the command line.** It writes one line of JSON for each thing that happens, for one hour or `seconds=N`:
 
 | `event` | When |

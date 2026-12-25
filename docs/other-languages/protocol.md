@@ -38,7 +38,7 @@ In this order, and before the code of the action runs:
 
 1. `unknown_action`, `person_only`.
 2. For what changes something, `read_only_connection` if the connection or the app only reads.
-3. The arguments: `unknown_argument`, then `missing_argument` or `invalid_argument`, and `revision_needed` if the app needs a `revision` and there is none. Nothing is guessed: a text is not a number, except on the command line. A `null` is as if it was not sent.
+3. The arguments: `unknown_argument`, then `missing_argument` or `invalid_argument`, and `revision_needed` if the app needs a `revision` and there is none. Nothing is guessed: a text is not a number, except on the command line. A `null` is as if it was not sent, except in `revision`: that is `invalid_argument`, because the change would be done without the check that was asked for. If the app needs a `revision`, it is `revision_needed`.
 4. The app's own refusal for now, with a code of the app.
 5. `revision_changed`, if a `revision` came and it is not that of the state now. Anything that changes something takes `revision`, always optional unless the app needs it. The number or text means nothing to the assistant. It is another one when the state is another one.
 

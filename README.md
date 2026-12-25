@@ -11,7 +11,7 @@ You say what an assistant may do. The port adds a command line and a local MCP s
 
 There is no network code and no helper program: the assistant starts your own executable a second time. It works with any assistant that can run a command or speak MCP.
 
-This page is all that a simple app needs. The pages in `docs/` are for programmers who want more. If your data exists only while your window is open, read [this](docs/memory.md) too.
+This page is all that a simple app needs. The pages in `docs/` are for programmers who want more. If your data exists only while your window is open, read [this](docs/memory.md) too. If your app already saves, checks and undoes by itself, [this](docs/own-rules.md) says what to turn off.
 
 ## Your app in 15 minutes
 

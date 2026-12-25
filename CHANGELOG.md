@@ -10,6 +10,9 @@ The first version.
 - An assistant is told where the person answers, and to wait for it where it can.
 - `Saved` for data in a file, `Memory` for data that lives in a window, and `State` for your own way.
 - Optional: a yes in the chat, a store of your own, limits for each assistant, other words, and following the app.
+- For apps that already have their own rules, [a page](docs/own-rules.md) about what to turn off, `Call::args` with all the arguments, and the name `revision` free if the port does not check it.
+- Over MCP, `wait` also tells an answer to a request of the app that came before it was called.
+- An empty `revision` (`null`) is refused: before, the change was done without checking it.
 - Experimental, only as an example: a panel in the chat, `examples/panel`. It may change or go away. A chat may not pass a click on to the app.
 
 Good to know:

@@ -93,6 +93,11 @@
 {"name": "an app that needs the revision", "app": {"revision_needed": true}, "steps": [
   {"ai": ["add", "text=b"], "gets": {"ok": false, "error": {"code": "revision_needed"}}},
   {"ai": ["list"], "gets": {"data": {"notes": []}, "revision": {"$save": "r"}}},
+  {"ai": ["add", "--json", "{\"text\": \"b\", \"revision\": null}"], "gets": {"error": {"code": "revision_needed"}}},
   {"ai": ["add", "text=b", "revision=${r}"], "gets": {"ok": true}}
+]},
+{"name": "an empty revision is not as if it was not sent", "app": {"notes": ["a"]}, "steps": [
+  {"ai": ["add", "--json", "{\"text\": \"b\", \"revision\": null}"], "gets": {"ok": false, "error": {"code": "invalid_argument"}}},
+  {"ai": ["list"], "gets": {"data": {"notes": ["a"]}}}
 ]}
 ]}

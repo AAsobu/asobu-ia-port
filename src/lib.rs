@@ -60,3 +60,6 @@ struct Guide;
 #[cfg(doctest)]
 #[doc = include_str!("../docs/memory.md")]
 struct GuideMemory;
+#[cfg(doctest)]
+#[doc = include_str!("../docs/own-rules.md")]
+struct GuideOwnRules;
