@@ -75,6 +75,8 @@ The port does not see what your app saves by itself. `wait` and `ai follow` end 
 
 The included `status` says that things can be changed whenever `State::can_change` says so. If your app decides it for each order, declare your own, as above: a `read` without required arguments. `wait` and `ai follow` use it. With `Access::Only`, put it in the list too, because `wait` needs it. Put what moves all the time under a key called `quiet`, so that it does not wake them.
 
+Show only what is saved. If your app adds something in memory when it starts, such as a default profile, save it first or say that it is not saved yet. The next change reads the file again, and the assistant would see it disappear and take it for a loss.
+
 ## Your own requests
 
 - An action that has to ask notes it down, shows it in your window and returns `Err(Fail::new("needs_person", "..."))`, saying where the person answers, that `wait` tells when they have, and that the answer is in `status`: `answered` has only those of the port, so here it is always empty.
