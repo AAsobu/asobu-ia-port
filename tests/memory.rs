@@ -269,6 +269,28 @@ fn a_window_that_is_closed() {
     });
 }
 
+/// A refusal that did not need the window does not make the assistant wait for it, and one that did
+/// does not ask it again.
+#[test]
+fn a_window_that_hangs_is_not_asked_after_a_refusal() {
+    let r = Rig::new("hangs_refused");
+    let p = r.port(Rig::options().window_answers(ms(3000)));
+    let _desk = r.port(Rig::options()).desk().unwrap();
+    let mut s = p.session(false).can_wait(true);
+    let hello = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#;
+    s.handle(&mut app(), hello).unwrap();
+    let mut go = |action: &str, v: Value| {
+        let m = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": action, "arguments": v}});
+        let t = Instant::now();
+        let a = s.handle(&mut app(), &m.to_string()).unwrap();
+        (a, t.elapsed())
+    };
+    let (a, time) = go("add", json!({}));
+    assert!(a.contains("missing_argument") && time < ms(2000), "{a}");
+    let (a, time) = go("add", json!({"item": "a"}));
+    assert!(a.contains("window_not_answering") && time < ms(5500), "{a}");
+}
+
 #[test]
 fn a_window_that_hangs() {
     let r = Rig::new("hangs");

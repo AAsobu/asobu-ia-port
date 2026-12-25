@@ -2920,6 +2920,26 @@ fn wait_tells_an_answer_to_a_request_of_the_app_given_before() {
     go(&mut one, &mut a, "set", json!({}));
     go(&mut one, &mut a, "bump", json!({}));
     assert!(!waits(&mut one, &mut a));
+    // An answer from before is told whatever it does in between, and so is one that comes after that.
+    let between = [
+        ("bump", json!({})),
+        ("bump", json!({"x": 1})),
+        ("set", json!({})),
+        ("fire", json!({})),
+    ];
+    for (action, v) in between {
+        go(&mut one, &mut a, "set", json!({}));
+        answer("accepted");
+        go(&mut one, &mut a, action, v.clone());
+        assert!(waits(&mut one, &mut a), "{action} {v}");
+        go(&mut one, &mut a, "set", json!({}));
+        go(&mut one, &mut a, action, v.clone());
+        assert!(!waits(&mut one, &mut a), "{action} {v}");
+        go(&mut one, &mut a, "set", json!({}));
+        go(&mut one, &mut a, action, v.clone());
+        answer("rejected");
+        assert!(waits(&mut one, &mut a), "{action} {v}");
+    }
     // But what comes after reading is.
     go(&mut one, &mut a, "set", json!({}));
     go(&mut one, &mut a, "status", json!({}));

@@ -449,12 +449,6 @@ impl<S> Action<S> {
     ) -> Result<Map<String, Value>, Fail> {
         let word = options.word("revision");
         let empty = args.get(word).is_some_and(Value::is_null);
-        if empty && self.base.args.iter().any(|a| a.name == word && !a.required) {
-            return Err(Fail::new(
-                "invalid_argument",
-                format!("`{word}` is empty, and nothing was done. Send the one you last read."),
-            ));
-        }
         let args: Map<String, Value> = args.into_iter().filter(|(_, v)| !v.is_null()).collect();
         for name in args.keys() {
             if !self.base.args.iter().any(|a| a.name == *name) {
@@ -473,6 +467,12 @@ impl<S> Action<S> {
                     ),
                 ));
             }
+        }
+        if empty && self.base.args.iter().any(|a| a.name == word && !a.required) {
+            return Err(Fail::new(
+                "invalid_argument",
+                format!("`{word}` is empty, and nothing was done. Send the one you last read."),
+            ));
         }
         for a in &self.base.args {
             match args.get(&a.name) {

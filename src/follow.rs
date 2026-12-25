@@ -3,7 +3,7 @@
 
 use crate::{
     Answer, Caller, Connection, Fail, Options, Port, State,
-    action::{ASKED, Action, Builtin, Run},
+    action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
     port::{Done, Inner},
@@ -104,21 +104,8 @@ impl<S: State + 'static> Inner<S> {
         Ok((answers, self.files.last_change(), answered))
     }
 
-    /// How things are just after a change was refused, for the next `wait`: the person may answer a request
-    /// of the app before it is called. The port's own requests do not need it, and a window that is busy
-    /// is not asked again.
-    pub(crate) fn after_refusal(&self, app: &mut S, who: &Caller, e: &Fail) -> Option<String> {
-        let own = e.code == "needs_person" && e.message.starts_with(ASKED);
-        let busy = [
-            "window_closed",
-            "window_not_answering",
-            "window_cut",
-            "still_running",
-            "not_known",
-        ];
-        if own || busy.contains(&&*e.code) {
-            return None;
-        }
+    /// How things are, for a later `wait`.
+    pub(crate) fn mark(&self, app: &mut S, who: &Caller) -> Option<String> {
         self.look(app, who).ok().map(|l| l.mark)
     }
 

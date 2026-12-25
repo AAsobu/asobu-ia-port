@@ -3,8 +3,8 @@
 //! `port.rs`, and are the same as for the command line.
 
 use crate::{
-    Caller, Connection, Port, State,
-    action::{Builtin, Run},
+    Caller, Connection, Fail, Port, State,
+    action::{ASKED, Builtin, Run},
     chat::{self, Chat},
     files::Presence,
     util,
@@ -252,13 +252,16 @@ impl<S: State + 'static> Session<S> {
         let changes = action.is_some_and(|a| a.changes());
         let waits = action.is_some_and(is_wait);
         let o = &i.options;
-        // What it reads in `status` is no news for the next `wait`. Looked at before: at worst it is
-        // told twice, and never lost.
-        let mut seen = None;
+        // After a refused change, the person may answer a request of the app before `wait` is called. Looked
+        // at before: at worst something is told twice, and never lost.
+        let (had, reads) = (self.refused.is_some(), name == o.word("status"));
+        let before = if had && (changes || reads) {
+            i.mark(app, &who)
+        } else {
+            None
+        };
         if waits {
             who.refused = self.refused.take();
-        } else if self.refused.is_some() && name == o.word("status") {
-            seen = i.look(app, &who).ok().map(|l| l.mark);
         }
         let r = if o.yes_in_chat && !self.read_only {
             let lasts = o.permission_lasts;
@@ -274,15 +277,20 @@ impl<S: State + 'static> Session<S> {
             self.port.call(app, &who, name, args)
         };
         match &r {
-            // The request, if there is one, is already noted. From here on, its answer is news.
-            Err(e) if changes && self.can_wait && i.actions.iter().any(is_wait) => {
-                self.refused = i.after_refusal(app, &who, e);
-            }
-            _ if changes => self.refused = None,
             // It asked for it wrongly, and did not wait.
             Err(_) if waits => self.refused = who.refused,
-            Ok(_) if seen.is_some() => self.refused = seen,
-            _ => {}
+            // It has just read how things are.
+            Ok(_) if reads && before.is_some() => self.refused = before,
+            _ if !changes || !self.can_wait || !i.actions.iter().any(is_wait) => {}
+            // There is an answer already, and nobody has told it.
+            _ if had && before != self.refused => {}
+            Err(e) if asks_nobody(e) => {}
+            // The port knows the answers to its own requests.
+            Err(e) if !had && e.code == "needs_person" && e.message.starts_with(ASKED) => {}
+            Ok(_) if !had => {}
+            // The request, if there is one, is already noted: from here on, its answer is news. What this
+            // call changed is not.
+            _ => self.refused = i.mark(app, &who),
         }
         // Not when it is what an action of the app says.
         if let Err(e) = &r
@@ -296,6 +304,25 @@ impl<S: State + 'static> Session<S> {
             json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": r.is_err()}),
         )
     }
+}
+
+/// Refused before the app's own code could ask the person, or by a window that would be busy again.
+fn asks_nobody(e: &Fail) -> bool {
+    [
+        "unknown_argument",
+        "missing_argument",
+        "invalid_argument",
+        "revision_needed",
+        "not_allowed",
+        "read_only_connection",
+        "secret_not_carried",
+        "window_closed",
+        "window_not_answering",
+        "window_cut",
+        "still_running",
+        "not_known",
+    ]
+    .contains(&&*e.code)
 }
 
 /// Checks what every modern message has to carry, and gives the client's name if it says one.

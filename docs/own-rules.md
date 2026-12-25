@@ -2,17 +2,17 @@
 
 For an app that already saves by itself, checks that nobody overwrites anybody, keeps copies to go back and maybe asks the person. The port can do all that, but two that do it get in each other's way: there would be two undo lists, and your window would show only one. So leave to your app what it already does, and use the port for the rest: the command line, MCP, the list of actions and their arguments, the limits for each assistant, who is connected and what they did.
 
-If your app does only part of this, turn off only that part.
+If your app does only part of this, turn off only that part. But the parts of the port need each other: its `undo` works only if the port saves, with `State::save`, `snapshot` and `restore`, and its check needs `State::revision` or `snapshot`.
 
 ## What to turn off
 
 | Your app already | Then |
 |---|---|
 | Saves, and goes back if something fails | `.outside_state()` in each action that changes something. The port saves nothing and `undo` does not see it |
-| Checks that the data is the one that was read | `.revision(RevisionCheck::Off)`. The port checks it with its own lock, which your window does not take: the person could save between that check and your change. The name `revision` is then free for an argument of yours. The port only refuses an empty one (`null`), so that no change is done without the check that was asked for |
+| Checks that the data is the one that was read | `.revision(RevisionCheck::Off)`. The port checks it with its own lock, which your window does not take: the person could save between that check and your change. Answers do not carry a `revision` any more, so give yours in what your actions read. The name is then free for an argument of yours. The port only refuses an empty one (`null`), so that no change is done without the check that was asked for |
 | Undoes | `.undo(0)`, and an action of yours called `undo` |
 | Keeps a history | `.history(History::Off)` |
-| Asks the person | No `ask` actions, and an action of yours called `requests`. See below |
+| Asks the person | No `ask` actions, and an action of yours called `requests`. Without it, the included one says that nothing waits. See below |
 
 The lock of the port cannot be turned off. It is taken before your code runs and does no harm, unless your app calls the port while it holds its own lock.
 
@@ -20,17 +20,16 @@ The lock of the port cannot be turned off. It is taken before your code runs and
 
 ```rust,no_run
 use asobu_ia_port::serde_json::{Map, Value, json};
-use asobu_ia_port::{Arg, Fail, History, Options, Port, RevisionCheck, State, change, read};
+use asobu_ia_port::{Arg, Fail, History, Options, Port, Revision, RevisionCheck, State, change, read};
 
 /// What your app already has.
-struct Shop { price: i64, busy: bool, waiting: Vec<String> }
+struct Shop { price: i64, revision: u64, busy: bool, requests: Vec<String> }
 impl Shop {
-    fn load() -> Result<Self, String> { Ok(Self { price: 1, busy: false, waiting: Vec::new() }) }
+    fn load() -> Result<Self, String> { Ok(Self { price: 1, revision: 1, busy: false, requests: Vec::new() }) }
     /// Takes its lock, compares the revision, asks the person if it has to, saves, and can undo it.
     fn order(&mut self, _order: &str, _args: &Map<String, Value>) -> Result<Value, String> { Ok(json!({})) }
 }
 
-/// The least that `State` needs.
 impl State for Shop {
     type Before = ();
     fn before(&self) {}
@@ -41,8 +40,10 @@ impl State for Shop {
         *self = Self::load().map_err(|e| Fail::new("cannot_read", e))?;
         Ok(())
     }
-    // Never called here: every change is `outside_state`.
-    fn save(&mut self) -> Result<(), Fail> { Ok(()) }
+    // Not used: every change is `outside_state`. If something comes here by mistake, it has to be seen.
+    fn save(&mut self) -> Result<(), Fail> { Err(Fail::new("not_saved", "The shop saves by itself.")) }
+    // So that `wait` ends with every change, also those of the window.
+    fn revision(&self) -> Option<Revision> { Some(Revision::Number(self.revision)) }
 }
 
 fn port() -> Result<Port<Shop>, Fail> {
@@ -50,8 +51,9 @@ fn port() -> Result<Port<Shop>, Fail> {
     Port::new("shop", "1.0", "shop.ia-port")
         .options(own)
         .action(read("status", "What the shop is doing.").run(|shop: &Shop, _| {
-            Ok(json!({"price": shop.price, "can_change": !shop.busy, "requests": shop.waiting}))
+            Ok(json!({"price": shop.price, "revision": shop.revision, "can_change": !shop.busy, "requests": shop.requests}))
         }))
+        .action(read("requests", "What the person was asked, and what they said.").run(|shop: &Shop, _| Ok(json!(shop.requests))))
         .action(
             change("set_price", "Changes the price.")
                 .arg(Arg::integer("price").required())
@@ -65,29 +67,33 @@ fn port() -> Result<Port<Shop>, Fail> {
 # fn main() { let _ = port(); }
 ```
 
-If you already have a list of your orders, declare the actions in a loop over it.
+`undo` would be one more like `set_price`. If you already have a list of your orders, declare the actions in a loop over it.
 
 ## Your own `status`
 
-The included one says that things can be changed whenever `State::can_change` says so. If your app decides it for each order, declare your own `status`, as above: a `read` without required arguments. `wait` and `ai follow` use it, and tell every change in what it returns. Put what moves all the time under a key called `quiet`, so that it does not wake them.
+The port does not see what your app saves by itself. `wait` and `ai follow` end only when what `status` says, or `State::revision`, is different: without either, `wait` always takes all its time.
+
+The included `status` says that things can be changed whenever `State::can_change` says so. If your app decides it for each order, declare your own, as above: a `read` without required arguments. `wait` and `ai follow` use it. With `Access::Only`, put it in the list too, because `wait` needs it. Put what moves all the time under a key called `quiet`, so that it does not wake them.
 
 ## Your own requests
 
-- An action that has to ask notes it down, shows it in your window and returns `Err(Fail::new("needs_person", "..."))`, saying where the person answers and that `wait` tells when they have.
-- Show in your `status` what waits **and what was answered**. The port does not know your requests: `wait` ends because your `status` is different. If the person answers before the assistant calls `wait`, over MCP it is told all the same. On the command line, it has to send `since`: see [following the app](actions.md#following-the-app).
+- An action that has to ask notes it down, shows it in your window and returns `Err(Fail::new("needs_person", "..."))`, saying where the person answers, that `wait` tells when they have, and that the answer is in `status`: `answered` has only those of the port, so here it is always empty.
+- Show in your `status` what waits **and what was answered**. If the person answers before the assistant calls `wait`, over MCP it is told all the same. On the command line, it has to send `since`: see [following the app](actions.md#following-the-app).
 - A yes in your window is only as good as your check of it. The port's own requests are good once, and only for what was shown.
 
-`reason` comes with everything that changes something, and cannot be turned off. If your orders already have an argument for the motive, use `call.reason()` when that one is empty, so that the person reads it either way.
+`reason` comes with everything that changes something, and cannot be turned off. It is not in `call.args()`: pass `call.reason()` to your code, so that the person reads it. An argument of yours cannot have that name, unless you give the port's another with `.words([("reason", "why")])`. If yours has a different name, use `call.reason()` when it is empty.
 
 ## The `Desk`
 
-You still need `port.desk()` for `connections()` and `activity()`. It waits up to 5 seconds if an assistant is changing something just then, so do not open it while you draw: open it in another thread. It fails with `window_open` if another window of your app has it. That one may close later, so try again every few seconds.
+You still need `port.desk()` for `connections()` and `activity()`. Your window goes on saving in its own way: do not use `desk.change` or `desk.undo`, which are for what the port saves.
+
+Opening it waits up to 5 seconds if an assistant is changing something just then, so do it in another thread and not while you draw. It fails with `busy` after that time, and with `window_open` if another window of your app has it. Both can end later, so try again every few seconds.
 
 ## Your own `main`
 
 `run_from_args` is the short way, but it reads the arguments of the process by itself. If your program already looks at them, call these instead:
 
-- `port.cli(&mut app, args, std::io::stdout().lock())`, with what comes after `ai`. It returns whether the action worked.
+- `port.cli(&mut app, args, std::io::stdout().lock())`, with what comes after `ai`. It returns whether the action worked. If your word is not `ai`, say it with `Options::start_words`, because `help` tells it to assistants.
 - `port.mcp(&mut app, read_only, std::io::stdin().lock(), std::io::stdout().lock())`.
 
 With `mcp`, it is your program that reads the options. **If there is one that you do not know, stop with an error and do not open the connection**: somebody who mistypes `--read-only` would get one that can change things.
