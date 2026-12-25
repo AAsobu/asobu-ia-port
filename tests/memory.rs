@@ -516,7 +516,9 @@ fn one_window_at_a_time() {
             Ok(())
         })
         .unwrap();
-    assert_eq!(q.desk().err().unwrap().code, "window_open");
+    let e = q.desk().err().unwrap();
+    assert_eq!(e.code, "window_open");
+    assert!(e.message.contains("with `ai` or `mcp`"), "{e:?}");
     assert_eq!(first.undo_list().unwrap().len(), 1);
     drop(first);
     assert_eq!(q.desk().unwrap().undo_list().unwrap().len(), 0);

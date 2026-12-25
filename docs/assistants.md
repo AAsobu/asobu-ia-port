@@ -4,9 +4,9 @@ The port should work with any assistant that can run a command or speak MCP. Thi
 
 | | Claude Code, in the Claude desktop app | GitHub Copilot desktop app |
 |---|---|---|
-| Command line, `ai` | Not tried | Works |
+| Command line, `ai` | Works | Works |
 | MCP: reading and changing | Works | Works |
-| Undo | Not tried | Works |
+| Undo | Works | Works |
 | A yes in the console | Works | Works |
 | Waits by itself for that yes | Works | Not tried |
 | [A yes in the chat](chat.md) | Works | Not tried |
@@ -25,6 +25,7 @@ The port sends its answers. What the program does with them is not in its hands:
 ## What depends on the port
 
 - **A yes typed as a message in the chat is not a yes.** This is on purpose: only an answer in the app counts, or one to the question that the port itself asks in the chat. With Copilot it was tried: the port asked again, until the person answered in the console.
+- **Finding the command line.** With the console open, Claude Code tried `--help`, was only told that another window was open, and took a while to find `ai`. Now that message says how an assistant starts the program, but it has not been tried again with one.
 - **An app with a panel like the one of the example cannot wait for the person.** It could not answer a click meanwhile.
 
 ## Not known yet

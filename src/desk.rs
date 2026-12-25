@@ -190,14 +190,24 @@ impl<S> Drop for Desk<S> {
 impl<S: State + 'static> Desk<S> {
     pub(crate) fn open(port: Port<S>) -> Result<Self, Fail> {
         let files = &port.inner.files;
+        // An assistant that looks for the help starts the program as a person would, and reads this.
+        let window = || {
+            files.window().map_err(|mut e| {
+                if e.code == "window_open" {
+                    let [ai, mcp] = &port.inner.options.start;
+                    e.message += &format!(" An assistant does not open one: it starts this program with `{ai}` or `{mcp}`.");
+                }
+                e
+            })
+        };
         let (lock, open) = if S::in_memory() {
             // The window that is open must not find this lock taken while this one waits.
-            let open = files.window()?;
+            let open = window()?;
             (files.lock()?, open)
         } else {
             // Permissions are looked at with this lock held, so nobody sees the old ones as valid.
             let lock = files.lock()?;
-            (lock, files.window()?)
+            (lock, window()?)
         };
         files.forget_lists();
         files.end_requests()?;

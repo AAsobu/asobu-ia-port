@@ -3384,6 +3384,22 @@ fn other_words_to_start() {
     }
     assert_eq!(help, usual);
 
+    // An assistant that tries the program without them, with the window open, is told too.
+    let _desk = r.port().desk().unwrap();
+    for (p, ai, mcp) in [
+        (r.port(), "ai", "mcp"),
+        (r.port_with(robot()), AI, "robot-mcp"),
+    ] {
+        let e = p.desk().err().unwrap();
+        assert_eq!(e.code, "window_open");
+        assert_eq!(
+            e.message,
+            format!(
+                "Another window of this app is already open. An assistant does not open one: it starts this program with `{ai}` or `{mcp}`."
+            )
+        );
+    }
+
     for (ai, mcp) in [("x", "x"), ("", "m"), ("a b", "m"), ("ai", "-m")] {
         let p: Result<Port<App>, _> = Port::new("t", "1", r.dir.join("bad"))
             .options(options().start_words(ai, mcp))

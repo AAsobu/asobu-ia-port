@@ -114,7 +114,7 @@ Opening it waits up to 5 seconds if an assistant is changing something just then
 
 `run_from_args` is the short way, but it reads the arguments of the process by itself. If your program already looks at them, call these instead:
 
-- `port.cli(&mut app, args, std::io::stdout().lock())`, with what comes after `ai`. It returns whether the action worked. If your word is not `ai`, say it with `Options::start_words`, because `help` tells it to assistants.
+- `port.cli(&mut app, args, std::io::stdout().lock())`, with what comes after `ai`. It returns whether the action worked. If your words are not `ai` and `mcp`, say them with `Options::start_words`: it changes what `help` and some messages tell assistants.
 - `port.mcp(&mut app, read_only, std::io::stdin().lock(), std::io::stdout().lock())`.
 
 With `mcp`, it is your program that reads the options. **If there is one that you do not know, stop with an error and do not open the connection**: somebody who mistypes `--read-only` would get one that can change things.
