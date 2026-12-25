@@ -4,11 +4,12 @@
 use crate::{
     Access, Action, Arg, Call, Desk, Fail, History, Options, Request, RevisionCheck, Session,
     State, Store,
-    action::{Builtin, Run},
+    action::{Builtin, NEEDS_PERSON, Run},
     chat::Asking,
     desk::{Activity, HistoryEntry},
     diff::{self, Field},
     files::{Files, Undo},
+    follow::WAIT_MAX,
     requests::{self, Gate},
     util,
 };
@@ -304,6 +305,7 @@ impl<S: State + 'static> Port<S> {
                 ),
             )),
         };
+        let r = r.map_err(|e| i.to_wait(app, who, e));
         if told {
             return r;
         }
@@ -345,6 +347,26 @@ pub(crate) struct Outcome<R> {
 }
 
 impl<S: State + 'static> Inner<S> {
+    /// Told only to call again later, an assistant ends its turn, and nobody sees the yes. So where `wait`
+    /// can wait, it is told to. Not for ever: each time costs it something.
+    fn to_wait(&self, app: &S, who: &Caller, e: Fail) -> Fail {
+        let wait = |a: &Action<S>| matches!(a.run, Run::Builtin(Builtin::Wait));
+        let window = S::in_memory() && !self.away(app);
+        // An action of the app can say the same code in its own words.
+        if e.message != NEEDS_PERSON || !who.can_wait || window || !self.actions.iter().any(wait) {
+            return e;
+        }
+        let word = |w| self.options.word(w);
+        Fail::new(
+            e.code,
+            format!(
+                "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and then call `{}` with `{}` {WAIT_MAX}, twice at most. Only if `{}` has their yes, call this again with the same arguments. After a no, do not. If there is no answer, stop and ask them to tell you once they have answered.",
+                word("wait"),
+                word("seconds"),
+                word("answered")
+            ),
+        )
+    }
     /// Whether the limits of the app for this name let it use this.
     fn allowed(&self, who: &Caller, a: &Action<S>) -> bool {
         let name = a.base.name.as_str();

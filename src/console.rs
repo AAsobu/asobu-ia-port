@@ -43,6 +43,10 @@ const WORDS: &[(&str, &str)] = &[
         "What is waiting has just changed, so that was not used. Read it and answer again.",
     ),
     ("answer_with", "Your answer:"),
+    (
+        "not_done",
+        "Not done yet. If the assistant does not go on by itself, go and tell it.",
+    ),
     // Failures, by their code. These say more than one thing, so the usual text is the one they bring.
     ("unknown_command", ""),
     ("which_one", ""),
@@ -113,7 +117,9 @@ struct Own<'a, S> {
 /// The person's side for an app without a window, ready to use. Made by [`Desk::console`]; an app with a
 /// window does not need it.
 ///
-/// It shows what the assistants ask, as soon as they do, and who is connected, and understands:
+/// It shows what the assistants ask, as soon as they do, and understands what follows. When a request comes and
+/// after a yes or a no, it shows only what still waits and what was just answered. Enter alone shows it all:
+/// your state, who is connected and every request.
 ///
 /// | | |
 /// |---|---|
@@ -139,6 +145,8 @@ pub struct Console<'a, S> {
     seen: Vec<String>,
     /// The ids that are waiting, as they are on the screen.
     waiting: Vec<String>,
+    /// The one that the person has just answered.
+    just: Option<String>,
     /// Those changed while the person had others in front, so an answer without a number is for nobody.
     mixed: bool,
     /// Who was connected the last time it was said.
@@ -158,6 +166,7 @@ impl<S: State + 'static> Desk<S> {
             words: Vec::new(),
             seen: Vec::new(),
             waiting: Vec::new(),
+            just: None,
             mixed: false,
             connected: Vec::new(),
             quiet: None,
@@ -193,9 +202,8 @@ impl<'a, S: State + 'static> Console<'a, S> {
     ///
     /// The commands are `yes`, `no`, `never`, `allow`, `undo` and `quit`. The rest is `number`, `look`,
     /// `connected`, `nobody`, `no_name`, `pending`, `accepted`, `rejected`, `asked_by`, `reason`, `not_asked`,
-    /// `undone`, `by`, `secret`, `new_request`, `not_used` and `answer_with`, and the message of a failure by
-    /// its code: `unknown_command`, `which_one`,
-    /// `stale_request`, `too_soon`, `blocked`, `no_such_block`, `too_many_blocks`, `nothing_to_undo`,
+    /// `undone`, `by`, `secret`, `new_request`, `not_used`, `answer_with` and `not_done`, and the message of
+    /// a failure by its code: `unknown_command`, `which_one`, `stale_request`, `too_soon`, `blocked`, `no_such_block`, `too_many_blocks`, `nothing_to_undo`,
     /// `changed_since`, `cannot_undo` and `busy`.
     pub fn words<A: Into<String>, B: Into<String>>(
         mut self,
@@ -289,10 +297,11 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 }
             })?;
         writeln!(out, "{}", self.help())?;
-        let mut unreadable = 0;
+        let (mut unreadable, mut all) = (0, true);
         loop {
             self.mixed = false;
-            self.draw(app, &mut out)?;
+            self.draw(app, all, &mut out)?;
+            all = true;
             let (line, at, interrupted) = self.line(app, &ask, &lines, &mut out)?;
             let line = match line {
                 Ok(Some(line)) => {
@@ -320,6 +329,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
             if word.is_empty() {
                 continue;
             }
+            all = ![self.word("yes"), self.word("no")].contains(&word);
             match self.obey(app, word, rest.trim(), at) {
                 Ok(lines) => {
                     for line in lines {
@@ -371,7 +381,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 interrupted = true;
                 writeln!(out, "\n{}", self.word("new_request"))?;
                 let before = self.waiting.clone();
-                self.draw(app, out)?;
+                self.draw(app, false, out)?;
                 self.mixed |= !before.is_empty() && before != self.waiting;
             }
             match lines.recv_timeout(LOOK) {
@@ -405,12 +415,25 @@ impl<'a, S: State + 'static> Console<'a, S> {
             self.seen.len() - 1
         }) + 1
     }
-    fn draw(&mut self, app: &mut S, out: &mut impl Write) -> Result<(), Fail> {
+    /// Without `all`, only the requests that wait and the one just answered. If there is none, all of them.
+    fn draw(&mut self, app: &mut S, all: bool, out: &mut impl Write) -> Result<(), Fail> {
         let start = Instant::now();
         // What cannot be read now is said, and the person can try again.
         if let Err(e) = app.reload() {
             self.failed(&e, out)?;
         }
+        if all {
+            self.draw_around(app, out)?;
+        }
+        self.draw_requests(all, out)?;
+        write!(out, "> ")?;
+        out.flush()?;
+        // It may have taken a while, for example with the terminal stopped.
+        self.desk.drawn_since(start);
+        Ok(())
+    }
+    /// The state, who is connected and what is not asked.
+    fn draw_around(&mut self, app: &mut S, out: &mut impl Write) -> Result<(), Fail> {
         if let Some(show) = &mut self.show {
             for line in show(app) {
                 say(out, "", &line)?;
@@ -447,11 +470,18 @@ impl<'a, S: State + 'static> Console<'a, S> {
             }
             Err(e) => self.failed(&e, out)?,
         }
+        Ok(())
+    }
+    fn draw_requests(&mut self, all: bool, out: &mut impl Write) -> Result<(), Fail> {
         self.waiting.clear();
+        let just = self.just.take();
         match self.desk.requests() {
             Ok(l) => {
                 self.waiting = pending(&l).cloned().collect();
-                for r in l {
+                let matters =
+                    |r: &RequestInfo| r.answer == Answer::Pending || just.as_ref() == Some(&r.id);
+                let all = all || !l.iter().any(matters);
+                for r in l.into_iter().filter(|r| all || matters(r)) {
                     let n = self.number(&r.id);
                     let answer = self.word(match r.answer {
                         Answer::Pending => "pending",
@@ -470,6 +500,10 @@ impl<'a, S: State + 'static> Console<'a, S> {
                         let why = format!("{} {}", self.word("reason"), quoted(&r.reason));
                         say(out, "    ", &why)?;
                     }
+                    if r.answer == Answer::Accepted {
+                        // It is still here, so nobody has used it. A yes does nothing by itself.
+                        say(out, "", self.word("not_done"))?;
+                    }
                 }
             }
             Err(e) => self.failed(&e, out)?,
@@ -481,10 +515,6 @@ impl<'a, S: State + 'static> Console<'a, S> {
             let how = format!("{} {}", self.word("answer_with"), how.join(" | "));
             say(out, "", &how)?;
         }
-        write!(out, "> ")?;
-        out.flush()?;
-        // It may have taken a while, for example with the terminal stopped.
-        self.desk.drawn_since(start);
         Ok(())
     }
     fn failed(&self, e: &Fail, out: &mut impl Write) -> io::Result<()> {
@@ -534,9 +564,11 @@ impl<'a, S: State + 'static> Console<'a, S> {
             return (own.run)(desk, app, rest).map(|()| Vec::new());
         }
         let done = if word == self.word("yes") {
-            desk.accept_at(self.which(rest, at)?, at)
+            let id = self.which(rest, at)?.to_owned();
+            desk.accept_at(&id, at).map(|()| self.just = Some(id))
         } else if word == self.word("no") {
-            desk.reject(self.which(rest, at)?)
+            let id = self.which(rest, at)?.to_owned();
+            desk.reject(&id).map(|()| self.just = Some(id))
         } else if word == self.word("never") {
             let id = self.id(rest)?;
             let list = desk.list()?;

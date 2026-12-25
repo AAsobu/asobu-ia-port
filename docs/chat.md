@@ -44,4 +44,4 @@ So it is off unless you turn it on. What cannot be taken back is better as `pers
 
 ## A panel, experimental
 
-Some chats can show a small page of the app. The library has nothing for that yet. [`examples/panel`](../examples/panel/main.rs) adds one by itself: a list of tasks to tick, where a click is never a yes. It may change or go away.
+Some chats can show a small page of the app. The library has nothing for that yet. [`examples/panel`](../examples/panel/main.rs) adds one by itself: a list of tasks to tick, where a click is never a yes. It may change or go away. Some programs may show only text instead of the page: it was seen once, following a Claude Code session from a phone with Remote Control. There, ask for things by writing.

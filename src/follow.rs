@@ -2,7 +2,7 @@
 //! again. Both look at the status every so often. They wait without the lock of the state, so they stop nobody.
 
 use crate::{
-    Answer, Caller, Connection, Fail, Options, Port, RequestInfo, State,
+    Answer, Caller, Connection, Fail, Options, Port, State,
     action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
@@ -122,18 +122,28 @@ impl<S: State + 'static> Inner<S> {
         };
         let end = Instant::now() + Duration::from_secs(seconds);
         let mut now = self.look(app, who)?;
+        // The person may have been quicker than the assistant. That yes has not been used, so it is told now;
+        // but not if another request waits: it can be an old one, for something that has changed since.
+        let mine = |answer: Answer| -> Result<bool, Fail> {
+            let l = requests::valid(&self.files, &self.options)?;
+            Ok(l.iter()
+                .any(|r| r.answer == answer && r.is_by(who.shown(), &who.via)))
+        };
+        let ready =
+            args.get(word("since")).is_none() && mine(Answer::Accepted)? && !mine(Answer::Pending)?;
+        if ready {
+            // It may have come after the look.
+            now = self.look(app, who)?;
+        }
         let since = match args.get(word("since")).and_then(Value::as_str) {
             Some(s) => s.to_owned(),
             None => now.mark.clone(),
         };
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            if now.mark != since || left.is_zero() {
+            if now.mark != since || ready || left.is_zero() {
                 let mut data = json!({word("changed"): now.mark != since, word("mark"): now.mark, word("answered"): self.options.said(now.answered), word("status"): now.done.data});
-                let asked = requests::valid(&self.files, &self.options)?;
-                let waits =
-                    |r: &RequestInfo| r.answer == Answer::Pending && r.is_by(who.shown(), &who.via);
-                if asked.iter().any(waits) {
+                if mine(Answer::Pending)? {
                     data[word("message")] = "The person has not answered yet. They do it in the app's own window or console, not in this chat: tell them.".into();
                 }
                 return Ok(Done { data, ..now.done });

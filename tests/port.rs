@@ -2777,6 +2777,72 @@ fn wait_for_the_person() {
     );
 }
 
+/// If it is only told to call again, an assistant ends its turn, and nobody sees the yes.
+#[test]
+fn who_needs_the_person_is_told_to_wait() {
+    let r = Rig::new("told_to_wait");
+    let mut a = r.app();
+    let renamed = || options().words([("wait", "hold"), ("seconds", "secs"), ("answered", "said")]);
+    let p = r.port_with(renamed());
+    let desk = p.desk().unwrap();
+    let call = |p: &Port<App>, a: &mut App, waits: bool, name: &str, v: Value| {
+        let mut s = p.session(false).can_wait(waits);
+        let v = json!({"name": name, "arguments": v});
+        parsed(s.handle(a, &modern("tools/call", v)))["result"]["structuredContent"].take()
+    };
+    let text = |v: Value| {
+        assert_eq!(v["error"]["code"], "needs_person", "{v}");
+        v["error"]["message"].as_str().unwrap().to_owned()
+    };
+    let by_line = |a: &mut App| {
+        let mut out = Vec::new();
+        assert!(!p.cli(a, ["fire".to_string()], &mut out).unwrap());
+        text(asobu_ia_port::serde_json::from_slice(&out).unwrap())
+    };
+    let told =
+        "call `hold` with `secs` 50, twice at most. Only if `said` has their yes, call this again";
+    let mcp = text(call(&p, &mut a, true, "fire", json!({})));
+    assert!(mcp.contains(told), "{mcp}");
+    assert_eq!(by_line(&mut a), mcp);
+    // The words of before, if it would answer at once or is not there.
+    let before = text(call(&p, &mut a, false, "fire", json!({})));
+    assert!(before.contains("once they have accepted") && !before.contains("hold"));
+    let off = r.port_with(renamed().follow(Follow::off()));
+    assert_eq!(text(call(&off, &mut a, true, "fire", json!({}))), before);
+    // By itself, `Port::call` does not say that it can wait.
+    let e = p.call(&mut a, &Caller::new(None, "x"), "fire", Map::new());
+    assert_eq!(e.unwrap_err().message, before);
+    // Nor with a `wait` of the app, which can be for something else. And what the app says is left as it is.
+    let theirs = r.finish(
+        Port::new("test", "1", r.dir.join("port"))
+            .options(options())
+            .action(read("wait", "").run(|_: &App, _| Ok(json!({}))))
+            .action(
+                change("own", "")
+                    .run(|_: &mut App, _| Err(Fail::new("needs_person", "In other words."))),
+            ),
+    );
+    assert_eq!(text(call(&theirs, &mut a, true, "fire", json!({}))), before);
+    assert_eq!(
+        text(call(&theirs, &mut a, true, "own", json!({}))),
+        "In other words."
+    );
+    // As it is told. The yes came before the wait, which does not let the time go by.
+    for q in desk.requests().unwrap() {
+        desk.accept(&q.id).unwrap();
+    }
+    let start = std::time::Instant::now();
+    let v = call(&p, &mut a, true, "hold", json!({"secs": 50}));
+    assert!(start.elapsed() < Duration::from_secs(20));
+    assert_eq!(v["data"]["said"][0]["answer"], "accepted", "{v}");
+    // An old yes does not end the wait for another request.
+    text(call(&p, &mut a, true, "wipe", json!({})));
+    let start = std::time::Instant::now();
+    let v = call(&p, &mut a, true, "hold", json!({"secs": 1}));
+    assert!(start.elapsed() >= Duration::from_secs(1), "{v}");
+    assert_eq!(call(&p, &mut a, true, "fire", json!({}))["ok"], true);
+}
+
 #[test]
 fn wait_brings_the_answers_of_who_is_waiting() {
     let r = Rig::new("wait_answers");
@@ -3498,6 +3564,103 @@ fn an_answer_without_a_number_does_not_pass_to_another_request() {
         };
         assert_eq!(l, [first, Answer::Accepted, Answer::Pending], "{s}");
     }
+}
+
+/// What was answered before is not said again, but it is still there for who asks.
+#[test]
+fn a_console_shows_only_what_matters_now() {
+    let r = Rig::new("console_brief");
+    let (p, mut a, desk) = (r.port(), r.app(), r.port().desk().unwrap());
+    let ask = |only: &'static str| {
+        let (p, mut other) = (p.clone(), r.app());
+        move || {
+            let v = json!({"only": only});
+            assert_eq!(code(&p, &mut other, "wipe", v), "needs_person");
+        }
+    };
+    ask("a")();
+    ask("b")();
+    let mut c = ask("c");
+    let (input, screen) = typing(vec![
+        typed("yes 1"),
+        // Another comes with one answered and one waiting.
+        Box::new(move |_| {
+            c();
+            thread::sleep(Duration::from_millis(400));
+            "no 2".into()
+        }),
+        typed("no"),
+        // Nothing waits, so there is nothing to choose.
+        typed("yes"),
+        typed(""),
+    ]);
+    desk.console()
+        .show(|_| vec!["MY STATE".into()])
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    let parts: Vec<&str> = s.split("\n> ").collect();
+    let what = |part: &str| {
+        let mark = |t: &str| {
+            if part.contains(t) {
+                t.to_owned()
+            } else {
+                String::new()
+            }
+        };
+        ["MY STATE", "[1] ", "[2] ", "[3] ", "Not done yet"]
+            .map(mark)
+            .concat()
+    };
+    let l: Vec<String> = parts.iter().map(|p| what(p)).collect();
+    assert_eq!(
+        l,
+        [
+            "MY STATE[1] [2] ",
+            "[1] [2] Not done yet",
+            "[2] [3] ",
+            "[2] [3] ",
+            "[3] ",
+            "[1] [2] [3] Not done yet",
+            "MY STATE[1] [2] [3] Not done yet",
+            "",
+        ],
+        "{s}"
+    );
+    assert!(parts[1].contains("[1] accepted") && parts[1].contains("[2] WAITING"));
+    assert!(parts[3].contains("[2] refused") && parts[4].contains("[3] refused"));
+}
+
+/// A command of the app works with what there is now, also if the state was not shown again.
+#[test]
+fn a_command_after_a_short_view_sees_what_changed() {
+    let r = Rig::new("console_fresh");
+    let (p, mut a, mut other) = (r.port(), r.app(), r.app());
+    let desk = p.desk().unwrap();
+    let seen = Mutex::new(Vec::new());
+    let ask = p.clone();
+    let (input, screen) = typing(vec![
+        Box::new(move |_| {
+            ok(&ask, &mut other, "rename", json!({"name": "new"}));
+            assert_eq!(code(&ask, &mut other, "wipe", json!({})), "needs_person");
+            thread::sleep(Duration::from_millis(400));
+            "peek".into()
+        }),
+        typed("quit"),
+    ]);
+    desk.console()
+        .show(|_| vec!["MY STATE".into()])
+        .command("peek", "", |_, a, _| {
+            seen.lock().unwrap().push(a.name.clone());
+            Ok(())
+        })
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    // The view before the command was the short one.
+    let short = s.split("\n> ").nth(1).unwrap();
+    assert!(short.contains("[1] ") && !short.contains("MY STATE"), "{s}");
+    assert_eq!(*seen.lock().unwrap(), ["new"]);
 }
 
 #[test]

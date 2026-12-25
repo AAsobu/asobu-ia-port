@@ -180,7 +180,9 @@ fn the_window_does_it_under_the_same_rules() {
         assert_eq!(call(&p, "show", json!({})), Ok(json!([PRIVATE])));
         assert_eq!(code(&p, "add", json!({"itm": "x"})), "unknown_argument");
         // Permission, once.
-        assert_eq!(code(&p, "wipe", json!({})), "needs_person");
+        let e = call(&p, "wipe", json!({})).unwrap_err();
+        assert_eq!(e.code, "needs_person");
+        assert!(e.message.contains("call `wait` with `seconds` 50"));
         let q = desk.requests().unwrap();
         assert_eq!((q[0].by.as_str(), q[0].answer), ("eve", Answer::Pending));
         desk.accept(&q[0].id).unwrap();
@@ -227,6 +229,20 @@ fn the_window_does_it_under_the_same_rules() {
         assert!(!r.dir.join("undo.json").exists() && !r.dir.join("requests.json").exists());
         assert_eq!(r.calls(), [""; 0]);
     });
+}
+
+/// Inside the window `wait` answers at once, so it is not what to do there.
+#[test]
+fn the_window_itself_is_not_told_to_wait() {
+    let r = Rig::new("not_told");
+    let p = r.port(Rig::options());
+    let desk = p.desk().unwrap();
+    let mut own = app();
+    desk.serve(&mut own).unwrap();
+    let who = Caller::new(Some("eve"), "test").can_wait(true);
+    let e = p.call(&mut own, &who, "wipe", Map::new()).unwrap_err();
+    assert_eq!(e.code, "needs_person");
+    assert!(!e.message.contains("`wait`"), "{}", e.message);
 }
 
 #[test]

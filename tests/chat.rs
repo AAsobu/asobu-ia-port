@@ -446,11 +446,18 @@ fn a_no_is_not_asked_again() {
 fn with_a_window_open_only_the_window_counts() {
     let r = Rig::new("window");
     let mut c = r.chat();
+    let port = r.port(Options::new().yes_in_chat(true));
+    c.session = port.session(false).can_wait(true);
+    // In the chat there is a question, and nothing to wait for.
     let q = c.call("clear", json!({}));
+    assert!(asks(&q));
     let p = r.port(Options::new().yes_after(Duration::ZERO));
     let desk = p.desk().unwrap();
     // It was asked in the chat, and the window opened before the answer.
-    assert_eq!(code(&c.back("clear", json!({}), &q, yes())), "needs_person");
+    let v = c.back("clear", json!({}), &q, yes());
+    assert_eq!(code(&v), "needs_person");
+    let told = &v["structuredContent"]["error"]["message"];
+    assert!(told.as_str().unwrap().contains("call `wait`"));
     assert_eq!(c.items(), 2);
     let l = desk.requests().unwrap();
     assert_eq!(l.len(), 1);

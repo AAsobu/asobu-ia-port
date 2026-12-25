@@ -285,10 +285,7 @@ impl Call<'_> {
     pub fn need_yes(&self, request: Request) -> Result<(), Fail> {
         match self.request(request)? {
             Answer::Accepted => Ok(()),
-            Answer::Pending => Err(Fail::new(
-                "needs_person",
-                "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and call again with the same arguments once they have accepted.",
-            )),
+            Answer::Pending => Err(Fail::new("needs_person", NEEDS_PERSON)),
             Answer::Rejected => Err(Fail::new(
                 "rejected_by_person",
                 "The person said no. Do not insist.",
@@ -296,6 +293,8 @@ impl Call<'_> {
         }
     }
 }
+/// Where `wait` can wait, `Inner::to_wait` says it in another way.
+pub(crate) const NEEDS_PERSON: &str = "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and call again with the same arguments once they have accepted.";
 fn missing(name: &str) -> Fail {
     Fail::new("missing_argument", format!("Missing: {name}."))
 }
