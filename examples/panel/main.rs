@@ -28,8 +28,12 @@
 //!   assistant that follows the list has to ask again and again, which costs it more.
 //! - What the chat hands to the page can be old: it may load the page again and give it the first answer. So
 //!   the page always reads the list itself.
-//! - A panel that is already open does not change when the assistant does something. If the list is no
-//!   longer the one it shows, a click marks nothing, says so, and shows the new list.
+//! - A panel that is already open does not change by itself when the assistant does something. The person can
+//!   press "Refresh", or have it read every 10 seconds, which is off at first. If the list is no longer the
+//!   one it shows, a click marks nothing, says so, and shows the new list.
+//! - Reading every so often is the page's own work, with `EVERY` in `panel.html`. It only calls `list`, not
+//!   while something else is being done nor where nobody looks, and it turns itself off if a reading fails.
+//!   Just after the tasks change place, a click marks nothing: it was meant for the one that was there.
 
 mod panel;
 
