@@ -287,7 +287,7 @@ impl<S: State + 'static> Desk<S> {
     pub fn can_accept(&self, id: &str) -> bool {
         self.could_accept(id, Instant::now())
     }
-    fn could_accept(&self, id: &str, at: Instant) -> bool {
+    pub(crate) fn could_accept(&self, id: &str, at: Instant) -> bool {
         let shown = self.shown();
         at.saturating_duration_since(shown.1) >= self.port.inner.options.yes_after
             && shown.0.iter().any(|x| x.0 == id)

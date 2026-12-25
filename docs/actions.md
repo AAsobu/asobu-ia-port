@@ -21,7 +21,7 @@
 
 An assistant does not have to ask again and again to know what is going on or whether the person has answered.
 
-- **`wait`, for everybody.** It answers as soon as something changes, or after `seconds` (20 if it is not sent, 50 at most). The answer carries a `mark`: sent back as `since`, nothing that happened in between is missed. `answered` has what the person said to the requests of this assistant. An MCP connection does nothing else while it waits. It waits in the assistant's process, never in your window. If you use `Port::session` or `Port::call` yourself, it answers at once unless you say `can_wait(true)`.
+- **`wait`, for everybody.** It answers as soon as something changes, or after `seconds` (20 if it is not sent, 50 at most). The answer carries a `mark`: sent back as `since`, nothing that happened in between is missed. `answered` has what the person said to the requests of this assistant. If one has no answer yet, `message` says where the person gives it. An MCP connection does nothing else while it waits. It waits in the assistant's process, never in your window. If you use `Port::session` or `Port::call` yourself, it answers at once unless you say `can_wait(true)`.
 - **`ai follow`, on the command line.** It writes one line of JSON for each thing that happens, for one hour or `seconds=N`:
 
 | `event` | When |

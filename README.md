@@ -15,7 +15,7 @@ This page is all that a simple app needs. The pages in `docs/` are for programme
 
 ## Your app in 15 minutes
 
-**1. Add it.** There is no published version yet, so your app goes beside this folder, `asobu-ia-port`. For a new one, open a terminal in the folder that has this one and run `cargo new notes`. Then put these two lines at the end of `notes/Cargo.toml`, under the `[dependencies]` that is already there:
+**1. Add it.** There is no published version yet, so your app goes beside this folder, `asobu-ia-port`. For a new one, open a terminal in the folder that has this one and run `cargo new notes`. Then put these two lines at the end of `notes/Cargo.toml`, under the `[dependencies]` that is already there. On Windows, Rust also needs the C++ build tools of Microsoft: without them, building can stop with `link: extra operand`.
 
 ```toml
 asobu-ia-port = { path = "../asobu-ia-port" }
@@ -75,7 +75,7 @@ cargo run -- ai --name me add text="Buy milk"
 cargo run -- ai list
 ```
 
-To see a permission, run `cargo run` in another terminal: that is the person's side. Call `cargo run -- ai clear`, press Enter and answer `yes 1` there, and call it again.
+To see a permission, run `cargo run` in another terminal: that is the person's side. Call `cargo run -- ai clear`, answer `yes` there, and call it again.
 
 `--text "Buy milk"` also works. Apart from what cargo says, every answer is one line of JSON: `{"ok":true,"data":...,"revision":...}` or `{"ok":false,"error":{"code":...,"message":...}}`. If your app fails before `run_from_args`, there is only whatever your app prints. Windows PowerShell 5 takes away the quotes inside an argument, so text with quotes goes through the standard input, with accents written as `\u00e9`:
 
@@ -85,7 +85,7 @@ To see a permission, run `cargo run` in another terminal: that is the person's s
 
 `help` tells assistants all this.
 
-**4. Connect an assistant.** In its MCP settings, the command is the full path of your executable and the only argument is `mcp`. Cargo leaves it in `target/debug/notes`, with `.exe` on Windows, where you have to close what is using it before building again. Add `--read-only` for a connection that can never change anything. If your app already uses `ai` or `mcp` for something else, see `start_words` in [the settings](docs/settings.md).
+**4. Connect an assistant.** In its MCP settings, the command is the full path of your executable and the only argument is `mcp`. Cargo leaves it in `target/debug/notes`, with `.exe` on Windows, where you have to close what is using it before building again. The GitHub Copilot desktop app does not load the `.mcp.json` of a folder until you trust that folder. Add `--read-only` for a connection that can never change anything. If your app already uses `ai` or `mcp` for something else, see `start_words` in [the settings](docs/settings.md).
 
 **5. Give the person their side.** Call `port.desk()` once and keep it while your window is open. Without it, `ask` actions can never run, unless you let the person [answer in the chat](docs/chat.md). That is weaker: it does not protect from the program that shows the chat.
 

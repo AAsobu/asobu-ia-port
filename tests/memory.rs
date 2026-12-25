@@ -1228,14 +1228,14 @@ fn a_console_counts_the_pause_from_when_it_was_typed() {
         fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
             self.0 += 1;
             if self.0 == 1 {
-                // Until the other calls are waiting.
+                // Until the request is on the screen and the other call is being attended.
                 while !self.1.load(SeqCst) {
                     thread::sleep(ms(5));
                 }
+                thread::sleep(ms(100));
             }
             let line: &[u8] = match self.0 {
-                1 => b"\n",
-                2 => b"yes 1\n",
+                1 => b"yes 1\n",
                 _ => b"",
             };
             b[..line.len()].copy_from_slice(line);
@@ -1243,7 +1243,7 @@ fn a_console_counts_the_pause_from_when_it_was_typed() {
         }
     }
     let r = Rig::new("console_ahead");
-    let port = r.port(Rig::options().yes_after(ms(300)));
+    let port = r.port(Rig::options().yes_after(ms(1000)));
     let mut a = Memory::new(Data::default());
     a.items.push("one".into());
     let desk = port.desk().unwrap();
@@ -1256,7 +1256,7 @@ fn a_console_counts_the_pause_from_when_it_was_typed() {
         let asked = far.call(&mut b, &who, "crash", Map::new());
         assert_eq!(asked.unwrap_err().code, "needs_person");
         go.store(true, SeqCst);
-        let v = json!({"ms": 600}).as_object().unwrap().clone();
+        let v = json!({"ms": 1500}).as_object().unwrap().clone();
         far.call(&mut b, &who, "slow", v).unwrap();
     });
     let mut out = Vec::new();

@@ -2,7 +2,7 @@
 //! again. Both look at the status every so often. They wait without the lock of the state, so they stop nobody.
 
 use crate::{
-    Answer, Caller, Connection, Fail, Options, Port, State,
+    Answer, Caller, Connection, Fail, Options, Port, RequestInfo, State,
     action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
@@ -129,10 +129,14 @@ impl<S: State + 'static> Inner<S> {
         loop {
             let left = end.saturating_duration_since(Instant::now());
             if now.mark != since || left.is_zero() {
-                return Ok(Done {
-                    data: json!({word("changed"): now.mark != since, word("mark"): now.mark, word("answered"): self.options.said(now.answered), word("status"): now.done.data}),
-                    ..now.done
-                });
+                let mut data = json!({word("changed"): now.mark != since, word("mark"): now.mark, word("answered"): self.options.said(now.answered), word("status"): now.done.data});
+                let asked = requests::valid(&self.files, &self.options)?;
+                let waits =
+                    |r: &RequestInfo| r.answer == Answer::Pending && r.is_by(who.shown(), &who.via);
+                if asked.iter().any(waits) {
+                    data[word("message")] = "The person has not answered yet. They do it in the app's own window or console, not in this chat: tell them.".into();
+                }
+                return Ok(Done { data, ..now.done });
             }
             sleep(self.options.follow.check.min(left));
             now = self.look(app, who)?;

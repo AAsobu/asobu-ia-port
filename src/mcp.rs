@@ -196,7 +196,7 @@ impl<S: State + 'static> Session<S> {
         let word = |w| self.port.inner.options.word(w);
         format!(
             "Controls {} on this computer, under the limits its owner set. Call `{}` first; `{}` has the guide. \
-             If something answers `{}`, tell the person what to accept in the app, and call again once they have.",
+             If something answers `{}`, tell the person what to accept and where: in the app's own window or console, not in the chat. Call again once they have.",
             self.port.inner.name,
             word("status"),
             word("help"),

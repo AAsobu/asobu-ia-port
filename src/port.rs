@@ -561,7 +561,7 @@ impl<S: State + 'static> Inner<S> {
             "classes": {
                 "read": "Changes nothing.",
                 "change": "Done at once.",
-                "ask": "The first call only asks the person. Once they accept in the app, call again with the same arguments.",
+                "ask": "The first call only asks the person. Once they accept in the app's own window or console, call again with the same arguments.",
                 "person_only": PERSON_ONLY,
             },
             "rules": [

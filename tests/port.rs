@@ -2790,6 +2790,10 @@ fn wait_brings_the_answers_of_who_is_waiting() {
     go(&mut a, "bob", "wipe", json!({})).unwrap_err();
     let v = go(&mut a, "ann", "wait", json!({"seconds": 1})).unwrap();
     assert_eq!(v["answered"], json!([]));
+    // Where the person answers, only for who has something waiting.
+    assert!(v["message"].as_str().unwrap().contains("not in this chat"));
+    let eve = go(&mut a, "eve", "wait", json!({"seconds": 1})).unwrap();
+    assert!(eve.get("message").is_none());
     for q in desk.requests().unwrap() {
         if q.action == "fire" {
             desk.accept(&q.id).unwrap();
@@ -2799,6 +2803,8 @@ fn wait_brings_the_answers_of_who_is_waiting() {
     }
     let since = json!({"seconds": 9, "since": v["mark"]});
     let mine = go(&mut a, "ann", "wait", since.clone()).unwrap()["answered"].take();
+    let after = go(&mut a, "ann", "wait", since.clone()).unwrap();
+    assert!(after.get("message").is_none());
     let l = mine.as_array().unwrap();
     assert_eq!(
         (l.len(), &l[0]["action"], &l[0]["answer"]),
@@ -3200,8 +3206,7 @@ fn a_console_ready_to_use() {
             assert_eq!(w1(), "needs_person");
             String::new()
         }),
-        // Nothing is accepted without saying which one.
-        typed("yes"),
+        // A number that is not there is not the only one that waits.
         typed("yes 2"),
         typed("yes 0"),
         typed("yes -1"),
@@ -3248,7 +3253,7 @@ fn a_console_ready_to_use() {
     let s = screen.text();
     assert!(s.starts_with("put ITEM | yes NUMBER | no NUMBER"), "{s}");
     assert!(!s.contains('\u{1b}'));
-    assert_eq!(s.matches("Say which one").count(), 6, "{s}");
+    assert_eq!(s.matches("Say which one").count(), 5, "{s}");
     assert_eq!(s.matches("no such command").count(), 1);
     assert_eq!(s.matches("not there any more").count(), 3);
     assert_eq!(s.matches("[2] WAITING FOR YOU").count(), 2);
@@ -3265,30 +3270,63 @@ fn a_console_keeps_the_pause_and_never_accepts_at_the_end() {
     let q = p.clone();
     let mut other = r.app();
     let (input, screen) = typing(vec![
-        // It comes while the person types, so it is told, and what is typed blindly does not count.
+        // It comes while the person types, and what is typed blindly does not count.
         Box::new(move |_| {
             assert_eq!(code(&q, &mut other, "wipe", json!({})), "needs_person");
             thread::sleep(Duration::from_millis(400));
             "yes 1".into()
         }),
-        typed("yes 1"),
+        typed("yes"),
+        typed("no"),
     ]);
     desk.console()
         .run_with(&mut a, input, screen.clone())
         .unwrap();
     let s = screen.text();
     assert_eq!(s.matches("An assistant asks for something").count(), 1);
-    // The first was half typed when the notice came, and the second came too soon after seeing it.
-    assert!(s.contains("so it was not used") && s.contains("only a moment ago"));
+    // Neither with the number nor without it, and a no without it does not count either.
+    assert!(s.contains("only a moment ago"), "{s}");
+    assert_eq!(s.matches("so that was not used").count(), 2, "{s}");
     assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
 
     // With the pause, it counts.
     let (input, screen) = typing(vec![Box::new(|_| {
         thread::sleep(Duration::from_millis(900));
-        "yes 1".into()
+        "yes".into()
     })]);
     desk.console().run_with(&mut a, input, screen).unwrap();
     assert_eq!(desk.requests().unwrap()[0].answer, Answer::Accepted);
+}
+
+/// The second yes of somebody in a hurry is not for the request that comes after the one they accepted.
+#[test]
+fn a_second_yes_does_not_accept_what_has_just_come() {
+    let r = Rig::new("console_hurry");
+    let p = r.port_with(Options::new());
+    let (mut a, desk) = (r.app(), p.desk().unwrap());
+    assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+    let mut other = r.app();
+    let (input, screen) = typing(vec![
+        Box::new(|_| {
+            thread::sleep(Duration::from_millis(900));
+            "yes".into()
+        }),
+        Box::new(move |s| {
+            assert!(s.contains("[1] accepted"), "{s}");
+            let v = json!({"only": "x"});
+            assert_eq!(code(&p, &mut other, "wipe", v), "needs_person");
+            thread::sleep(Duration::from_millis(400));
+            "yes".into()
+        }),
+    ]);
+    desk.console()
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    assert!(s.contains("[2] WAITING FOR YOU"), "{s}");
+    assert_eq!(s.matches("so that was not used").count(), 1, "{s}");
+    let l: Vec<_> = desk.requests().unwrap().iter().map(|r| r.answer).collect();
+    assert_eq!(l, [Answer::Accepted, Answer::Pending]);
 }
 
 #[test]
@@ -3305,13 +3343,14 @@ fn words_of_an_assistant_cannot_pass_for_the_console() {
         .run_with(&mut a, input, screen.clone())
         .unwrap();
     let s = screen.text();
+    assert_eq!(s.matches("\nYour answer: yes | no\n> ").count(), 2, "{s}");
     let at = s.find("[1] WAITING FOR YOU: wipe\n    ").unwrap();
     let lines: Vec<&str> = s[at..].lines().skip(1).collect();
     let by = lines.iter().position(|l| l.contains("asked by")).unwrap();
     assert_eq!(lines[by], r#"    asked by "a\"> b""#);
     assert!(lines[by + 1].starts_with(r#"    it says: "x\"[2] WAITING  "#));
     assert!(lines[by + 2].starts_with("    | ") && lines[by + 2].ends_with(r#"[2Jyes 2""#));
-    assert!(lines[by + 3].starts_with("> ") && s.contains("Say which one"));
+    assert!(lines[by + 4].starts_with("> ") && s.contains("Say which one"));
     assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
 }
 
@@ -3349,9 +3388,148 @@ fn a_long_text_cannot_start_a_line() {
     }
 }
 
-/// The notice says to press Enter, and what was half typed would go with it.
+/// An answer without a number is only for the one request that the person had in front.
 #[test]
-fn a_notice_does_not_send_what_was_half_typed() {
+fn an_answer_without_a_number_is_for_what_was_on_the_screen() {
+    let r = Rig::new("console_bare");
+    let (p, mut a, desk) = (r.port(), r.app(), r.port().desk().unwrap());
+    let list = r.dir.join("port/requests.json");
+    // While the person has something half typed.
+    let asks = move |only: &str| {
+        let v = json!({"only": only});
+        assert_eq!(code(&p, &mut r.app(), "wipe", v), "needs_person");
+        thread::sleep(Duration::from_millis(400));
+    };
+    let (a1, a2, a3) = (asks.clone(), asks.clone(), asks);
+    let (input, screen) = typing(vec![
+        // Nothing waits.
+        typed("yes"),
+        // It shows itself, whole, and that is enough to answer.
+        Box::new(move |_| {
+            a1("one");
+            "yes".into()
+        }),
+        Box::new(move |s| {
+            assert!(s.contains("\n[1] WAITING FOR YOU: wipe\n"), "{s}");
+            assert!(s.contains("\n    only: \"one\"\n"), "{s}");
+            assert!(s.contains("[1] accepted: wipe"), "{s}");
+            a2("two");
+            String::new()
+        }),
+        // The one in front goes, and the answer is for nobody.
+        Box::new(move |_| {
+            let text = fs::read_to_string(&list).unwrap();
+            assert!(text.contains("\"pending\""), "{text}");
+            fs::write(&list, text.replace("\"pending\"", "\"rejected\"")).unwrap();
+            "yes".into()
+        }),
+        Box::new(move |s| {
+            assert_eq!(s.matches("so that was not used").count(), 1, "{s}");
+            a3("three");
+            String::new()
+        }),
+        typed("never"),
+        typed("allow"),
+        typed("no"),
+        Box::new(move |s| {
+            assert!(s.contains("[3] refused: wipe"), "{s}");
+            String::new()
+        }),
+    ]);
+    desk.console()
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let s = screen.text();
+    assert_eq!(s.matches("Say which one").count(), 3, "{s}");
+}
+
+/// Another one takes the place of the one in front while the person types, or comes beside it.
+#[test]
+fn an_answer_without_a_number_does_not_pass_to_another_request() {
+    for (name, gone) in [("console_other", true), ("console_beside", false)] {
+        let r = Rig::new(name);
+        let (p, mut a, desk) = (r.port(), r.app(), r.port().desk().unwrap());
+        assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
+        let (list, mut other) = (r.dir.join("port/requests.json"), r.app());
+        let ask = move |a: &mut App, only: &str| {
+            let v = json!({"only": only});
+            assert_eq!(code(&p, a, "wipe", v), "needs_person");
+        };
+        let mut later = r.app();
+        let ask_later = ask.clone();
+        let (input, screen) = typing(vec![
+            Box::new(move |_| {
+                if gone {
+                    let text = fs::read_to_string(&list).unwrap();
+                    fs::write(&list, text.replace("\"pending\"", "\"rejected\"")).unwrap();
+                }
+                ask(&mut other, "x");
+                thread::sleep(Duration::from_millis(400));
+                "yes".into()
+            }),
+            // After that, the next ones do not show themselves for a while, and they count all the same.
+            Box::new(move |s| {
+                assert_eq!(s.matches("asks for something").count(), 1, "{s}");
+                ask_later(&mut later, "y");
+                thread::sleep(Duration::from_millis(400));
+                if gone { "no" } else { "yes" }.into()
+            }),
+            Box::new(|s| {
+                assert_eq!(s.matches("asks for something").count(), 1, "{s}");
+                "yes".into()
+            }),
+            typed("yes 2"),
+        ]);
+        desk.console()
+            .run_with(&mut a, input, screen.clone())
+            .unwrap();
+        let s = screen.text();
+        assert_eq!(s.matches("so that was not used").count(), 2, "{s}");
+        assert_eq!(s.matches("Say which one").count(), 1, "{s}");
+        assert!(
+            s.contains("\nYour answer: yes NUMBER | no NUMBER\n> "),
+            "{s}"
+        );
+        let l: Vec<_> = desk.requests().unwrap().iter().map(|r| r.answer).collect();
+        let first = if gone {
+            Answer::Rejected
+        } else {
+            Answer::Pending
+        };
+        assert_eq!(l, [first, Answer::Accepted, Answer::Pending], "{s}");
+    }
+}
+
+#[test]
+fn a_console_says_who_is_connected_only_when_it_changes() {
+    let r = Rig::new("console_who");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    let mut s = p.session(false);
+    s.handle(&mut a, &modern("server/discover", json!({})))
+        .unwrap();
+    let mut s = Some(s);
+    let (input, screen) = typing(vec![
+        typed(""),
+        typed(""),
+        Box::new(move |t| {
+            assert_eq!(t.matches("Connected: \"tester\"\n").count(), 1, "{t}");
+            drop(s.take());
+            String::new()
+        }),
+        typed(""),
+    ]);
+    desk.console()
+        .run_with(&mut a, input, screen.clone())
+        .unwrap();
+    let t = screen.text();
+    assert_eq!(t.matches("Connected: ").count(), 2, "{t}");
+    assert_eq!(t.matches("Connected: nobody\n").count(), 1, "{t}");
+}
+
+/// What was half typed is still in the terminal, so an answer with its number is for that one.
+#[test]
+fn a_request_that_comes_keeps_what_was_half_typed() {
     let r = Rig::new("console_notice");
     let (p, mut a, desk) = (r.port(), r.app(), r.port().desk().unwrap());
     assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
@@ -3364,17 +3542,16 @@ fn a_notice_does_not_send_what_was_half_typed() {
             "yes 1".into()
         }),
         typed("no 2"),
+        typed("no 1"),
     ]);
     desk.console()
         .run_with(&mut a, input, screen.clone())
         .unwrap();
-    let l: Vec<_> = desk.requests().unwrap().iter().map(|r| r.answer).collect();
-    assert_eq!(l, [Answer::Pending, Answer::Rejected]);
-    assert!(screen.text().contains("so it was not used"));
-    // Neither is a line that was cut: it could be the start of `yes 12`.
+    assert!(screen.text().contains("[1] accepted") && screen.text().contains("[2] refused"));
+    // A line that was cut is not used: it could be the start of `yes 12`.
     let input = io::BufReader::new(&b"yes 1"[..]);
     desk.console().run_with(&mut a, input, io::sink()).unwrap();
-    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Pending);
+    assert_eq!(desk.requests().unwrap()[0].answer, Answer::Rejected);
 }
 
 #[test]
@@ -3405,8 +3582,8 @@ fn a_console_with_other_words() {
     assert_eq!(code(&p, &mut a, "wipe", json!({})), "needs_person");
     let (input, screen) = typing(vec![
         typed("yes 1"),
+        typed("never"),
         typed("ok"),
-        typed("ok 1"),
         typed("end"),
     ]);
     desk.console()
@@ -3675,7 +3852,7 @@ fn what_is_damaged_is_kept_aside() {
 
 /// An assistant that asks and asks cannot keep the person from answering.
 #[test]
-fn notices_cannot_take_every_line() {
+fn new_requests_cannot_take_every_line() {
     let r = Rig::new("console_flood");
     let (p, mut a, desk) = (r.port(), r.app(), r.port().desk().unwrap());
     assert_eq!(code_or_ok(&p, &mut a, "wipe", json!({})), "needs_person");
@@ -3689,7 +3866,8 @@ fn notices_cannot_take_every_line() {
         })
     };
     let (input, screen) = typing(vec![
-        line(1, "yes 1"),
+        line(1, "yes"),
+        // The next ones do not show themselves for a while.
         line(2, "no 1"),
         line(3, "yes 2"),
         // Not shown when it was typed.
@@ -3700,8 +3878,8 @@ fn notices_cannot_take_every_line() {
         .run_with(&mut a, input, screen.clone())
         .unwrap();
     let s = screen.text();
-    assert_eq!(s.matches("so it was not used").count(), 1, "{s}");
-    assert_eq!(s.matches("Press Enter to see it").count(), 1, "{s}");
+    assert_eq!(s.matches("so that was not used").count(), 1, "{s}");
+    assert_eq!(s.matches("asks for something").count(), 1, "{s}");
     let l: Vec<_> = desk.requests().unwrap().iter().map(|r| r.answer).collect();
     use Answer::{Accepted, Pending, Rejected};
     assert_eq!(l, [Rejected, Accepted, Pending, Pending, Pending]);

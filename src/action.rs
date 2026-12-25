@@ -287,7 +287,7 @@ impl Call<'_> {
             Answer::Accepted => Ok(()),
             Answer::Pending => Err(Fail::new(
                 "needs_person",
-                "Nothing was done. The person has to accept this in the app. Tell them, and call again with the same arguments once they have.",
+                "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and call again with the same arguments once they have accepted.",
             )),
             Answer::Rejected => Err(Fail::new(
                 "rejected_by_person",
@@ -369,7 +369,7 @@ impl<S> Action<S> {
             }
             Builtin::Wait => {
                 text = format!(
-                    "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of asking again and again: `{}` has what they said to your requests.",
+                    "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of asking again and again: `{}` has what they said to your requests. They say it in the app's own window or console, not in the chat: tell them.",
                     word("answered")
                 );
                 &text

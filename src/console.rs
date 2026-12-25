@@ -2,7 +2,7 @@
 //! its own. Whatever an assistant wrote goes through `say` before it is printed, so that it cannot pass for a
 //! line of the console.
 
-use crate::{Answer, Desk, Fail, Mark, State, util::visible};
+use crate::{Answer, Connection, Desk, Fail, Mark, RequestInfo, State, util::visible};
 use std::{
     io::{self, BufRead, IsTerminal, Write, stdin, stdout},
     sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
@@ -23,6 +23,7 @@ const WORDS: &[(&str, &str)] = &[
     ("number", "NUMBER"),
     ("look", "Enter alone: look again."),
     ("connected", "Connected:"),
+    ("nobody", "nobody"),
     ("no_name", "(no name)"),
     ("pending", "WAITING FOR YOU"),
     ("accepted", "accepted"),
@@ -35,12 +36,13 @@ const WORDS: &[(&str, &str)] = &[
     ("secret", "Not undone, because it is secret:"),
     (
         "new_request",
-        "An assistant asks for something. Press Enter to see it.",
+        "An assistant asks for something. If you were typing, that is still there.",
     ),
     (
         "not_used",
-        "That was half typed when the notice came, so it was not used.",
+        "What is waiting has just changed, so that was not used. Read it and answer again.",
     ),
+    ("answer_with", "Your answer:"),
     // Failures, by their code. These say more than one thing, so the usual text is the one they bring.
     ("unknown_command", ""),
     ("which_one", ""),
@@ -55,8 +57,8 @@ const WORDS: &[(&str, &str)] = &[
     ("busy", ""),
 ];
 const COMMANDS: usize = 6;
-/// After a notice made the person lose what they had typed, the next ones wait this long. If not, an
-/// assistant that asks all the time would not let them answer.
+/// After a new request made the person lose an answer, the next ones wait this long to show themselves. If
+/// not, an assistant that asks all the time would not let them answer.
 const QUIET: Duration = Duration::from_secs(20);
 /// What an assistant says of itself. The quotes inside are written `\\"`.
 fn quoted(text: &str) -> String {
@@ -90,6 +92,11 @@ fn say(out: &mut impl Write, before: &str, text: &str) -> io::Result<()> {
         bar = "| ";
     }
 }
+/// The ids that have no answer yet.
+fn pending(list: &[RequestInfo]) -> impl Iterator<Item = &String> {
+    let list = list.iter().filter(|r| r.answer == Answer::Pending);
+    list.map(|r| &r.id)
+}
 /// How often it looks for calls and new requests while the person types.
 const LOOK: Duration = Duration::from_millis(50);
 
@@ -106,10 +113,11 @@ struct Own<'a, S> {
 /// The person's side for an app without a window, ready to use. Made by [`Desk::console`]; an app with a
 /// window does not need it.
 ///
-/// It shows what the assistants ask and who is connected, and understands:
+/// It shows what the assistants ask, as soon as they do, and who is connected, and understands:
 ///
 /// | | |
 /// |---|---|
+/// | `yes`, `no` | Answers the request that is waiting, if there is only one |
 /// | `yes 3`, `no 3` | Answers request 3 |
 /// | `never 3` | No to everything that the action of request 3 asks, until the program ends |
 /// | `allow 4` | Takes back a `never`: it can be asked again |
@@ -117,8 +125,11 @@ struct Own<'a, S> {
 /// | `quit` | Ends |
 ///
 /// A number belongs to one request for as long as the console runs, so an answer cannot fall on another
-/// one, and there is no yes without a number. The rules are those of [`Desk`], also
-/// [the pause before a yes](crate::Options::yes_after).
+/// one. An answer without a number is for the only request that is on the screen when Enter is pressed, and
+/// has been there, whole, for [the pause before a yes](crate::Options::yes_after). So look at the screen
+/// before pressing it: what was half typed when the first request came counts too. If another one took its
+/// place or came beside it, or it went, the answer is not used, and the person sees what there is now. The
+/// rest of the rules are those of [`Desk`].
 pub struct Console<'a, S> {
     desk: &'a Desk<S>,
     show: Option<Show<'a, S>>,
@@ -126,7 +137,13 @@ pub struct Console<'a, S> {
     words: Vec<(String, String)>,
     /// The ids shown. The number of each one is its place, from 1.
     seen: Vec<String>,
-    /// No notices until then.
+    /// The ids that are waiting, as they are on the screen.
+    waiting: Vec<String>,
+    /// Those changed while the person had others in front, so an answer without a number is for nobody.
+    mixed: bool,
+    /// Who was connected the last time it was said.
+    connected: Vec<String>,
+    /// Nothing shows itself until then.
     quiet: Option<Instant>,
 }
 
@@ -140,6 +157,9 @@ impl<S: State + 'static> Desk<S> {
             own: Vec::new(),
             words: Vec::new(),
             seen: Vec::new(),
+            waiting: Vec::new(),
+            mixed: false,
+            connected: Vec::new(),
             quiet: None,
         }
     }
@@ -172,8 +192,9 @@ impl<'a, S: State + 'static> Console<'a, S> {
     /// Says it in another way, or in another language: `.words([("yes", "accept"), ("pending", "YOUR TURN")])`.
     ///
     /// The commands are `yes`, `no`, `never`, `allow`, `undo` and `quit`. The rest is `number`, `look`,
-    /// `connected`, `no_name`, `pending`, `accepted`, `rejected`, `asked_by`, `reason`, `not_asked`, `undone`,
-    /// `by`, `secret`, `new_request` and `not_used`, and the message of a failure by its code: `unknown_command`, `which_one`,
+    /// `connected`, `nobody`, `no_name`, `pending`, `accepted`, `rejected`, `asked_by`, `reason`, `not_asked`,
+    /// `undone`, `by`, `secret`, `new_request`, `not_used` and `answer_with`, and the message of a failure by
+    /// its code: `unknown_command`, `which_one`,
     /// `stale_request`, `too_soon`, `blocked`, `no_such_block`, `too_many_blocks`, `nothing_to_undo`,
     /// `changed_since`, `cannot_undo` and `busy`.
     pub fn words<A: Into<String>, B: Into<String>>(
@@ -270,6 +291,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
         writeln!(out, "{}", self.help())?;
         let mut unreadable = 0;
         loop {
+            self.mixed = false;
             self.draw(app, &mut out)?;
             let (line, at, interrupted) = self.line(app, &ask, &lines, &mut out)?;
             let line = match line {
@@ -291,14 +313,6 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 return Ok(());
             };
             let line = line.trim();
-            if interrupted {
-                // The notice asks for Enter, and what was half typed goes with it.
-                if !line.is_empty() {
-                    writeln!(out, "{}", self.word("not_used"))?;
-                    self.quiet = Some(Instant::now() + QUIET);
-                }
-                continue;
-            }
             let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
             if word == self.word("quit") {
                 return Ok(());
@@ -312,12 +326,17 @@ impl<'a, S: State + 'static> Console<'a, S> {
                         say(&mut out, "", &line)?;
                     }
                 }
-                Err(e) => self.failed(&e, &mut out)?,
+                Err(e) => {
+                    if interrupted && ["not_used", "too_soon"].contains(&&*e.code) {
+                        self.quiet = Some(Instant::now() + QUIET);
+                    }
+                    self.failed(&e, &mut out)?;
+                }
             }
         }
     }
-    /// Waits for the person. Meanwhile it does what the assistants ask, and says when there is something
-    /// to answer: then the last value is true.
+    /// Waits for the person. Meanwhile it does what the assistants ask, and shows what is new to answer:
+    /// then the last value is true. The terminal keeps what was half typed.
     fn line(
         &mut self,
         app: &mut S,
@@ -325,7 +344,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
         lines: &Receiver<Read>,
         out: &mut impl Write,
     ) -> Result<(io::Result<Option<String>>, Instant, bool), Fail> {
-        let (mut mark, mut told, mut failures) = (Mark::default(), Vec::<String>::new(), 0);
+        let (mut mark, mut failures) = (Mark::default(), 0);
         let (mut new, mut interrupted) = (false, false);
         // If that thread is gone, the next line says so.
         let _ = ask.send(());
@@ -342,14 +361,7 @@ impl<'a, S: State + 'static> Console<'a, S> {
             }
             if self.desk.changed_since(&mut mark) {
                 match self.desk.list() {
-                    Ok(list) => {
-                        for r in list.iter().filter(|r| r.answer == Answer::Pending) {
-                            if !self.seen.contains(&r.id) && !told.contains(&r.id) {
-                                told.push(r.id.clone());
-                                new = true;
-                            }
-                        }
-                    }
+                    Ok(list) => new = pending(&list).any(|id| !self.seen.contains(id)),
                     // Look again the next time.
                     Err(_) => mark = Mark::default(),
                 }
@@ -357,8 +369,10 @@ impl<'a, S: State + 'static> Console<'a, S> {
             if new && self.quiet.is_none_or(|end| Instant::now() >= end) {
                 new = false;
                 interrupted = true;
-                write!(out, "\n{}\n> ", self.word("new_request"))?;
-                out.flush()?;
+                writeln!(out, "\n{}", self.word("new_request"))?;
+                let before = self.waiting.clone();
+                self.draw(app, out)?;
+                self.mixed |= !before.is_empty() && before != self.waiting;
             }
             match lines.recv_timeout(LOOK) {
                 Ok((line, at)) => return Ok((line, at, interrupted)),
@@ -404,10 +418,20 @@ impl<'a, S: State + 'static> Console<'a, S> {
         }
         match self.desk.connections() {
             Ok(l) => {
-                for c in l {
-                    let name = c.name.as_deref().map(quoted);
-                    let name = name.as_deref().unwrap_or(self.word("no_name"));
-                    say(out, "", &format!("{} {name}", self.word("connected")))?;
+                let name = |c: &Connection| c.name.as_deref().map(quoted);
+                let name = |c| name(c).unwrap_or_else(|| self.word("no_name").into());
+                let mut now: Vec<String> = l.iter().map(name).collect();
+                now.sort();
+                if now != self.connected {
+                    let nobody = [self.word("nobody").to_owned()];
+                    for name in if now.is_empty() {
+                        &nobody[..]
+                    } else {
+                        &now[..]
+                    } {
+                        say(out, "", &format!("{} {name}", self.word("connected")))?;
+                    }
+                    self.connected = now;
                 }
             }
             Err(e) => self.failed(&e, out)?,
@@ -423,8 +447,10 @@ impl<'a, S: State + 'static> Console<'a, S> {
             }
             Err(e) => self.failed(&e, out)?,
         }
+        self.waiting.clear();
         match self.desk.requests() {
             Ok(l) => {
+                self.waiting = pending(&l).cloned().collect();
                 for r in l {
                     let n = self.number(&r.id);
                     let answer = self.word(match r.answer {
@@ -447,6 +473,13 @@ impl<'a, S: State + 'static> Console<'a, S> {
                 }
             }
             Err(e) => self.failed(&e, out)?,
+        }
+        if !self.waiting.is_empty() {
+            let one = self.waiting.len() == 1;
+            let n = if one { "" } else { self.word("number") };
+            let how = ["yes", "no"].map(|w| format!("{} {n}", self.word(w)).trim().to_owned());
+            let how = format!("{} {}", self.word("answer_with"), how.join(" | "));
+            say(out, "", &how)?;
         }
         write!(out, "> ")?;
         out.flush()?;
@@ -501,9 +534,9 @@ impl<'a, S: State + 'static> Console<'a, S> {
             return (own.run)(desk, app, rest).map(|()| Vec::new());
         }
         let done = if word == self.word("yes") {
-            desk.accept_at(self.id(rest)?, at)
+            desk.accept_at(self.which(rest, at)?, at)
         } else if word == self.word("no") {
-            desk.reject(self.id(rest)?)
+            desk.reject(self.which(rest, at)?)
         } else if word == self.word("never") {
             let id = self.id(rest)?;
             let list = desk.list()?;
@@ -531,6 +564,21 @@ impl<'a, S: State + 'static> Console<'a, S> {
             ))
         };
         done.map(|()| Vec::new())
+    }
+    /// The request that a yes or a no is for. Without a number, only the one that the person had in front.
+    fn which(&self, number: &str, at: Instant) -> Result<&str, Fail> {
+        if !number.is_empty() {
+            return self.id(number);
+        }
+        let now = self.desk.list()?;
+        let now: Vec<&String> = pending(&now).collect();
+        let same = !self.mixed && now.iter().copied().eq(&self.waiting);
+        match &self.waiting[..] {
+            [id] if same && self.desk.could_accept(id, at) => Ok(id),
+            // There is none, or there are more: the usual answer.
+            [] | [_, _, ..] if same => self.id(number),
+            _ => Err(Fail::new("not_used", self.word("not_used"))),
+        }
     }
     fn id(&self, number: &str) -> Result<&str, Fail> {
         number
