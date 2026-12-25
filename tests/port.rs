@@ -2789,10 +2789,10 @@ fn a_word_that_is_free_is_for_the_app() {
     assert_eq!(taken.code, "invalid_setup");
     let p = own(options().revision(RevisionCheck::Off)).unwrap();
     assert_eq!(ok(&p, &mut a, "set", json!({"revision": 7})), 7);
-    // And an empty one is as if it was not sent, like any other argument.
+    // An empty one is refused there too: the app would take it as not sent.
     assert_eq!(
         code(&p, &mut a, "set", json!({"revision": null})),
-        "missing_argument"
+        "invalid_argument"
     );
     // The same with an argument of the app. The old word is free for it.
     let with = |new: &'static str, arg: &str| {

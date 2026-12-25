@@ -9,7 +9,7 @@ If your app does only part of this, turn off only that part.
 | Your app already | Then |
 |---|---|
 | Saves, and goes back if something fails | `.outside_state()` in each action that changes something. The port saves nothing and `undo` does not see it |
-| Checks that the data is the one that was read | `.revision(RevisionCheck::Off)`. The port checks it with its own lock, which your window does not take: the person could save between that check and your change. The name `revision` is then free for an argument of yours, and it is your app that has to refuse an empty one: the port takes a `null` away, as in any other argument |
+| Checks that the data is the one that was read | `.revision(RevisionCheck::Off)`. The port checks it with its own lock, which your window does not take: the person could save between that check and your change. The name `revision` is then free for an argument of yours. The port only refuses an empty one (`null`), so that no change is done without the check that was asked for |
 | Undoes | `.undo(0)`, and an action of yours called `undo` |
 | Keeps a history | `.history(History::Off)` |
 | Asks the person | No `ask` actions, and an action of yours called `requests`. See below |

@@ -440,7 +440,8 @@ impl<S> Action<S> {
         json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false})
     }
     /// Lets through only what was declared. A `null` counts as not sent, except for a revision: whoever
-    /// sends one wants it checked, and without it the change would be done anyway.
+    /// sends one wants it checked, and without it the change would be done anyway. The same if it is
+    /// an argument of the app.
     pub(crate) fn check(
         &self,
         args: Map<String, Value>,
