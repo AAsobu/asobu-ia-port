@@ -9,10 +9,10 @@ If your app does only part of this, turn off only that part. But the parts of th
 | Your app already | Then |
 |---|---|
 | Saves, and goes back if something fails | `.outside_state()` in each action that changes something. The port saves nothing and `undo` does not see it |
-| Checks that the data is the one that was read | `.revision(RevisionCheck::Off)`. The port checks it with its own lock, which your window does not take: the person could save between that check and your change. Answers do not carry a `revision` any more, so give yours in what your actions read. The name is then free for an argument of yours. The port only refuses an empty one (`null`), so that no change is done without the check that was asked for |
+| Checks that the data is the one that was read | `.revision(RevisionCheck::Off)`. The port checks it with its own lock, which your window does not take: the person could save between that check and your change. Answers do not carry a `revision` any more, so give yours in what your actions read. The name is then free for an argument of yours. The port only refuses an empty one (`null`), so that no change is done without the check that was asked for: with `missing_argument` if you made it `.required()`, and with `invalid_argument` if not |
 | Undoes | `.undo(0)`, and an action of yours called `undo` |
 | Keeps a history | `.history(History::Off)` |
-| Asks the person | No `ask` actions, and an action of yours called `requests`. Without it, the included one says that nothing waits. See below |
+| Asks the person | No `ask` actions, and an action of yours called `requests`. Without it, the included one says that nothing waits. Accepting and rejecting are never actions. See [below](#your-own-requests) |
 
 The lock of the port cannot be turned off. It is taken before your code runs and does no harm, unless your app calls the port while it holds its own lock.
 
@@ -28,6 +28,8 @@ impl Shop {
     fn load() -> Result<Self, String> { Ok(Self { price: 1, revision: 1, busy: false, requests: Vec::new() }) }
     /// Takes its lock, compares the revision, asks the person if it has to, saves, and can undo it.
     fn order(&mut self, _order: &str, _args: &Map<String, Value>) -> Result<Value, String> { Ok(json!({})) }
+    /// The yes or no of the person. No action calls it.
+    fn answer(&mut self, _number: &str, _yes: bool) -> Result<(), String> { Ok(()) }
 }
 
 impl State for Shop {
@@ -64,7 +66,22 @@ fn port() -> Result<Port<Shop>, Fail> {
         )
         .build()
 }
-# fn main() { let _ = port(); }
+
+fn main() -> Result<std::process::ExitCode, Fail> {
+    let refused = |e: String| Fail::new("refused", e);
+    let mut shop = Shop::load().map_err(refused)?;
+    let port = port()?;
+    if let Some(code) = port.run_from_args(&mut shop) {
+        return Ok(code);
+    }
+    // The person's side, if there is no window. It stays open, and the answers are given only here.
+    port.desk()?.console()
+        .show(|shop: &Shop| shop.requests.clone())
+        .command("accept", "NUMBER", |_, shop, number| shop.answer(number, true).map_err(refused))
+        .command("reject", "NUMBER", |_, shop, number| shop.answer(number, false).map_err(refused))
+        .run(&mut shop)?;
+    Ok(std::process::ExitCode::SUCCESS)
+}
 ```
 
 `undo` would be one more like `set_price`. If you already have a list of your orders, declare the actions in a loop over it.
@@ -79,6 +96,8 @@ Show only what is saved. If your app adds something in memory when it starts, su
 
 ## Your own requests
 
+- **Only the person answers, and never through the port.** Do not declare accepting or rejecting as actions: the assistant could say yes to itself. A command of your program, such as `shop accept 1`, is not enough either: an assistant with a terminal can run it. The person answers in your window, or in the included console with `run`, as in the example. If you write a console of your own, or use `run_with`, refuse to start when the input or the output is not a terminal: otherwise an assistant can send `accept 1` through a pipe.
+- **In the included console**, `yes` and `no` are only for the port's requests. Yours need `.show(...)` and commands of your own, and have less help: they are not shown until the person presses Enter, and it is your code that has to check that the answer is for what was on the screen. An assistant that can use a whole terminal, or your window, could still answer: see [what the port does not protect from](../README.md#what-it-does-not-protect-from).
 - An action that has to ask notes it down, shows it in your window and returns `Err(Fail::new("needs_person", "..."))`, saying where the person answers, that `wait` tells when they have, and that the answer is in `status`: `answered` has only those of the port, so here it is always empty.
 - Show in your `status` what waits **and what was answered**. If the person answers before the assistant calls `wait`, over MCP it is told all the same. On the command line, it has to send `since`: see [following the app](actions.md#following-the-app).
 - A yes in your window is only as good as your check of it. The port's own requests are good once, and only for what was shown.
