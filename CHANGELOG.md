@@ -1,0 +1,19 @@
+# Changes
+
+## Not released yet
+
+The first version.
+
+- Actions of four kinds: `read`, `change`, `ask`, which needs the person's yes, and `person_only`.
+- Two ways in for an assistant: a command line and a local MCP server, from your own executable. No network code.
+- The person's side, in your window or in a terminal: requests, saying no for good, undo, history and who is connected. For a terminal, the console is ready to use.
+- An assistant is told where the person answers, and to wait for it where it can.
+- `Saved` for data in a file, `Memory` for data that lives in a window, and `State` for your own way.
+- Optional: a yes in the chat, a store of your own, limits for each assistant, other words, and following the app.
+- Experimental, only as an example: a panel in the chat, `examples/panel`. It may change or go away. A chat may not pass a click on to the app.
+
+Good to know:
+
+- Needs Rust 1.89. On Windows, Rust also needs the C++ build tools of Microsoft.
+- A later version may add words of its own. If your app already uses one of them with `Options::words`, it will not start until you choose another. New words will be listed here.
+- Folders written by the test copies before this one, without a version in `key`, give `other_version`. Delete them with the app closed: undo and history are lost, not your data.

@@ -153,7 +153,7 @@ For what does not live in your state, such as opening a program, add `.outside_s
 
 ## State of this
 
-First version, not published yet. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console and a graphical window.
+First version, not published yet. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [two assistants](docs/assistants.md).
 
 ## License
 
