@@ -1,6 +1,6 @@
 # Asobu IA-Port
 
-Let a person's AI assistant use your app, under rules your app enforces. For Rust. ("IA" is "AI" in Spanish.)
+Let a person's AI assistant use your app, under rules your app enforces. This is the Rust version, the first one. Versions for other popular languages are planned. ("IA" is "AI" in Spanish.)
 
 You say what an assistant may do. The port adds a command line and a local MCP server, and takes care of:
 
