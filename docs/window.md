@@ -24,6 +24,7 @@ All of these but `changed_since` return a `Result`, and nothing fails quietly: a
 
 Text from an assistant can carry characters that hide or reorder what is around it, or that a console obeys. `r.text()`, `r.reason` and `r.by` are already safe; `r.reason` is empty if it gave none. Pass anything else through `asobu_ia_port::visible(...)` before showing it.
 
+- **Say how an assistant comes in.** Before opening your window, answer `--help`, and any word you do not know, with a line in the terminal such as `An assistant starts this app with "ai" or "mcp".` An assistant may try `--help` first, and otherwise that opens another window.
 - **Double clicks.** A yes counts only when `desk.requests()` has given the same requests for 0.8 seconds, so a second click cannot accept the next one, unread. Before that, `accept` fails with `too_soon` and nothing changes. In a window, enable the button with `desk.can_accept(&r.id)`.
 - **While you draw.**
   - Call `requests()` only while you draw it, not while it is hidden: `changed_since`, a few times a second, says that something changed, but not that it is a request, so tell the person only that there may be something to see. `desk.waiting()` says how many wait for an answer, and does not count as showing them. The port cannot know that another window covers yours.

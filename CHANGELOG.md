@@ -1,6 +1,6 @@
 # Changes
 
-## Not released yet
+## 1.0.0 - 2026-12-31
 
 The first version.
 
@@ -13,6 +13,8 @@ The first version.
 - For apps that already have their own rules, [a page](docs/own-rules.md) about what to turn off, `Call::args` with all the arguments, and the name `revision` free if the port does not check it.
 - Over MCP, `wait` also tells an answer to a request of the app that came before it was called.
 - An empty `revision` (`null`) is refused: before, the change was done without checking it.
+- Where `wait` cannot wait, as with the panel, it says so instead of only answering at once.
+- Short guides in Spanish and Chinese.
 - Experimental, only as an example: a panel in the chat, `examples/panel`. It may change or go away. A chat may not pass a click on to the app.
 
 Good to know:

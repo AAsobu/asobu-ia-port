@@ -1,6 +1,6 @@
 # Asobu IA-Port
 
-Let a person's AI assistant use your app, under rules your app enforces. This is the Rust version, the first one. Versions for other popular languages are planned. ("IA" is "AI" in Spanish.)
+Let a person's AI assistant use your app, under rules your app enforces. This is the Rust version, the first one. Versions for other popular languages are planned. ("IA" is "AI" in Spanish.) Short guides: [Español](docs/es.md) · [简体中文](docs/zh.md).
 
 You say what an assistant may do. The port adds a command line and a local MCP server, and takes care of:
 
@@ -15,11 +15,11 @@ This page is all that a simple app needs. The pages in `docs/` are for programme
 
 ## Your app in 15 minutes
 
-**1. Add it.** It is not on crates.io yet, so clone this repository, or download it and call its folder `asobu-ia-port`. Your app goes beside that folder. For a new one, open a terminal in the folder that has it and run `cargo new notes`. Then put these two lines at the end of `notes/Cargo.toml`, under the `[dependencies]` that is already there. On Windows, Rust also needs the C++ build tools of Microsoft: without them, building can stop with `link: extra operand`.
+**1. Add it.** On Windows, Rust also needs the C++ build tools of Microsoft: without them, building can stop with `link: extra operand`. For a new app, run `cargo new notes` in a terminal and go into its folder with `cd notes`. Then, in the folder of the app:
 
-```toml
-asobu-ia-port = { path = "../asobu-ia-port" }
-serde = { version = "1", features = ["derive"] }
+```sh
+cargo add asobu-ia-port
+cargo add serde --features derive
 ```
 
 **2. Hand over your state and declare your actions.** Your type needs serde and `Clone`. `Saved` reads it, saves it safely, goes back when something fails, and makes undo and revisions work. This is all of `notes/src/main.rs`, instead of what it has:
@@ -153,7 +153,7 @@ For what does not live in your state, such as opening a program, add `.outside_s
 
 ## State of this
 
-Not 1.0 yet: names and details may still change. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [two assistants](docs/assistants.md).
+Version 1.0: names and answers stay as they are until a 2.0, except in the experimental panel. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [three assistants](docs/assistants.md).
 
 ## License and support
 

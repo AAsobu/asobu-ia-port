@@ -27,8 +27,8 @@ The port sends its answers. What the program does with them is not in its hands:
 
 - **A yes typed as a message in the chat is not a yes.** This is on purpose: only an answer in the app counts, or one to the question that the port itself asks in the chat. With Copilot it was tried: the port asked again, until the person answered in the console.
 - **Finding the command line.** With the console open, Claude Code tried `--help`, was only told that another window was open, and took a while to find `ai`. Now that message says how an assistant starts the program, but it has not been tried again with one.
-- **An app with a panel like the one of the example cannot wait for the person.** It could not answer a click meanwhile. ChatGPT asked it to wait 50 seconds, got an answer at once, and took it for a fault.
+- **An app with a panel like the one of the example cannot wait for the person.** It could not answer a click meanwhile. ChatGPT asked it to wait 50 seconds, got an answer at once, and took it for a fault. Now the answer says that it is not one, but it has not been tried again with ChatGPT.
 
 ## Not known yet
 
-- **Some clicks on the panel were lost** in the Claude desktop app. The app never got them, and why is not known.
+- **Now and then a click on the panel did not reach the app** in the Claude desktop app, and why is not known. A click that does not arrive changes nothing: click again. The panel is only an experiment.
