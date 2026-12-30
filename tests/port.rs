@@ -2820,6 +2820,8 @@ fn wait_for_the_person() {
     // Nothing happens.
     let v = wait(&p, &mut a, json!({"seconds": 1}));
     assert_eq!(v["changed"], false);
+    // It waited, so there is nothing to explain.
+    assert!(v.get("message").is_none(), "{v}");
     // What happened since then comes back at once.
     assert_eq!(code(&p, &mut a, "fire", json!({})), "needs_person");
     let v = wait(&p, &mut a, json!({"seconds": 50, "since": v["mark"]}));
@@ -3239,8 +3241,31 @@ fn a_session_inside_a_window_does_not_stop_it() {
     s.handle(&mut a, hello);
     let start = std::time::Instant::now();
     let v = parsed(s.handle(&mut a, ask));
-    assert_eq!(v["result"]["structuredContent"]["data"]["changed"], false);
+    let data = &v["result"]["structuredContent"]["data"];
+    assert_eq!(data["changed"], false);
     assert!(start.elapsed() < Duration::from_secs(1));
+    // It says that it did not wait, or the assistant takes it for a failure.
+    let told = "did not wait. That is not a failure";
+    assert!(data["message"].as_str().unwrap().contains(told), "{data}");
+    // With a request waiting, it says both things.
+    let desk = p.desk().unwrap();
+    let who = Caller::new(None, "mcp");
+    let look = |a: &mut App, v: Value| p.call(a, &who, "wait", args(v)).unwrap().data;
+    let fire = p.call(&mut a, &who, "fire", Map::new());
+    assert_eq!(fire.unwrap_err().code, "needs_person");
+    let v = look(&mut a, json!({"seconds": 5}));
+    let message = v["message"].as_str().unwrap();
+    assert!(
+        message.contains("has not answered yet") && message.contains(told),
+        "{v}"
+    );
+    // When there is something to tell, it would have come back at once anyway.
+    yes(&desk);
+    for with in [json!({"seconds": 5}), json!({"since": v["mark"]})] {
+        let v = look(&mut a, with);
+        assert_eq!(v["answered"][0]["answer"], "accepted", "{v}");
+        assert!(v.get("message").is_none(), "{v}");
+    }
 }
 
 /// Only what is required.

@@ -575,6 +575,24 @@ fn waiting_does_not_stop_the_window_nor_fill_its_lists() {
     assert!(desk.history(10).unwrap().is_empty());
 }
 
+/// The window would stop, so there it never waits, and it says so.
+#[test]
+fn wait_in_the_window_itself_says_that_it_does_not_wait() {
+    let r = Rig::new("wait_inside");
+    let p = r.port(Rig::options());
+    let desk = p.desk().unwrap();
+    let mut app = app();
+    desk.serve(&mut app).unwrap();
+    let who = Caller::new(Some("eve"), "test").can_wait(true);
+    let start = Instant::now();
+    let v = p.call(&mut app, &who, "wait", Map::new()).unwrap().data;
+    assert!(start.elapsed() < ms(5000));
+    assert!(
+        v["message"].as_str().unwrap().contains("did not wait"),
+        "{v}"
+    );
+}
+
 #[test]
 fn a_window_that_sleeps_puts_its_file_right() {
     let r = Rig::new("sleeps");

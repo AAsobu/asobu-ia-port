@@ -120,7 +120,8 @@ impl<S: State + 'static> Inner<S> {
         let seconds = args.get(word("seconds")).and_then(Value::as_u64);
         // The window itself never waits: it would stop.
         let window = S::in_memory() && !self.away(app);
-        let seconds = if who.can_wait && !window {
+        let waits = who.can_wait && !window;
+        let seconds = if waits {
             seconds.unwrap_or(WAIT_DEFAULT)
         } else {
             0
@@ -149,8 +150,16 @@ impl<S: State + 'static> Inner<S> {
             let left = end.saturating_duration_since(Instant::now());
             if now.mark != since || ready || left.is_zero() {
                 let mut data = json!({word("changed"): now.mark != since, word("mark"): now.mark, word("answered"): self.options.said(now.answered), word("status"): now.done.data});
+                let mut said = Vec::new();
                 if mine(Answer::Pending)? {
-                    data[word("message")] = "The person has not answered yet. They do it in the app's own window or console, not in this chat: tell them.".into();
+                    said.push("The person has not answered yet. They do it in the app's own window or console, not in this chat: tell them.");
+                }
+                // It asked for some seconds and gets nothing at once: that looks like a failure.
+                if !waits && now.mark == since && !ready {
+                    said.push(NO_WAIT);
+                }
+                if !said.is_empty() {
+                    data[word("message")] = said.join(" ").into();
                 }
                 return Ok(Done { data, ..now.done });
             }
@@ -160,6 +169,7 @@ impl<S: State + 'static> Inner<S> {
     }
 }
 
+const NO_WAIT: &str = "This answered at once and did not wait. That is not a failure: it cannot wait here. Do not call it again and again. If you need something from the person, tell them, and look again once they say here that it is done.";
 pub(crate) const WAIT_DEFAULT: u64 = 20;
 /// Many clients give up on a tool after a minute.
 pub(crate) const WAIT_MAX: u32 = 50;
