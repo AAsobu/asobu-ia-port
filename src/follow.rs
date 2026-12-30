@@ -16,6 +16,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// What was answered to one caller, and whether something of theirs still waits for the person.
+type Mine = (Value, bool);
+/// The answers of the person, the last change that was saved, and what is about one caller.
+type Around = (Vec<Value>, Option<String>, Mine);
+
 /// What `status` said at one moment.
 pub(crate) struct Look {
     pub done: Done,
@@ -23,17 +28,20 @@ pub(crate) struct Look {
     pub mark: String,
     /// What the person answered to this caller.
     pub answered: Value,
+    /// Whether something that this caller asked still waits for the person.
+    pub pending: bool,
     quiet: Value,
 }
 
 impl Look {
     /// `key` is how the quiet data is called in there.
-    pub fn new(done: Done, mark: String, answered: Value, key: &str) -> Self {
+    pub fn new(done: Done, mark: String, (answered, pending): Mine, key: &str) -> Self {
         let quiet = done.data.get(key).cloned().unwrap_or_default();
         Self {
             done,
             mark,
             answered,
+            pending,
             quiet,
         }
     }
@@ -75,7 +83,7 @@ impl<S: State + 'static> Inner<S> {
             around = now;
             done = self.dispatch(app, who, a, Map::new(), None)?;
         }
-        let (answers, last_change, answered) = around;
+        let (answers, last_change, mine) = around;
         let mut still = done.data.clone();
         if let Some(m) = still.as_object_mut() {
             m.remove(self.quiet_key());
@@ -87,21 +95,25 @@ impl<S: State + 'static> Inner<S> {
                 .or_else(|| last_change.map(Value::from))
         });
         let mark = util::mark(self.files.key(), &json!([still, revision, answers]));
-        Ok(Look::new(done, mark, answered, self.quiet_key()))
+        Ok(Look::new(done, mark, mine, self.quiet_key()))
     }
 
     /// What can change without this process doing anything: the answers of the person, and the last
     /// change that was saved. The number waiting is not enough: one can be answered while another
-    /// arrives. The third is for this caller to read.
-    fn around(&self, who: &Caller) -> Result<(Vec<Value>, Option<String>, Value), Fail> {
+    /// arrives.
+    fn around(&self, who: &Caller) -> Result<Around, Fail> {
         let l = requests::valid(&self.files, &self.options)?;
         let answers = l.iter().map(|r| json!([r.id, r.answer])).collect();
-        let answered = l
+        let (waiting, said): (Vec<_>, Vec<_>) = l
             .iter()
-            .filter(|r| r.is_by(who.shown(), &who.via) && r.answer != Answer::Pending)
+            .filter(|r| r.is_by(who.shown(), &who.via))
+            .partition(|r| r.answer == Answer::Pending);
+        let answered = said
+            .iter()
             .map(|r| json!({"id": r.id, "action": r.action, "answer": r.answer}))
             .collect();
-        Ok((answers, self.files.last_change(), answered))
+        let mine = (answered, !waiting.is_empty());
+        Ok((answers, self.files.last_change(), mine))
     }
 
     /// How things are, for a later `wait`.
@@ -130,17 +142,12 @@ impl<S: State + 'static> Inner<S> {
         let mut now = self.look(app, who)?;
         // The person may have been quicker than the assistant. That yes has not been used, so it is told now;
         // but not if another request waits: it can be an old one, for something that has changed since.
-        let mine = |answer: Answer| -> Result<bool, Fail> {
-            let l = requests::valid(&self.files, &self.options)?;
-            Ok(l.iter()
-                .any(|r| r.answer == answer && r.is_by(who.shown(), &who.via)))
+        // From the look: with data in memory, only the window has the requests.
+        let accepted = |l: &Value| {
+            let mut l = l.as_array().into_iter().flatten();
+            l.any(|r| r["answer"] == json!(Answer::Accepted))
         };
-        let ready =
-            args.get(word("since")).is_none() && mine(Answer::Accepted)? && !mine(Answer::Pending)?;
-        if ready {
-            // It may have come after the look.
-            now = self.look(app, who)?;
-        }
+        let ready = args.get(word("since")).is_none() && accepted(&now.answered) && !now.pending;
         let since = match args.get(word("since")).and_then(Value::as_str) {
             Some(s) => s.to_owned(),
             None if ready => now.mark.clone(),
@@ -151,7 +158,7 @@ impl<S: State + 'static> Inner<S> {
             if now.mark != since || ready || left.is_zero() {
                 let mut data = json!({word("changed"): now.mark != since, word("mark"): now.mark, word("answered"): self.options.said(now.answered), word("status"): now.done.data});
                 let mut said = Vec::new();
-                if mine(Answer::Pending)? {
+                if now.pending {
                     said.push("The person has not answered yet. They do it in the app's own window or console, not in this chat: tell them.");
                 }
                 // It asked for some seconds and gets nothing at once: that looks like a failure.

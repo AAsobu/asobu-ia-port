@@ -575,6 +575,40 @@ fn waiting_does_not_stop_the_window_nor_fill_its_lists() {
     assert!(desk.history(10).unwrap().is_empty());
 }
 
+/// The requests are only in the window, and `wait` looks from outside.
+#[test]
+fn wait_knows_what_the_window_has_of_the_one_who_waits() {
+    let r = Rig::new("wait_knows");
+    let p = r.port(Rig::options());
+    r.with_window(|desk| {
+        call(&p, "add", json!({"item": "a"})).unwrap();
+        assert_eq!(code(&p, "wipe", json!({})), "needs_person");
+        let v = call(&p, "wait", json!({"seconds": 1})).unwrap();
+        assert!(
+            v["message"].as_str().unwrap().contains("not answered yet"),
+            "{v}"
+        );
+        // Of another one, it says nothing.
+        let other = Caller::new(Some("bob"), "test").can_wait(true);
+        let one = Map::from_iter([("seconds".to_string(), json!(1))]);
+        let v = p.call(&mut app(), &other, "wait", one).unwrap().data;
+        assert!(v.get("message").is_none(), "{v}");
+        // The yes came before the wait, which does not let the time go by.
+        desk.accept(&desk.requests().unwrap()[0].id).unwrap();
+        let start = Instant::now();
+        let v = call(&p, "wait", json!({"seconds": 50})).unwrap();
+        assert!(start.elapsed() < ms(20_000), "{v}");
+        assert_eq!(v["answered"][0]["answer"], "accepted");
+        assert!(v.get("message").is_none(), "{v}");
+        // But it does if something else still waits.
+        assert_eq!(code(&p, "crash", json!({})), "needs_person");
+        let start = Instant::now();
+        let v = call(&p, "wait", json!({"seconds": 1})).unwrap();
+        assert!(start.elapsed() >= ms(1000), "{v}");
+        call(&p, "wipe", json!({})).unwrap();
+    });
+}
+
 /// The window would stop, so there it never waits, and it says so.
 #[test]
 fn wait_in_the_window_itself_says_that_it_does_not_wait() {

@@ -118,8 +118,8 @@ struct Own<'a, S> {
 /// window does not need it.
 ///
 /// It shows what the assistants ask, as soon as they do, and understands what follows. When a request comes and
-/// after a yes or a no, it shows only what still waits and what was just answered. Enter alone shows it all:
-/// your state, who is connected and every request.
+/// after a yes or a no, it shows only what still waits and what was just answered. Enter alone shows your state,
+/// every request, and who is connected if that changed.
 ///
 /// | | |
 /// |---|---|

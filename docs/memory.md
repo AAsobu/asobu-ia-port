@@ -40,7 +40,7 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 
 **3. Change your data as always.** Assistants see direct changes the next time they look. Use `desk.change` for what should be in the history and can be undone. It is also safer: undo notices a direct change only if the value is now different, not if the person chose the same one again. If your type has fields with `#[serde(skip)]`, use `.keep(...)`, or undo empties them. There is nothing to `reload`.
 
-`cargo run --example board` is a complete app.
+[`examples/board.rs`](../examples/board.rs) is a complete app. In a copy of this repository: `cargo run --example board`.
 
 | If the window is | The assistant gets | Was it done? |
 |---|---|---|

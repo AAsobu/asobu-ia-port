@@ -85,12 +85,12 @@ Aparte de lo que diga cargo, cada respuesta es una línea de JSON: `{"ok":true,"
 '{"text": "Read \"Dune\""}' | cargo run -- ai add --json -
 ```
 
-**4. Conecta una IA.** En sus ajustes de MCP, el comando es la ruta completa de tu ejecutable y el único argumento es `mcp`. Cargo lo deja en `target/debug/notes`, con `.exe` en Windows. Añade `--read-only` si esa conexión no debe poder cambiar nada nunca.
+**4. Conecta una IA.** En sus ajustes de MCP, el comando es la ruta completa de tu ejecutable y el único argumento es `mcp`. Cargo lo deja en `target/debug/notes`, con `.exe` en Windows, donde hay que cerrar lo que lo esté usando antes de volver a compilar. Añade `--read-only` si esa conexión no debe poder cambiar nada nunca.
 
 **5. Dale a la persona su lado.** Llama a `port.desk()` una vez y consérvalo mientras tu ventana esté abierta. Sin él, las acciones `ask` no se ejecutan nunca, salvo que dejes contestar [en el chat](chat.md).
 
 - **Sin ventana**, basta la consola del ejemplo.
-- **Con ventana**, muestra `desk.requests()` con un botón para `desk.accept(&r.id)` y otro para `desk.reject(&r.id)`. Aceptar no ejecuta nada: la IA tiene que volver a pedirlo. Muestra entero `r.text()`, y pon entre comillas `r.reason` y los nombres, porque los elige la IA. [El lado de la persona](window.md) explica el resto.
+- **Con ventana**, muestra `desk.requests()` con un botón para `desk.accept(&r.id)` y otro para `desk.reject(&r.id)`. Aceptar no ejecuta nada: la IA tiene que volver a pedirlo. Un sí cuenta solo después de 0,8 segundos en pantalla; antes, `accept` falla con `too_soon`. Muestra entero `r.text()`, y pon entre comillas `r.reason` y los nombres, porque los elige la IA. [El lado de la persona](window.md) explica el resto.
 
 Dos reglas evitan que tu ventana y la IA se pisen:
 
@@ -103,7 +103,7 @@ Dos reglas evitan que tu ventana y la IA se pisen:
 |---|---|
 | `read` | Se ejecuta. No puede cambiar los datos por accidente |
 | `change` | Se ejecuta, se guarda y se puede deshacer |
-| `ask` | No hace nada hasta que la persona acepta. Después la IA vuelve a pedirla y se ejecuta una vez. El sí vale solo para esa acción, con esos argumentos |
+| `ask` | No hace nada hasta que la persona acepta. Después la IA vuelve a pedirla y se ejecuta una vez. El sí vale solo para esa acción, con esos argumentos y lo que se mostró |
 | `person_only` | No se ejecuta nunca. La IA solo puede decirle a la persona dónde hacerlo |
 
 Para lo que no está en tus datos, como abrir un programa, añade `.outside_state()`: eso no se puede deshacer, así que piensa si conviene `ask`. Marca los argumentos secretos con `.secret()`.

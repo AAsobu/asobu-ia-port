@@ -65,7 +65,8 @@ pub enum Answer {
     Rejected,
 }
 
-/// A request, for the window to show.
+/// A request, for the window to show. As JSON it can have other keys, which are the port's own and can
+/// change: use only the fields that are explained here.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct RequestInfo {

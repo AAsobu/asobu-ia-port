@@ -1,6 +1,6 @@
 # Which assistants were tried
 
-The port should work with any assistant that can run a command or speak MCP. This is what was seen working with the examples of this folder, on Windows, in December 2026. "Not tried" says nothing good or bad.
+The port should work with any assistant that can run a command or speak MCP. This is what was seen working with the examples of this repository, on Windows, in December 2026. "Not tried" says nothing good or bad.
 
 | | Claude Code, in the Claude desktop app | GitHub Copilot desktop app | ChatGPT desktop app |
 |---|---|---|---|

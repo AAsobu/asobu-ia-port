@@ -89,7 +89,7 @@ To see a permission, run `cargo run` in another terminal: that is the person's s
 
 **5. Give the person their side.** Call `port.desk()` once and keep it while your window is open. It has to be open when the assistant asks and when it calls again: a program that opens it, answers and ends is no use, because the requests and the yes end with it, and the assistant gets `window_closed`. Without it, `ask` actions can never run, unless you let the person [answer in the chat](docs/chat.md). That is weaker: it does not protect from the program that shows the chat.
 
-- **Without a window**, the console of Notes is enough. `cargo run --example todo` also shows its state and has its own commands.
+- **Without a window**, the console of Notes is enough. [`examples/todo.rs`](examples/todo.rs) also shows its state and has its own commands: in a copy of this repository, `cargo run --example todo`.
 - **With a window:** show `desk.requests()`, asking for it only as you draw it, with a button for `desk.accept(&r.id)` and another for `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again. Show the whole `r.text()` with the buttons under it, and `r.reason` and the names in quotes, because the assistant chooses them. A yes counts only after 0.8 seconds on the screen, so that a second click cannot accept something unread. [The person's side](docs/window.md) has the rest.
 
 Two rules keep your window and an assistant from overwriting each other:
@@ -146,14 +146,14 @@ For what does not live in your state, such as opening a program, add `.outside_s
 | [The person's side](docs/window.md) | Your window or a terminal: requests, double clicks, saying no for good |
 | [More about actions](docs/actions.md) | Asking only sometimes and saying exactly what for, undo, following the app |
 | [Settings](docs/settings.md) | How strict to be, secrets, limits for each assistant, other words, where things are kept |
-| [Data only in memory](docs/memory.md) | Apps without a file. `cargo run --example board` |
+| [Data only in memory](docs/memory.md) | Apps without a file. An example: [`examples/board.rs`](examples/board.rs) |
 | [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program. An experimental panel: [`examples/panel`](examples/panel/main.rs) |
 | [How the code is arranged](docs/code.md) | Reading or changing this library |
 | [Other languages](docs/other-languages/README.md) | Writing the port in one |
 
 ## State of this
 
-Version 1.0: names and answers stay as they are until a 2.0, except in the experimental panel. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [three assistants](docs/assistants.md).
+Version 1.0: until a 2.0, names and codes keep their meaning. Later versions can add more, and change the wording of messages. The panel is experimental. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [three assistants](docs/assistants.md).
 
 ## License and support
 

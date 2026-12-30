@@ -353,6 +353,7 @@ impl<S: State + 'static> Desk<S> {
                     let mut v = Done::json(&Ok(look.done));
                     v["mark"] = look.mark.into();
                     v["answered"] = look.answered;
+                    v["pending"] = look.pending.into();
                     v
                 }
                 Err(e) => Done::json(&Err(e)),
@@ -495,13 +496,15 @@ impl<S: State + 'static> Inner<S> {
                     Some(l) if l.is_array() => l,
                     Some(_) => return Err(strange()),
                 };
-                open_answer(v).map(|(done, mark)| (done, mark, answered))
+                let pending = v["pending"] == true;
+                open_answer(v).map(|(done, mark)| (done, mark, (answered, pending)))
             }) {
-            Ok((done, mark, answered)) => Ok(Look::new(done, mark, answered, self.quiet_key())),
+            Ok((done, mark, mine)) => Ok(Look::new(done, mark, mine, self.quiet_key())),
             Err(e) if e.code == "window_closed" => {
                 let done = self.closed_status();
                 let mark = util::mark(self.files.key(), &done.data);
-                Ok(Look::new(done, mark, json!([]), self.options.word("quiet")))
+                let nothing = (json!([]), false);
+                Ok(Look::new(done, mark, nothing, self.options.word("quiet")))
             }
             Err(e) => Err(e),
         }

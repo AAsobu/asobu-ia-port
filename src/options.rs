@@ -272,7 +272,8 @@ impl Options {
     /// yours, only to the one that cannot be confused.
     ///
     /// Building the port fails if a word is not one of the port's, or if two things would have the
-    /// same name, also with an action or an argument of yours. Default: none.
+    /// same name, also with an action or an argument of yours. A later version can add words: if yours is
+    /// one of them, building fails until you choose another. The changelog lists them. Default: none.
     pub fn words<A: Into<String>, B: Into<String>>(
         mut self,
         list: impl IntoIterator<Item = (A, B)>,
