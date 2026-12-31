@@ -52,5 +52,14 @@
   {"ai": ["--name", "one", "wait", "since=${n}"], "gets": {"data": {"changed": true, "answered": [{"action": "clear", "answer": "rejected"}]}}},
   {"ai": ["--name", "two", "wait", "since=${n}"], "gets": {"data": {"changed": true, "answered": []}}},
   {"ai": ["wait", "seconds=0"], "gets": {"error": {"code": "invalid_argument"}}}
+]},
+{"name": "its own request is no news until it has an answer", "needs": ["wait"], "app": {"notes": ["a"]}, "steps": [
+  {"person": "opens"},
+  {"ai": ["--name", "one", "wait", "seconds=1"], "gets": {"data": {"mark": {"$save": "m"}}}},
+  {"ai": ["--name", "one", "clear"], "gets": {"error": {"code": "needs_person"}}},
+  {"ai": ["--name", "one", "wait", "seconds=1", "since=${m}"], "gets": {"data": {"changed": false, "mark": "${m}", "answered": []}}},
+  {"ai": ["--name", "two", "wait", "seconds=9", "since=${m}"], "gets": {"data": {"changed": true, "answered": []}}},
+  {"person": "yes", "about": "clear"},
+  {"ai": ["--name", "one", "wait", "seconds=9", "since=${m}"], "gets": {"data": {"changed": true, "answered": [{"action": "clear", "answer": "accepted"}]}}}
 ]}
 ]}
