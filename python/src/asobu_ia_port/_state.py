@@ -4,6 +4,7 @@ written it, and gives your code a fresh copy: if anything fails, that copy is th
 import dataclasses
 import os
 import sys
+import typing
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Generic, TypeVar
@@ -46,7 +47,8 @@ class State(Generic[T]):
 
     `load` gives the data as it is saved now, always a new copy. `save` keeps all of it, or fails and keeps nothing.
     If it is not made of dataclasses, dicts, lists and the like, `to_json` and `from_json` say how it goes to plain
-    JSON and back: the port compares and undoes with that.
+    JSON and back: the port compares and undoes with that. `kind` is the type, for when the data does not say what is
+    inside it: `State(load, save, kind=list[Task])`.
     """
 
     folder: Path | None = None
@@ -58,18 +60,32 @@ class State(Generic[T]):
         *,
         to_json: Callable[[T], Any] | None = None,
         from_json: Callable[[Any], T] | None = None,
+        kind: Any = None,
     ):
         if (to_json is None) != (from_json is None):
             raise Fail("invalid_setup", "`to_json` and `from_json` go together.")
         self._load, self._save = load, save
         self._to_json, self._from_json = to_json, from_json
-        self._kind: Any = None
+        self._kind = kind
 
     def load(self) -> T:
         data = self._load()
         if self._kind is None:
             self._kind = type(data)
-        return data
+        # A copy, even if `load` gives the same object each time: what is refused must not stay in it.
+        return self.settle(data)[0]
+
+    def settle(self, data: T) -> tuple[T, Any]:
+        """The data as the next one will read it, and its JSON. Fails if something would be lost on the way."""
+        plain = self.plain(data)
+        try:
+            back = self.again(plain)
+        except ValueError as e:
+            raise Fail("cannot_save", f"This could not be read back, so it was not saved: {e}.") from None
+        what = _json.lost(data, back) if self._from_json is None else None
+        if what is not None:
+            raise Fail("cannot_save", f"{what}. Say it, as in `list[Task]` or `dict[int, str]`. Nothing was saved.")
+        return back, self.plain(back)
 
     def save(self, data: T, plain: Any) -> None:
         self._save(data)
@@ -87,8 +103,9 @@ class Saved(State[T]):
     """Your data in one JSON file, replaced whole at each change.
 
     `first` is what there is while there is no file: a dataclass, or anything that gives the data when it is called,
-    such as `dict`. A file that cannot be understood is an error, and it is left alone. `upgrade` gets the JSON of the
-    file and gives back the one for this version of your app, for example without a field that is not used any more.
+    such as `dict` or `list[Task]`. A file that cannot be understood is an error, and it is left alone. `upgrade` gets
+    the JSON of a file that does not fit this version of your app, and gives back one that does, for example without a
+    field that is not used any more.
 
     Use a full path, for example from `data_folder`: an assistant may start your app from any folder.
     """
@@ -100,20 +117,23 @@ class Saved(State[T]):
         if self.folder == self.path:
             raise Fail("invalid_setup", "The file cannot end in `.ia-port`: that is the port's folder.")
         data = first()
-        self._kind = first if isinstance(first, type) else type(data)
+        self._kind = first if isinstance(first, type) or typing.get_origin(first) else type(data)
         # A type that cannot be kept is a mistake of the app: better now than at the first change.
         try:
-            self.again(self.plain(data))
-        except (Fail, ValueError) as e:
-            raise Fail("invalid_setup", f"This data cannot be kept as JSON: {getattr(e, 'message', e)}") from None
+            self.settle(data)
+        except Fail as e:
+            raise Fail("invalid_setup", f"This data cannot be kept as JSON. {e.message}") from None
+
+    def load(self) -> T:
+        return self._load()
 
     def _read(self) -> T:
         try:
             found = _files.read(self.path)
             if found is None:
-                return self._first()
-            plain = _json.loads(found)
-            return self.again(plain if self._upgrade is None else self._upgrade(plain))
+                # A copy: it could be the same object each time.
+                return self.settle(self._first())[0]
+            return self._fit(_json.loads(found))
         except OSError as e:
             why = e.strerror or type(e).__name__
         except _json.Misfit as e:
@@ -122,6 +142,22 @@ class Saved(State[T]):
             # Where, but not what: a value could be a secret.
             why = f"it is not JSON, line {e.lineno}" if hasattr(e, "lineno") else "it is not JSON in UTF-8"
         raise Fail("bad_file", f"The saved data cannot be read, and it was left alone: {why}.")
+
+    def _fit(self, plain: Any) -> T:
+        def own(f: Callable[[Any], Any], v: Any) -> Any:
+            try:
+                return f(v)
+            except _json.Misfit:
+                raise
+            except Exception as e:
+                raise _json.Misfit(f"the app's own code did not take it ({type(e).__name__})") from e
+
+        try:
+            return own(self.again, plain)
+        except _json.Misfit:
+            if self._upgrade is None:
+                raise
+        return own(self.again, own(self._upgrade, plain))
 
     def save(self, data: T, plain: Any) -> None:
         _files.write_theirs(self.path, _json.dumps(plain, indent=2, ascii=False).encode() + b"\n")

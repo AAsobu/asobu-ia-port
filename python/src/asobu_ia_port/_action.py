@@ -249,7 +249,7 @@ def declare(
     outside: bool = False,
     destructive: bool | None = None,
 ) -> Action:
-    name = run.__name__ if name is None else name
+    name = getattr(run, "__name__", None) if name is None else name
 
     def wrong(what: str) -> Fail:
         return Fail("invalid_setup", f"`{name}`: {what}")
@@ -265,6 +265,8 @@ def declare(
     params = list(_signature(run).parameters.values())
     if not params or params[0].kind not in (params[0].POSITIONAL_ONLY, params[0].POSITIONAL_OR_KEYWORD):
         raise wrong("the first parameter is the data of your app.")
+    if params[0].name == "self":
+        raise wrong("this is a method. Declare it from an object, as in `port.change(self.add)`.")
     for p in params[1:]:
         if p.kind not in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY):
             raise wrong(f"`{p.name}` cannot be `*args`, `**kwargs` nor only by position.")
@@ -280,7 +282,10 @@ def declare(
             continue
         param = _param(p.name, kind_of, p.default is p.empty)
         if param is None:
-            raise wrong(f"`{p.name}` needs a type: `str`, `int`, `float`, `bool`, `list[str]` or `Literal['a', 'b']`.")
+            raise wrong(
+                f"`{p.name}` needs one of these types: `str`, `int`, `float`, `bool`, `list[str]`, `Literal['a', 'b']` or "
+                "an `Enum` of texts."
+            )
         if not good_name(param.name) or param.name.startswith("-"):
             raise wrong(f"`{param.name}` is not a good name for an argument.")
         if param.name in ("revision", "reason") or any(o.name == param.name for o in out.params):
@@ -291,6 +296,11 @@ def declare(
         if param.choices == [] or (low is not None and high is not None and low > high):
             raise wrong(f"nothing would fit in `{param.name}`.")
         out.params.append(param)
+    if request is not None:
+        ours = [p.of for p in out.params]
+        for p in list(_signature(request).parameters.values())[1:]:
+            if p.kind is not p.VAR_KEYWORD and p.default is p.empty and p.name not in ours:
+                raise wrong(f"`request` wants `{p.name}`, which is not an argument of it: {', '.join(ours) or 'none'}.")
     return out
 
 
@@ -316,7 +326,8 @@ def _param(name: str, kind: Any, required: bool) -> Param | None:
     elif kind == list[str]:
         what = "texts"
     else:
-        what = {str: "text", int: "integer", float: "number", bool: "flag"}.get(kind, "")
+        kinds = ((str, "text"), (int, "integer"), (float, "number"), (bool, "flag"))
+        what = next((name for k, name in kinds if k is kind), "")
     if not what or (choices is not None and not all(isinstance(c, str) for c in choices)):
         return None
     return Param(more.name or name, name, what, kind, required, more, choices)

@@ -31,10 +31,17 @@ _taken: Pipes | None = None
 
 def _std(number: int, mode: str) -> BinaryIO | None:
     """A copy that is only ours. Without a console, as with `pythonw`, there is still one if somebody reads it."""
+    low = []
     try:
-        return os.fdopen(os.dup(number), mode)
+        while (fd := os.dup(number)) <= 2:
+            # One of the three was closed, and this took its place.
+            low.append(fd)
+        return os.fdopen(fd, mode)
     except OSError:
         pass
+    finally:
+        for fd in low:
+            os.close(fd)
     if sys.platform == "win32":
         handle = _kernel.GetStdHandle(ctypes.c_ulong(-10 - number & 0xFFFFFFFF))
         if handle not in (None, 0, ctypes.c_void_p(-1).value):

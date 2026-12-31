@@ -78,6 +78,9 @@ class Console:
         """One line, safe to print. If it is long it goes on in others that start with a bar: if the terminal did it,
         a long text could reach the start of a line and pass for one of the console."""
         rest, bar = visible(text), ""
+        if encoding := getattr(self.out, "encoding", None):
+            # What this terminal cannot show is written out too, or it would end here.
+            rest = rest.encode(encoding, "backslashreplace").decode(encoding)
         while True:
             wide, end, space = len(before) + len(bar), len(rest), 0
             for i, c in enumerate(rest):
@@ -190,7 +193,8 @@ class Console:
         if self.show is not None:
             lines = self.show(self.desk.read())
             for line in lines.splitlines() if isinstance(lines, str) else lines or ():
-                self.say(str(line))
+                # Apart from the margin, where the lines of the console are: an assistant may have written this.
+                self.say(str(line), "  ")
         for action in self.desk.blocked():
             id = self.blocks.setdefault(action, f"never {action}")
             self.say(f"[{self._number(id)}] never asked again: {action}")

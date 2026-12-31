@@ -43,9 +43,9 @@ def steps(root):
     assert ai("add", "text=its")["ok"]
     yield lambda: notes() == ["mine", "its"]
     assert ai("--name", "Robot", "clear", "reason=tidy")["error"]["code"] == "needs_person"
-    yield lambda: button("Yes, once")
-    text = " ".join(str(l["text"]) for l in all_of(root, ttk.Label))
-    assert "Remove these 2 notes" in text and '"mine"' in text and "'Robot'" in text and '"tidy"' in text, text
+    said = lambda: all_of(root, tk.Text)[0].get("1.0", "end")
+    yield lambda: "Remove these 2 notes" in said()
+    assert '"mine"' in said() and '"Robot"' in said() and '"tidy"' in said(), said()
     # Too soon: it does nothing.
     button("Yes, once").invoke()
     assert ai("clear")["error"]["code"] == "needs_person"
@@ -54,15 +54,33 @@ def steps(root):
         end = time.monotonic() + 8
         yield lambda: time.monotonic() > end
     button("Yes, once").invoke()
-    assert button("Yes, once") is None
+    yield lambda: "You said yes to: clear" in said()
     assert ai("clear")["ok"]
     yield lambda: notes() == []
     button("Undo").invoke()
     yield lambda: notes() == ["mine", "its"]
     assert ai("clear")["error"]["code"] == "needs_person"
-    yield lambda: button("No")
+    yield lambda: str(button("No")["state"]) == "normal"
     button("No").invoke()
     assert ai("clear")["error"]["code"] == "rejected_by_person"
+    # With a lot to read and little room, the buttons are still there.
+    for i in range(3):
+        ai("add", f"text=long {i} " + "x" * 480)
+    ai("clear")
+    yield lambda: "Remove these 5 notes" in said()
+    root.geometry("420x380")
+    root.update()
+    assert button("Yes, once").winfo_ismapped() and button("No").winfo_ismapped()
+    from pathlib import Path
+    file = Path(__import__("os").environ["LOCALAPPDATA"], "notes", "notes.json")
+    file = file if file.exists() else next(Path(__import__("os").environ["HOME"]).rglob("notes.json"))
+    whole = file.read_bytes()
+    file.write_bytes(b"{oops")
+    ai("requests")
+    (file.parent / "notes.ia-port/last_change").write_text("x")
+    yield lambda: any("bad_file" in str(l["text"]) for l in all_of(root, ttk.Label))
+    file.write_bytes(whole)
+    yield lambda: not any("bad_file" in str(l["text"]) for l in all_of(root, ttk.Label))
 
 def mainloop(root, n=0):
     todo, end = steps(root), [time.monotonic() + 30]

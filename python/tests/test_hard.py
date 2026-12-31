@@ -351,6 +351,11 @@ class Output(Case):
         for said in ("hello from the app", "straight to", *["child ''", "shell"] * ("pythonw" not in python)):
             self.assertEqual(errors.count(said), 2, errors)
 
+    def test_with_the_input_closed(self):
+        code = self.folder / "closed.py"
+        code.write_text(f"import os, runpy\nos.close(0)\nrunpy.run_path({str(self.app)!r}, run_name='__main__')\n")
+        self.assertIn("app", self.ai("help", app=code)["data"])
+
     def test_a_refusal_that_the_app_catches(self):
         self.assertEqual(self.ai("careless", app=self.app)["error"]["code"], "window_closed")
         self.assertFalse((self.folder / "x.json").exists())

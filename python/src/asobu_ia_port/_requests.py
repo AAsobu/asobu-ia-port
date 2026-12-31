@@ -2,6 +2,7 @@
 a yes. A yes is only for exactly what was shown, and is good once."""
 
 import dataclasses
+import threading
 import time
 from typing import Any, Literal
 
@@ -180,6 +181,8 @@ class Gate:
     allowed: bool = False
     """The person said yes to something in this call."""
     refused: Fail | None = None
+    over: bool = False
+    thread: int = dataclasses.field(default_factory=threading.get_ident)
 
     def request(self, show: Show) -> None:
         try:
@@ -189,6 +192,8 @@ class Gate:
             raise
 
     def _request(self, show: Show) -> None:
+        if self.over or threading.get_ident() != self.thread:
+            raise Fail("invalid_setup", "Ask before the action ends, and not from another thread.")
         if not isinstance(show.summary, str):
             raise Fail("invalid_setup", "What the person sees has to start with a text.")
         if self.at_once and self.allowed:

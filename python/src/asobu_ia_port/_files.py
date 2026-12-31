@@ -1,11 +1,13 @@
 """The port's own files: requests, undo, history and the locks, in one folder that all the processes of the app
 share. What cannot be read must never end up giving a permission."""
 
+import contextlib
 import os
 import secrets
 import stat
 import sys
 import time
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
@@ -72,15 +74,22 @@ else:
             return False
 
 
+_held: "weakref.WeakSet[Lock]" = weakref.WeakSet()
+
+
 class Lock:
     """Held until it is closed. An empty file of its own, because on Windows a locked file cannot be read."""
 
     def __init__(self, fd: int):
         self._fd: int | None = fd
+        _held.add(self)
 
-    def close(self) -> None:
+    def close(self, *, here: bool = False) -> None:
         fd, self._fd = self._fd, None
         if fd is not None:
+            if sys.platform != "win32" and not here:
+                # Not only closed: a process forked from this one could have it too.
+                fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
 
     def __enter__(self) -> "Lock":
@@ -89,6 +98,15 @@ class Lock:
     def __exit__(self, *_: object) -> None:
         self.close()
 
+
+def _after_fork() -> None:
+    """A fork gets a copy of each lock, and would hold it after this process ends."""
+    for lock in list(_held):
+        lock.close(here=True)
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
 
 # ---- files
 
@@ -111,29 +129,38 @@ def read(path: Path) -> bytes | None:
         return None
 
 
-def write_whole(path: Path, data: bytes, *, sure: bool = True, end: str = ".tmp", mode: int = 0o600) -> None:
+def write_whole(
+    path: Path, data: bytes, *, sure: bool = True, end: str = ".tmp", new: int = 0o600, mode: int | None = None
+) -> None:
     """Writes beside the file and puts it in its place, so a cut never leaves half a file. `sure` also waits for
-    the disk, in case the power goes."""
+    the disk, in case the power goes. `mode` is who can read it, if it was already there; if not, `new`."""
     beside = path.with_name(path.name + end)
-    fd = _insist(lambda: os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), mode))
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-        f.flush()
-        if sure:
-            os.fsync(f.fileno())
-    _insist(lambda: os.replace(beside, path))
+    fd = _insist(lambda: os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), new))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            if mode is not None and sys.platform != "win32":
+                os.fchmod(fd, mode)
+            f.write(data)
+            f.flush()
+            if sure:
+                os.fsync(f.fileno())
+        _insist(lambda: os.replace(beside, path))
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.remove(beside)
+        raise
 
 
 def write_theirs(path: Path, data: bytes) -> None:
     """The same for a file of the app: it can be a link to where it really is, and who can read it stays."""
     if path.is_symlink():
         path = Path(os.path.realpath(path))
-    mode = 0o666
+    mode = None
     try:
         mode = stat.S_IMODE(path.stat().st_mode)
     except FileNotFoundError:
         path.parent.mkdir(parents=True, exist_ok=True)
-    write_whole(path, data, end=".ia-port.tmp", mode=mode)
+    write_whole(path, data, end=".ia-port.tmp", new=0o666 if mode is None else 0o600, mode=mode)
 
 
 class Files:

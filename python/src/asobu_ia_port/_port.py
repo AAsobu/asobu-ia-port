@@ -498,6 +498,8 @@ class Port(Generic[T]):
                 after = before
                 if not job.outside:
                     after, fields = self._keep_it(job, gate, before, turn.data)
+                elif not _json.same(before, self._state.plain(turn.data)) and sys.stderr is not None:
+                    print(f"`{job.action}` is `outside`, so what it changed in the data was not saved.", file=sys.stderr)
                 turn.revision, error = self._revision(after), None
             except Fail as e:
                 error = e.code
@@ -510,6 +512,7 @@ class Port(Generic[T]):
                 gate.spend()
                 raise
             finally:
+                gate.over = True
                 try:
                     self._log(job, gate, fields, error)
                 except (OSError, Fail):
@@ -521,18 +524,14 @@ class Port(Generic[T]):
         with self._turn(job) as turn:
             if ask is not None:
                 # A copy: what it does to it does not count.
-                turn.gate.request(ask(self._state.load()))
+                turn.gate.request(ask(self._state.again(self._state.plain(turn.data))))
             value, turn.data = body(turn.data, turn.gate)
         return value, turn.revision, turn.warning
 
     def _keep_it(self, job: Job, gate: Gate, before: Any, data: T) -> tuple[Any, list[_diff.Field]]:
         """Checks and saves what the code left. Gives it as JSON, and which fields changed."""
-        try:
-            # As the next one will read it: what could not be read back is never written.
-            data = self._state.again(self._state.plain(data))
-        except ValueError as e:
-            raise Fail("cannot_save", f"This could not be read back, so it was not saved: {e}.") from None
-        after = self._state.plain(data)
+        # As the next one will read it: what could not be read back is never written.
+        data, after = self._state.settle(data)
         if _json.dumps(before) == _json.dumps(after):
             gate.spend()
             return after, []

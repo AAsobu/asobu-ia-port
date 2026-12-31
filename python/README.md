@@ -69,7 +69,7 @@ if __name__ == "__main__":
     port.run(show=lambda app: app.notes)
 ```
 
-- **Your data** is a dataclass, a `dict` or a `list`. `Saved` keeps it in one JSON file, which is created at the first change. If the file exists but cannot be understood, everything fails with `bad_file` and the file is left alone.
+- **Your data** is a dataclass, or a `dict` or a `list` of plain JSON. Say what is inside, as in `list[str]` or `list[Task]`: without that, something that would not come back the same is refused with `cannot_save`. `Saved` keeps it in one JSON file, which is created at the first change. If the file exists but cannot be understood, everything fails with `bad_file` and the file is left alone.
 - **`data_folder("notes")`** is the usual place for the data of an app, such as `%LOCALAPPDATA%\notes`. Use it or another full path: an assistant may start your app from any folder. The port keeps its own files beside yours, in `notes.ia-port`.
 - **Each action** is a normal function. Its docstring is what the assistant reads, and its annotations are what it can send.
 
@@ -120,8 +120,9 @@ An action gets your data first. Change it there, and return what the assistant s
 
 - **To refuse**, `raise Fail("no_such_note", "There is no note 7.")`. The assistant sees both, and nothing is saved.
 - **To say exactly what is asked**, give a function: `@port.ask(request=lambda app: Show(f"Remove {len(app.notes)} notes", app.notes))`. It can also take the arguments of the action, by their names. Leave secrets out of it.
-- **To ask only sometimes**, add a parameter `call: Call` to a `change`, and use `call.need_yes("Remove 12 notes")` before doing anything.
-- **For what is not in your data**, such as sending something or opening a program, use `outside=True`. There is no undo for it, so consider `ask`.
+- **To ask only sometimes**, add a parameter `call: Call` to a `change`, and use `call.need_yes("Remove 12 notes")` before doing anything, and before starting any thread.
+- **For what is not in your data**, such as sending something or opening a program, use `outside=True`. There is no undo for it, so consider `ask`. Your data is not saved in it: note there what was sent with another action.
+- **Actions in a class**: declare them from an object, `port.change(self.add)`.
 - **Secrets**: mark the argument, `Arg(secret=True)`, and the field that keeps it, `Port(..., secrets=["token"])`. Your own file still has it.
 
 ## The person's side
@@ -150,7 +151,7 @@ def tick():
 - **Accepting runs nothing**: the assistant has to call again. Requests and permissions end when the window closes, so keep it open.
 - A yes counts only after 0.8 seconds on the screen, so that a second click cannot accept something unread. `desk.can_accept(r.id)` says when.
 - `r.reason` and `r.asked_by` are the assistant's own words. Show them in quotes.
-- `desk.undo()`, `desk.changes()` and `desk.history()` are for the person too. What cannot be done raises `Fail`: show its `message`.
+- `desk.undo()`, `desk.changes()` and `desk.history()` are for the person too. What cannot be done raises `Fail`: show its `message`. `desk.read()` does too, if the file is damaged.
 
 If your app already has its own start, call `port.run_from_args()` before opening anything, and then `with port.desk() as desk:`.
 
@@ -162,8 +163,8 @@ If your app already has its own start, call `port.run_from_args()` before openin
 - **`pythonw` and windows without a console** work: put `pythonw.exe` in the command.
 - **PyInstaller**: the command is your `.exe` and the only argument is `mcp`. It also works with `--windowed`. Do not keep data beside `__file__`: with `--onefile` that folder is deleted at the end. `data_folder` is the same one before and after packing.
 - **Accents** go in and out well by MCP. On a command line they depend on the terminal, so the answers write them as `\u00e9`.
-- **Another way to keep your data**, such as a database: `State(load, save)`, with `folder=` for the port's files. `load` gives a new copy each time, and `save` keeps all or nothing.
-- **A new version of your app** that has fewer fields: `Saved(path, Notes, upgrade=...)` gets the old JSON and gives back the new one. New fields only need a default.
+- **Another way to keep your data**, such as a database: `Port("tasks", "1.0", State(load, save), folder=data_folder("tasks") / "port")`. `load` gives all your data and `save` keeps all of it, or nothing. If it is a list of objects, say it: `State(load, save, kind=list[Task])`.
+- **A new version of your app.** New fields only need a default. If you remove or change one, `Saved(path, Notes, upgrade=convert)` calls `convert` with the JSON of a file that does not fit any more, and it gives back one that does. If only the meaning of a value changes, give the field a new name.
 
 ## What it does not protect from
 

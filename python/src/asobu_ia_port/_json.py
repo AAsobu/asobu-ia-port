@@ -101,6 +101,31 @@ def _to(v: Any) -> Any:
     raise Fail("cannot_save", f"A `{type(v).__name__}` cannot be kept as JSON.")
 
 
+def lost(a: Any, b: Any, where: str = "") -> str | None:
+    """What of `a` did not come back in `b`, which is the same after going through JSON. None if all did."""
+    dot = f"{where}." if where else ""
+    if isinstance(a, dict) and isinstance(b, dict):
+        if any(k not in b for k in a):
+            return f"The keys of {_place(where)} are not texts, and its type does not say so"
+        return next((m for k, x in a.items() if (m := lost(x, b[k], f"{dot}{k}"))), None)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and (type(a) is type(b) or type(a) is tuple):
+        return next((m for i, (x, y) in enumerate(zip(a, b)) if (m := lost(x, y, f"{dot}{i}"))), None)
+    if type(a) is type(b):
+        if dataclasses.is_dataclass(a):
+            names = (f.name for f in dataclasses.fields(a))
+            return next((m for n in names if (m := lost(getattr(a, n), getattr(b, n), dot + n))), None)
+        if isinstance(a, (set, frozenset)):
+            return None if a == b else f"The type of {_place(where)} does not say what is inside"
+        return None
+    if type(b) in (str, int, float) and isinstance(a, (str, int, float)) and not isinstance(a, enum.Enum):
+        return None
+    return f"There is a `{type(a).__name__}` in {_place(where)}, and its type does not say so"
+
+
+def _place(where: str) -> str:
+    return f"`{where}`" if where else "the data"
+
+
 class Misfit(ValueError):
     """Says where, and never what: a value could be a secret."""
 
@@ -148,18 +173,23 @@ def from_json(kind: Any, v: Any, where: str = "") -> Any:
         if not isinstance(v, dict):
             raise bad("an object")
         if len(args) != 2:
-            return base(v) if base is not dict and not typing.is_typeddict(base) else v
+            return _build(base, v, where) if base is not dict and not typing.is_typeddict(base) else v
         items = {_key(args[0], k, where): from_json(args[1], x, f"{where}.{k}".lstrip(".")) for k, x in v.items()}
-        return base(items)
+        return _build(base, items, where)
     if issubclass(base, (list, tuple, set, frozenset)):
         if not isinstance(v, list):
             raise bad("a list")
+        if hasattr(base, "_fields"):
+            hints = typing.get_type_hints(base, include_extras=True)
+            if len(v) != len(base._fields):
+                raise bad(f"a list of {len(base._fields)}")
+            return base(*(from_json(hints.get(n, Any), x, f"{where}.{n}") for n, x in zip(base._fields, v)))
         if issubclass(base, tuple) and args and not (len(args) == 2 and args[1] is ...):
             if len(args) != len(v):
                 raise bad(f"a list of {len(args)}")
             return tuple(from_json(a, x, f"{where}.{i}") for i, (a, x) in enumerate(zip(args, v)))
         one = args[0] if args else Any
-        return base(from_json(one, x, f"{where}.{i}") for i, x in enumerate(v))
+        return _build(base, [from_json(one, x, f"{where}.{i}") for i, x in enumerate(v)], where)
     if base is bool:
         if not isinstance(v, bool):
             raise bad("true or false")
@@ -189,6 +219,13 @@ def from_json(kind: Any, v: Any, where: str = "") -> Any:
     except ValueError:
         raise bad(f"a text with a `{base.__name__}`") from None
     raise Misfit(f"`{where or 'the state'}` is a `{base.__name__}`, which cannot be read from JSON")
+
+
+def _build(kind: Any, v: Any, where: str) -> Any:
+    try:
+        return kind(v)
+    except TypeError:
+        raise Misfit(f"`{where or 'the state'}` is a `{kind.__name__}`, which cannot be read from JSON") from None
 
 
 def _key(kind: Any, k: str, where: str) -> Any:

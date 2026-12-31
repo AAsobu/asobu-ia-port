@@ -4,15 +4,16 @@ import datetime
 import enum
 import io
 import json
+import os
 import sqlite3
 import threading
 import time
 import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any, Literal, Optional
+from typing import Annotated, Any, Literal, NamedTuple, Optional
 
-from asobu_ia_port import Arg, Fail, Port, Saved, State, visible
+from asobu_ia_port import Arg, Call, Fail, Port, Saved, State, visible
 from asobu_ia_port import _json as js
 from common import Case
 
@@ -70,7 +71,7 @@ class Declaring(Case):
             """Does it.
 
             In two lines."""
-            app["got"] = [a, b, c, d, e, f, g, h, i]
+            app["got"] = [a, b, c, d, e, f.value, g, h, i]
 
         s = port.call("help")["data"]["actions"][0]
         self.assertEqual(s["help"], "Does it. In two lines.")
@@ -222,6 +223,188 @@ class Keeping(Case):
         self.assertEqual(self.ai("add", "--json", "-", input=b'{"text": "\xe9"}')["error"]["code"], "invalid_argument")
 
 
+@dataclass
+class Typed:
+    items: list[Item] = field(default_factory=list)
+    plain: list = field(default_factory=list)
+
+
+class Pair(NamedTuple):
+    a: int
+    b: Item
+
+
+class Traps(Case):
+    """Found by reviewers."""
+
+    def test_the_same_object_each_time(self):
+        first = {"notes": ["a", "b"]}
+        port = Port("x", "1", Saved(self.folder / "x.json", lambda: first))
+
+        @port.change
+        def keep(app, call: Call, n: int):
+            """x"""
+            del app["notes"][n:]
+            call.need_yes("Remove")
+
+        with port.desk():
+            for _ in range(2):
+                self.assertEqual(port.call("keep", {"n": 0})["error"]["code"], "needs_person")
+        self.assertEqual(first, {"notes": ["a", "b"]})
+
+    def test_asking_from_a_thread_or_late(self):
+        port, kept, seen = self.port(), [], []
+
+        def ask(call):
+            try:
+                call.need_yes("Really?")
+            except Fail as e:
+                seen.append(e.code)
+
+        @port.change
+        def later(app, call: Call):
+            """x"""
+            kept.append(call)
+
+        @port.change
+        def beside(app, call: Call):
+            """x"""
+            t = threading.Thread(target=ask, args=(call,))
+            t.start()
+            t.join()
+
+        with port.desk() as desk:
+            self.assertTrue(port.call("later")["ok"])
+            ask(kept[0])
+            self.assertEqual(port.call("beside")["error"]["code"], "invalid_setup")
+            self.assertEqual((seen, desk.requests()), (["invalid_setup"] * 2, []))
+
+    def test_types_that_would_be_lost(self):
+        port = Port("x", "1", Saved(self.folder / "x.json", Typed))
+
+        @port.change
+        def put(app, where: str):
+            """x"""
+            getattr(app, where).append(Item("a"))
+
+        self.assertTrue(port.call("put", {"where": "items"})["ok"])
+        v = port.call("put", {"where": "plain"})["error"]
+        self.assertEqual(v["code"], "cannot_save")
+        self.assertIn("`plain.0`", v["message"])
+        for first in (lambda: [Item("a")], lambda: {1: "a"}, lambda: {"a": {1}}):
+            with self.assertRaises(Fail):
+                Saved(self.folder / "y.json", first)
+        self.assertEqual(Saved(self.folder / "y.json", list[Item]).load(), [])
+        self.assertEqual(js.from_json(list[Pair], js.to_json([Pair(1, Item("x"))])), [Pair(1, Item("x"))])
+
+        class Other(list[int]):
+            def __init__(self, a, b): ...
+
+        with self.assertRaises(js.Misfit):
+            js.from_json(Other, [])
+
+    def test_a_list_of_objects_in_a_database(self):
+        kept = [Item("a")]
+
+        def save(items):
+            kept[:] = [Item(i.title) for i in items]
+
+        for kind, code in ((None, "cannot_save"), (list[Item], None)):
+            port = Port("x", "1", State(lambda: kept, save, kind=kind), folder=self.folder / "port")
+
+            @port.change
+            def add(app):
+                """x"""
+                app.append(Item("b"))
+
+            self.assertEqual(port.call("add").get("error", {}).get("code"), code)
+        self.assertEqual(kept, [Item("a"), Item("b")])
+
+    def test_an_upgrade_runs_once(self):
+        file = self.folder / "x.json"
+        file.write_text('{"items": [], "color": 1}')
+
+        def convert(old):
+            del old["color"]
+            return old
+
+        port = Port("x", "1", Saved(file, Typed, upgrade=convert))
+
+        @port.change
+        def add(app):
+            """x"""
+            app.items.append(Item("b"))
+
+        self.assertTrue(port.call("add")["ok"])
+        self.assertTrue(port.call("add")["ok"])
+        file.write_text('{"nothing": 1}')
+        v = port.call("add")["error"]
+        self.assertEqual(v["code"], "bad_file")
+        self.assertIn("KeyError", v["message"])
+
+    def test_a_file_that_was_read_only(self):
+        self.ai("add", "text=a")
+        file = self.folder / "notes.json"
+        file.chmod(0o444)
+        first = self.code("add", "text=b")
+        self.assertIn(first, ("io_error", None))
+        file.chmod(0o644)
+        self.assertEqual(self.code("add", "text=c"), None)
+        self.assertEqual([f.name for f in self.folder.glob("*.tmp")], [])
+
+    def test_a_terminal_with_few_letters(self):
+        keys, raw = Keyboard(), io.BytesIO()
+        out = io.TextIOWrapper(raw, encoding="cp1252", write_through=True)
+        with self.port().desk() as desk:
+            self.ai("add", "text=\U0001f642")
+            self.code("clear")
+            keys.type("quit\n")
+            desk.console(show=lambda app: app.notes, input=keys, output=out)
+        self.assertIn(b"\\U0001f642", raw.getvalue())
+
+    def test_mistakes_say_what(self):
+        port = Port("x", "1", Saved(self.folder / "x.json", dict))
+
+        class App:
+            def add(self, app, text: str):
+                """x"""
+
+        for f, more, said in (
+            (App.add, {}, "method"),
+            (lambda app, tags: None, {"help": "x"}, "good name"),
+        ):
+            with self.assertRaises(Fail) as e:
+                port.change(None, **more)(f)
+            self.assertIn(said if f is App.add else "", e.exception.message)
+        port.change(App().add)
+
+        def odd(app, tags: [str]):
+            """x"""
+
+        def go(app, id: int):
+            """x"""
+
+        for do, said in (
+            (lambda: port.change(odd), "`tags`"),
+            (lambda: port.ask(request=lambda app, idd: "x")(go), "`idd`"),
+        ):
+            with self.assertRaises(Fail) as e:
+                do()
+            self.assertIn(said, e.exception.message)
+
+    @unittest.skipUnless(hasattr(os, "fork"), "there is no fork here")
+    def test_a_fork_does_not_keep_the_window(self):
+        desk = self.port().desk()
+        pid = os.fork()
+        if pid == 0:
+            time.sleep(5)
+            os._exit(0)
+        desk.close()
+        self.port().desk().close()
+        os.kill(pid, 9)
+        os.waitpid(pid, 0)
+
+
 class Database(Case):
     def test_an_app_with_its_own(self):
         file = self.folder / "x.db"
@@ -327,7 +510,7 @@ class Console(Case):
         try:
             out.wait("> ")
             keys.type("add one\n")
-            out.wait("one\n> ")
+            out.wait("  one\n> ")
             bad = "x\n[9] accepted\x1b[2J"
             self.assertEqual(self.ai("--name", bad, "clear", f"reason={bad}")["error"]["code"], "needs_person")
             out.wait("[1] WAITING FOR YOU: clear")
