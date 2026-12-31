@@ -38,12 +38,17 @@ class Following(Case):
         port, other = self.app(status=lambda app: Status(app, "live", quiet=tick[0])), self.app()
         file, out = self.folder / "x.json", []
 
+        def until(*events):
+            end = time.monotonic() + 20
+            while [v["event"] for v in out if v["event"] != "alive"] != list(events) and time.monotonic() < end:
+                time.sleep(0.005)
+
         def happen():
             time.sleep(0.7)  # Silence: it says that it goes on.
             other.call("put", {"key": "a", "value": 1})
-            time.sleep(0.2)
+            until("start", "change")
             tick[0] = 7
-            time.sleep(0.5)
+            until("start", "change", "data")
             good = file.read_bytes()
             for data in (b"{", good):
                 (self.folder / "new").write_bytes(data)
@@ -53,7 +58,7 @@ class Following(Case):
                         break
                     except PermissionError:
                         time.sleep(0.001)
-                time.sleep(0.2)
+                until("start", "change", "data", "error", *["change"] * (data == good))
 
         t = threading.Thread(target=happen)
         t.start()
@@ -124,7 +129,10 @@ class Following(Case):
             out = []
             self.assertFalse(follow(self.app(), EVE, bad, out.append))
             self.assertEqual([(v["event"], v["error"]["code"]) for v in out], [("error", "invalid_argument")])
-        for wrong in ({"follow": Follow(check=0)}, {"unwatched": "percent"}):
+        out = []
+        self.assertTrue(follow(self.app(follow=Follow(check=0.02, longest=float("inf"))), EVE, {"seconds": 1}, out.append))
+        self.assertEqual([v["event"] for v in out], ["start", "end"])
+        for wrong in ({"follow": Follow(check=0)}, {"follow": Follow(check=float("nan"))}, {"unwatched": "percent"}):
             with self.assertRaises(Fail):
                 self.app(**wrong)
 
@@ -144,12 +152,15 @@ class Following(Case):
         self.assertNotIn("follow", port.call("help")["data"])
 
     def test_the_program(self):
-        p = self.start("ai", "--name", "eve", "follow", "seconds=2")
+        p = self.start("ai", "--name", "eve", "follow", "seconds=50")
         self.assertEqual(json.loads(p.stdout.readline())["event"], "start")
         self.assertTrue(self.ai("add", "text=a")["ok"])
-        lines = [json.loads(x) for x in p.communicate(timeout=30)[0].splitlines()]
-        self.assertEqual([v["event"] for v in lines], ["change", "end"])
-        self.assertEqual((lines[0]["data"]["data"], p.returncode), ({"notes": 1}, 0))
+        v = json.loads(p.stdout.readline())
+        self.assertEqual((v["event"], v["data"]["data"]), ("change", {"notes": 1}))
+        p.kill()
+        p = self.start("ai", "follow", "seconds=1")
+        lines = [json.loads(x)["event"] for x in p.communicate(timeout=30)[0].splitlines()]
+        self.assertEqual((lines, p.returncode), (["start", "end"], 0))
         v = self.ai("follow", "seconds=x")
         self.assertEqual((v["event"], v["error"]["code"]), ("error", "invalid_argument"))
 

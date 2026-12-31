@@ -36,6 +36,7 @@ def follow(port: "Port[Any]", who: "Caller", args: dict[str, Any], write: Callab
 
     try:
         end = time.monotonic() + _seconds(args, times.longest)
+        # Refused from the start, it does not go on in case that changes.
         port._admit(who, port._included["status"])
     except Exception as e:
         tell("error", port._failure("follow", e))
@@ -72,6 +73,7 @@ def follow(port: "Port[Any]", who: "Caller", args: dict[str, Any], write: Callab
 
 
 def _seconds(args: dict[str, Any], longest: float) -> float:
+    longest = min(longest, 1e9)
     most = max(1, int(longest))
     v = args.get("seconds", longest)
     if isinstance(v, str) and v.isascii() and v.isdigit() and len(v) < 10:

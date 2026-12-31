@@ -2,7 +2,7 @@
 
 import unittest
 
-from asobu_ia_port import Caller, Port, Saved
+from asobu_ia_port import Caller, Follow, Port, Saved
 from asobu_ia_port._follow import follow
 from asobu_ia_port._mcp import Session
 from common import Case
@@ -54,6 +54,24 @@ class Access(Case):
         # Not even for the boss.
         self.assertEqual(self.code(port, "boss", "print"), "person_only")
         self.assertEqual(self.code(port, "stranger", "nothing_like_it"), "unknown_action")
+
+    def test_limits_that_change_while_it_follows(self):
+        now, out = ["all"], []
+        port = self.app(access=lambda who: now[0], follow=Follow(check=0.02))
+
+        def write(v):
+            out.append(v)
+            now[0] = "nothing"
+            port._state.save(["private"], ["private"])
+
+        self.assertTrue(follow(port, Caller("eve", "cli"), {"seconds": 1}, write))
+        self.assertEqual([v["event"] for v in out], ["start", "error", "end"])
+        self.assertNotIn("private", str(out[1:]))
+
+    def test_an_app_that_changes_nothing(self):
+        port = Port("x", "1", Saved(self.folder / "x.json", list[str]), undo=0)
+        port.read("list", help="All.")(lambda app: app)
+        self.assertTrue(port.call("status")["data"]["can_now"]["change"])
 
     def test_it_says_nothing_about_the_arguments(self):
         port = self.app()

@@ -179,7 +179,7 @@ An assistant can already `wait` for a change. On the command line there is also 
 .venv\Scripts\python notes.py ai follow seconds=60
 ```
 
-`event` says what each line is: `start` and `change` come with what `status` answers, `error` when your data cannot be read, `alive` after a minute with no news, and `end`. You do not have to write anything for it. What it tells about your app is what you give in `status`:
+`event` says what each line is: `start`, `change` and `data` come with what `status` answers, `error` when your data cannot be read, `alive` after a minute with no news, and `end`. You do not have to write anything for it. What it tells about your app is what you give in `status`:
 
 ```python
 def status(app: Copies) -> Status:
@@ -188,7 +188,7 @@ def status(app: Copies) -> Status:
 port = Port(..., status=status, unwatched=["percent"])
 ```
 
-- **`quiet`** is for what moves all the time. It is told every 10 seconds at most, and it does not end a `wait`.
+- **`quiet`** is for what moves all the time. It is told every 10 seconds at most, in a line `data`, and it does not end a `wait`.
 - **`unwatched`** is the same for a field of your data, `percent` or `jobs.*.percent`. Without it, each step makes another `revision`, and what an assistant read is never good by the time it sends a change.
 - `follow=Follow(check=0.5)` changes the times, and `follow=None` takes away both `follow` and `wait`.
 
@@ -196,7 +196,7 @@ port = Port(..., status=status, unwatched=["percent"])
 
 ```python
 def limits(who: Caller):
-    if who.by == "Claude Code":
+    if who.by == "claude-code":
         return "all"
     return ["list", "add"]
 
@@ -205,7 +205,7 @@ port = Port(..., access=limits)
 
 It gives `"all"`, `"read"`, `"nothing"`, or a list with the names of some actions. `help`, `status` and `wait` do not have to be in it. An assistant that calls something else gets `not_allowed`. It only takes away: an `ask` still asks, and `person_only` stays for the person.
 
-`who.by` is the name that the assistant gave, or `(no name)`, and **nobody checks it**: an assistant can call itself anything. This keeps things tidy, and it does not protect. So give the least to a name you do not know, and keep `ask` for what matters. `who.via` is `mcp` or `cli`.
+`who.by` is the name that the assistant gave, or `(no name)`; to see how each one calls itself, let it do something and look at `by` in `desk.history()`. And **nobody checks it**: an assistant can call itself anything. This keeps things tidy, and it does not protect. So give the least to a name you do not know, and keep `ask` for what matters. `who.via` is `mcp` or `cli`.
 
 ### Data that is only in your window
 

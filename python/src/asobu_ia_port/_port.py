@@ -166,7 +166,7 @@ class Port(Generic[T]):
             raise Fail("invalid_setup", "Say in `folder` where the port can keep its own files.")
         if isinstance(secrets, str) or isinstance(unwatched, str):
             raise Fail("invalid_setup", "`secrets` and `unwatched` are lists.")
-        if follow is not None and min(dataclasses.astuple(follow)) <= 0:
+        if follow is not None and not all(t > 0 for t in dataclasses.astuple(follow)):
             raise Fail("invalid_setup", "The times of `follow` are more than 0.")
         if len(set(start_words)) != 2 or not all(_action.good_name(w) for w in start_words):
             raise Fail("invalid_setup", "`start_words` takes two different words.")
@@ -486,7 +486,8 @@ class Port(Generic[T]):
         why = None
         try:
             self._writable(who)
-            if not any(self._allowed(who, a) for a in self._all() if a.changes):
+            changing = [a for a in self._all() if a.changes]
+            if changing and not any(self._allowed(who, a) for a in changing):
                 raise Fail("not_allowed", "This app only lets you read.")
             if self._can_change is not None:
                 self._can_change(data)
@@ -580,6 +581,12 @@ class Port(Generic[T]):
 
     def _see(self, who: Caller) -> Look:
         """How things are for this assistant. What it asked itself is no news until it has an answer."""
+        # Each time: the limits can change while it waits, and the window looks at its own.
+        self._admit(who, self._included["status"])
+        with _told():
+            return self._seen(who)
+
+    def _seen(self, who: Caller) -> Look:
         if self._away:
             data, now_revision, now_mark, answered, pending = _mailbox.look(self, who)
             now_mark = _json.mark(self._files.key, data) if now_mark is None else now_mark

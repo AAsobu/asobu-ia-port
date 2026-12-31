@@ -66,6 +66,11 @@ def _to(v: Any) -> Any:
     if v is None or isinstance(v, bool):
         return v
     if isinstance(v, int):
+        try:
+            str(v)
+        except ValueError:
+            # Python writes up to 4300 digits.
+            raise Fail("cannot_save", "A number has too many digits to be kept.") from None
         return int(v)
     if isinstance(v, float):
         if not math.isfinite(v):

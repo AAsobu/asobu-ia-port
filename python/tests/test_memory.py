@@ -207,6 +207,19 @@ class InMemory(Case):
             # The window looks at it too: the other program could be an older one.
             self.assertEqual(self.port().call("add", {"item": "a"}, name="x")["error"]["code"], "not_allowed")
             self.assertEqual(self.port().call("add", {"item": "a"}, name="eve", read_only=True)["error"]["code"], "read_only_connection")
+        # Also when it waits or follows, which is not the same way in.
+        with self.window(self.port(access=lambda who: "nothing")):
+            for action, args in (("status", {}), ("wait", {"seconds": 1})):
+                self.assertEqual(self.port().call(action, args)["error"]["code"], "not_allowed")
+            out = []
+            follow(self.port(), Caller("eve", "cli"), {"seconds": 1}, out.append)
+            self.assertEqual([v["event"] for v in out], ["error", "end"])
+
+    def test_a_look_for_the_window_before(self):
+        with self.window() as desk:
+            desk._server.id = "0" * 32
+            desk._server.looked = float("inf")
+            self.assertEqual(self.port().call("wait", {"seconds": 1})["data"]["status"]["phase"], "closed")
 
     # ---- a window that is not there, hangs or is cut
 
@@ -293,6 +306,40 @@ class InMemory(Case):
             self.assertEqual(self.code(far, "add", item="a"), "ok")
             self.assertEqual(self.code(far, "crash"), "action_failed")
             self.assertEqual(far.call("show")["data"], ["a"])
+
+    def test_an_answer_that_cannot_be_written(self):
+        near, far = self.port(), self.port()
+        near.read("square", help="Too long.")(lambda app: 10**5000)
+        near.read("odd", help="Not JSON.")(lambda app: "x")
+        far.read("square", help="Too long.")(lambda app: 0)
+        far.read("odd", help="Not JSON.")(lambda app: 0)
+        real = near._answer
+
+        def answer(who, action, args):
+            return {"ok": True, "data": {1j}} if action == "odd" else real(who, action, args)
+
+        with self.window(near), mock.patch.object(near, "_answer", answer):
+            self.assertEqual(self.code(far, "square"), "cannot_save")
+            self.assertEqual(self.code(far, "odd"), "action_failed")
+            self.assertEqual(self.code(far, "show"), "ok")
+
+    def test_the_folder_of_calls_is_gone(self):
+        with self.port().desk() as desk:
+            (self.folder / "port/calls").rmdir()
+            self.assertEqual((desk.serve(), self.calls()), (0, []))
+
+    def test_closed_by_an_action(self):
+        near, far = self.port(), self.port()
+        desk, got = near.desk(), []
+        near.change("leave_it", help="Closes the window.")(lambda app: desk.close())
+        far.change("leave_it", help="Closes the window.")(lambda app: 0)
+        t = threading.Thread(target=lambda: got.append(self.code(far, "leave_it")))
+        t.start()
+        while t.is_alive():
+            desk.serve()
+        # Its answer was there or was not in time, but nothing stays.
+        self.assertIn(got[0], ("ok", "window_cut"))
+        self.assertEqual(self.calls(), [])
 
     def test_a_program_that_is_being_closed(self):
         near = self.port()
@@ -428,9 +475,8 @@ class InMemory(Case):
 
     def test_secrets(self):
         with self.port().desk():
-            # Nobody serves: if it were written, it would be there.
-            self.assertEqual(self.code(self.port(), "log_in", token=SECRET), "secret_not_carried")
-            self.assertNotIn(SECRET, self.written())
+            with mock.patch.object(_mailbox, "write_whole", side_effect=AssertionError("written")):
+                self.assertEqual(self.code(self.port(), "log_in", token=SECRET), "secret_not_carried")
         with self.window() as desk:
             self.assertEqual(self.code(self.port(secrets_in_calls=True), "log_in", token=SECRET), "ok")
             self.assertEqual(desk.read().token, SECRET)
@@ -562,6 +608,7 @@ class RealPrograms(Case):
         t = threading.Thread(target=lambda: got.append(tool(one, "slow", ms=20000)))
         t.start()
         while not list((self.folder / "port/calls").glob("*.taken")):
+            self.assertTrue(t.is_alive())
             time.sleep(0.005)
         window.kill()
         window.wait()
@@ -577,13 +624,16 @@ class RealPrograms(Case):
         self.assertTrue(tool(one, "add", item="a")["ok"])
 
     def test_an_assistant_that_is_cut(self):
-        window = self.start(app=WINDOW, env={"SLEEP": "1"})
+        window = self.start(app=WINDOW, env={"HUNG": "1"})
         self.assertEqual(window.stdout.readline().strip(), b"open")
         p = self.start("ai", "add", "item=a", app=WINDOW)
+        end = time.monotonic() + 60
         while not list((self.folder / "port/calls").glob("*.call")):
+            self.assertTrue(p.poll() is None and time.monotonic() < end)
             time.sleep(0.005)
         p.kill()
         p.wait()
+        (self.folder / "go").touch()
         # Nobody would know that it was done, so it is not.
         self.assertEqual(self.ai("show", app=WINDOW)["data"], [])
         self.assertEqual(list((self.folder / "port/calls").iterdir()), [])

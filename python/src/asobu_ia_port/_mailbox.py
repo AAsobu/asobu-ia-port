@@ -252,8 +252,15 @@ class Server:
             if start - self.looked > 1:
                 self.looked = start
                 box.keep_window(self.id)
+        try:
+            found = box.all()
+        except OSError:
+            # Next time. Somebody can have deleted the folder, which is usually empty.
+            with contextlib.suppress(OSError):
+                box.folder.mkdir(mode=0o700)
+            return 0
         calls = []
-        for id, end in box.all():
+        for id, end in found:
             if end == "call":
                 with contextlib.suppress(OSError):
                     calls.append((os.lstat(box.path(id, end)).st_mtime_ns, id))
@@ -286,8 +293,14 @@ class Server:
                 out = self._attend(id)
             finally:
                 # Also if the program is being closed in the middle.
-                self.late.append((id, _json.dumps(out).encode()))
+                self.late.append((id, _written(out)))
                 self._deliver(1)
+                if not self.open:
+                    # The action closed the window, or it was closed meanwhile. Nobody else will take this away.
+                    with contextlib.suppress(OSError):
+                        box.sweep(True)
+            if not self.open:
+                break
         return done
 
     def _attend(self, id: str) -> dict[str, Any]:
@@ -338,6 +351,17 @@ class Server:
         threading.Thread(target=watch, name="ia-port calls", daemon=True).start()
 
 
+def _written(out: dict[str, Any]) -> bytes:
+    """Whatever the answer has, there is one: without it the window would stop, and nobody would know what was done."""
+    from ._port import failed
+
+    try:
+        return _json.dumps(out).encode()
+    except (ValueError, TypeError, RecursionError):
+        why = "It was done, but its answer cannot be written. Look before repeating it, and tell the person."
+        return _json.dumps(failed(Fail("action_failed", why))).encode()
+
+
 # ---- the assistant's end
 
 
@@ -364,11 +388,12 @@ def look(port: "Port[Any]", who: "Caller") -> tuple[dict[str, Any], str | None, 
     and whether something of it waits. The mark is None if the window is closed."""
     try:
         v = _post(port, who, "look", "status", {})
+        # A window that has just opened can answer what was for the one before.
+        data, revision, _ = _open(v)
     except Fail as e:
         if e.code != "window_closed":
             raise
         return closed_status(port), None, None, [], False
-    data, revision, _ = _open(v)
     mark, answered = v.get("mark"), v.get("answered", [])
     if not isinstance(data, dict) or not isinstance(mark, str) or not isinstance(answered, list):
         raise _strange()
