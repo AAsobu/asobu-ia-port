@@ -1,0 +1,369 @@
+"""Declaring actions, keeping data, the console, and an app that keeps its data in its own way."""
+
+import datetime
+import enum
+import io
+import json
+import sqlite3
+import threading
+import time
+import unittest
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Annotated, Any, Literal, Optional
+
+from asobu_ia_port import Arg, Fail, Port, Saved, State, visible
+from asobu_ia_port import _json as js
+from common import Case
+
+
+class Color(enum.Enum):
+    RED = "red"
+    BLUE = "blue"
+
+
+@dataclass
+class Item:
+    title: str
+    due: datetime.date | None = None
+    tags: set[str] = field(default_factory=set)
+
+
+@dataclass
+class All:
+    items: list[Item] = field(default_factory=list)
+    by_id: dict[int, Item] = field(default_factory=dict)
+    color: Color = Color.RED
+    size: tuple[int, float] = (1, 2.0)
+    mode: Literal["a", 1] = "a"
+    more: Any = None
+    where: Path = Path("x")
+
+
+class Declaring(Case):
+    def new(self, first: Any = dict, **more) -> Port:
+        return Port("x", "1", Saved(self.folder / "x.json", first), **more)
+
+    def wrong(self, f) -> str:
+        with self.assertRaises(Fail) as e:
+            f()
+        self.assertEqual(e.exception.code, "invalid_setup")
+        return e.exception.message
+
+    def test_types(self):
+        port = self.new()
+
+        @port.change
+        def do(
+            app,
+            a: str,
+            b: int,
+            c: "float" = 1.5,
+            d: bool = False,
+            e: list[str] = [],
+            f: Color = Color.RED,
+            g: Optional[int] = None,
+            h: Annotated[str | None, Arg("Help.", max=3)] = None,
+            *,
+            i: Annotated[Literal["x", "y"], Arg(name="kind")] = "x",
+        ):
+            """Does it.
+
+            In two lines."""
+            app["got"] = [a, b, c, d, e, f, g, h, i]
+
+        s = port.call("help")["data"]["actions"][0]
+        self.assertEqual(s["help"], "Does it. In two lines.")
+        self.assertEqual(s["arguments"]["required"], ["a", "b"])
+        p = s["arguments"]["properties"]
+        self.assertEqual(p["f"], {"type": "string", "enum": ["red", "blue"]})
+        self.assertEqual(p["h"], {"type": "string", "maxLength": 3, "description": "Help."})
+        self.assertEqual(p["kind"], {"type": "string", "enum": ["x", "y"]})
+        self.assertEqual((p["c"]["type"], p["d"]["type"], p["g"]["type"]), ("number", "boolean", "integer"))
+        self.assertTrue(port.call("do", {"a": "é", "b": 2, "f": "blue", "kind": "y", "g": None})["ok"])
+        self.assertEqual(json.loads((self.folder / "x.json").read_bytes())["got"][4:6], [[], "blue"])
+        for bad in ({"b": True}, {"b": 1.0}, {"b": "1"}, {"c": True}, {"d": 1}, {"e": "x"}, {"h": "long"}, {"f": "RED"}):
+            v = port.call("do", {"a": "", "b": 1} | bad)
+            self.assertEqual(v["error"]["code"], "invalid_argument", bad)
+
+    def test_mistakes(self):
+        port = self.new()
+
+        def no_help(app): ...
+
+        def no_data():
+            """x"""
+
+        def no_type(app, a):
+            """x"""
+
+        def bad_type(app, a: dict):
+            """x"""
+
+        def unknown(app, a: "Nothing"):  # noqa: F821
+            """x"""
+
+        def taken(app, revision: str):
+            """x"""
+
+        def many(app, *a: str):
+            """x"""
+
+        def none_fit(app, a: Annotated[int, Arg(min=2, max=1)]):
+            """x"""
+
+        async def later(app):
+            """x"""
+
+        for f in (no_help, no_data, no_type, bad_type, unknown, taken, many, none_fit, later):
+            self.wrong(lambda: port.change(f))
+
+        @port.read
+        def ok(app):
+            """x"""
+
+        self.wrong(lambda: port.read(ok))
+        self.wrong(lambda: port.read("help")(ok))
+        self.wrong(lambda: port.read("with space")(ok))
+        self.wrong(lambda: self.new(secrets="token"))
+        self.wrong(lambda: Port("x", "1", State(dict, print)))
+        self.wrong(lambda: self.new(lambda: {"a": object()}))
+
+    def test_a_mistake_of_the_app_is_an_answer(self):
+        def broken(_):
+            raise ValueError("secret")
+
+        for more in ({"can_change": broken}, {"check": broken}):
+            port = self.new(**more)
+
+            @port.change
+            def do(app):
+                """x"""
+                app["a"] = 1
+
+            v = port.call("do")
+            self.assertEqual(v["error"]["code"], "action_failed")
+            self.assertNotIn("secret", json.dumps(v))
+            self.assertFalse((self.folder / "x.json").exists())
+
+    def test_reading_changes_nothing(self):
+        port = self.new()
+
+        @port.read
+        def look(app):
+            """x"""
+            app["a"] = 1
+
+        first = port.call("look")
+        self.assertEqual(first, port.call("look"))
+        self.assertFalse((self.folder / "x.json").exists())
+
+    def test_what_cannot_be_kept(self):
+        port = self.new()
+        bad = [float("nan"), "\ud800", object(), {1: 2, "1": 3}]
+
+        @port.change
+        def put(app, n: int):
+            """x"""
+            app["a"] = bad[n]
+
+        @port.change
+        def give(app):
+            """x"""
+            app["a"] = 1
+            return {"a": object()}
+
+        for n in range(len(bad)):
+            self.assertEqual(port.call("put", {"n": n})["error"]["code"], "cannot_save")
+        self.assertFalse(port.call("give")["ok"])
+        self.assertFalse((self.folder / "x.json").exists())
+
+
+class Keeping(Case):
+    def test_there_and_back(self):
+        day = datetime.date(2030, 1, 2)
+        all = All([Item("a", day, {"y", "x"})], {3: Item("b")}, Color.BLUE, (1, 2.5), 1, {"n": [None, 1.0]}, Path("a/b"))
+        plain = js.to_json(all)
+        self.assertEqual(js.from_json(All, js.loads(js.dumps(plain))), all)
+        self.assertEqual(plain["items"][0], {"title": "a", "due": "2030-01-02", "tags": ["x", "y"]})
+
+    def test_what_does_not_fit(self):
+        for bad in (
+            [], {"items": {}}, {"items": [{}]}, {"items": [{"title": 1}]}, {"by_id": {"01": {"title": "a"}}},
+            {"color": "green"}, {"size": [1]}, {"size": [True, 1]}, {"mode": True}, {"other": 1},
+            {"items": [{"title": "a", "due": "soon"}]},
+        ):  # fmt: skip
+            with self.assertRaises(js.Misfit, msg=bad):
+                js.from_json(All, bad)
+
+    def test_json(self):
+        for bad in ("NaN", "[Infinity]", "1e999", '"\\ud800"', "[" * 100_000, "", "{'a': 1}", b"\xff", "9" * 5000):
+            with self.assertRaises(ValueError, msg=bad[:20]):
+                js.loads(bad)
+        self.assertFalse(js.same(1, True))
+        self.assertFalse(js.same([1], [1.0]))
+        self.assertTrue(js.same({"a": 1, "b": 2}, {"b": 2, "a": 1}))
+
+    def test_a_new_version_of_the_app(self):
+        file = self.folder / "x.json"
+        file.write_text('{"items": [], "old": 1}')
+        with self.assertRaises(Fail) as e:
+            Saved(file, All).load()
+        self.assertIn("`old`", e.exception.message)
+        saved = Saved(file, All, upgrade=lambda v: {k: x for k, x in v.items() if k != "old"})
+        self.assertEqual(saved.load(), All())
+
+    def test_letters(self):
+        self.assertEqual(visible("a\u202eb\nc\x1b[2J"), "a\\u{202e}b\\u{a}c\\u{1b}[2J")
+        self.ai("add", "text=ñ你 é")
+        self.assertIn("ñ你 é", (self.folder / "notes.json").read_text("utf-8"))
+        v = self.ai("add", "--json", "-", input="\ufeff{\"text\": \"é\"}".encode())
+        self.assertTrue(v["ok"])
+        self.assertEqual(self.ai("add", "--json", "-", input=b'{"text": "\xe9"}')["error"]["code"], "invalid_argument")
+
+
+class Database(Case):
+    def test_an_app_with_its_own(self):
+        file = self.folder / "x.db"
+
+        def do(sql, *values):
+            with sqlite3.connect(file) as db:
+                out = db.execute(sql, *values).fetchall()
+            db.close()
+            return out
+
+        do("create table notes (text)")
+
+        def save(notes):
+            db = sqlite3.connect(file)
+            with db:
+                db.execute("delete from notes")
+                db.executemany("insert into notes values (?)", [(n,) for n in notes])
+            db.close()
+
+        state = State(lambda: [t for (t,) in do("select text from notes")], save)
+        port = Port("x", "1", state, folder=self.folder / "port")
+
+        @port.change
+        def add(app: list, text: str):
+            """x"""
+            app.append(text)
+
+        self.assertTrue(port.call("add", {"text": "a"})["ok"])
+        self.assertTrue(port.call("add", {"text": "b"})["ok"])
+        self.assertEqual(do("select text from notes"), [("a",), ("b",)])
+        with port.desk() as desk:
+            self.assertEqual(desk.undo(), [])
+            self.assertEqual(desk.read(), ["a"])
+        do("drop table notes")
+        self.assertEqual(port.call("add", {"text": "a"})["error"]["code"], "action_failed")
+
+
+class Desk(Case):
+    def test_the_person_changes_and_undoes(self):
+        with self.port().desk() as desk:
+            self.assertTrue(desk.changed())
+            self.assertFalse(desk.changed())
+            with desk.change("add") as app:
+                app.notes.append("mine")
+            self.assertTrue(desk.changed())
+            with self.assertRaises(ZeroDivisionError), desk.change("add") as app:
+                app.notes.append("never")
+                1 / 0
+            self.assertEqual(desk.read().notes, ["mine"])
+            # An assistant does not undo what the person did.
+            self.assertEqual(self.code("undo"), "nothing_to_undo")
+            self.ai("add", "text=its")
+            self.assertEqual([c.by for c in desk.changes()], ["person", "(no name)"])
+            desk.undo()
+            desk.undo()
+            self.assertEqual(desk.read().notes, [])
+            h = desk.history()
+            self.assertEqual([x.error for x in h], [None, "action_failed", "nothing_to_undo", None, None, None])
+
+
+class Keyboard(io.TextIOBase):
+    def __init__(self):
+        self.lines, self.more = [], threading.Condition()
+
+    def type(self, line):
+        with self.more:
+            self.lines.append(line)
+            self.more.notify()
+
+    def readline(self, *_):
+        with self.more:
+            while not self.lines:
+                self.more.wait()
+            return self.lines.pop(0)
+
+
+class Screen(io.StringIO):
+    def wait(self, text, times=1):
+        end = time.monotonic() + 20
+        while self.getvalue().count(text) < times:
+            if time.monotonic() > end:
+                raise AssertionError(f"never: {text}\n{self.getvalue()}")
+            time.sleep(0.01)
+
+
+class Console(Case):
+    def test_a_person_at_it(self):
+        self.setup = {"time_to_read": 0.1}
+        port, keys, out = self.port(), Keyboard(), Screen()
+
+        def add(desk, text):
+            with desk.change("add") as app:
+                app.notes.append(text)
+
+        def person():
+            with port.desk() as desk:
+                desk.console(show=lambda app: app.notes, commands={"add": add}, input=keys, output=out)
+
+        t = threading.Thread(target=person)
+        t.start()
+        try:
+            out.wait("> ")
+            keys.type("add one\n")
+            out.wait("one\n> ")
+            bad = "x\n[9] accepted\x1b[2J"
+            self.assertEqual(self.ai("--name", bad, "clear", f"reason={bad}")["error"]["code"], "needs_person")
+            out.wait("[1] WAITING FOR YOU: clear")
+            out.wait("yes | no")
+            self.assertNotIn("\x1b", out.getvalue())
+            self.assertNotIn("\n[9]", out.getvalue())
+            time.sleep(0.2)
+            keys.type("yes\n")
+            out.wait("[1] accepted: clear")
+            self.assertTrue(self.ai("clear", f"reason={bad}")["ok"])
+            keys.type("undo\n")
+            out.wait("Undone: clear, by")
+            self.code("send")
+            self.code("private")
+            out.wait("yes NUMBER | no NUMBER")
+            keys.type("yes\n")
+            out.wait("has just changed")
+            keys.type("yes\n")
+            out.wait("Say which one")
+            keys.type("never 2\n")
+            out.wait("never asked again: send")
+            self.assertEqual(self.code("send"), "rejected_by_person")
+            keys.type("allow 4\n")
+            keys.type("nonsense\n")
+            out.wait("There is no such command")
+            self.assertEqual(self.code("send"), "needs_person")
+        finally:
+            keys.type("quit\n")
+            t.join(20)
+        self.assertFalse(t.is_alive())
+
+    def test_a_program_is_not_the_person(self):
+        p = self.start()
+        out, errors = p.communicate(b"yes\n", 30)
+        self.assertEqual((out, p.returncode), (b"", 1))
+        self.assertIn(b"`ai` or `mcp`", errors)
+        self.assertNotIn(b"Traceback", errors)
+
+
+if __name__ == "__main__":
+    unittest.main()
