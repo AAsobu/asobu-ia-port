@@ -1,0 +1,183 @@
+# Asobu IA-Port for Python
+
+Let a person's AI assistant use your desktop app, under rules your app enforces.
+
+It is for programs that a person opens on their own computer: a window, a tool in a terminal, a packed `.exe`. **It is not for web pages or servers**: the person who gives permission is the one sitting in front of the program.
+
+You say what an assistant may do. The port adds a command line and a local MCP server, and takes care of:
+
+- **Permissions**: each action is free to use, needs the person's yes, or is only for the person.
+- **Not overwriting** what the person changed meanwhile.
+- **Undo**, field by field, without touching anything newer.
+- **History**, for your window to show.
+
+It is written in Python only, with nothing else to install. There is no network code: the assistant starts your own program a second time. It works with any assistant that can run a command or speak MCP. Needs Python 3.11.
+
+This is version 0.1, younger than [the one for Rust](https://github.com/AAsobu/asobu-ia-port). See [what it does not have yet](#what-it-does-not-have-yet).
+
+## Your app in 10 minutes
+
+**1. Install it.** Download the `.whl` from the [releases](https://github.com/AAsobu/asobu-ia-port/releases) into the folder of your app. In a terminal there:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python -m pip install asobu_ia_port-0.1.0-py3-none-any.whl
+```
+
+On Linux and macOS, it is `python3 -m venv .venv` and `.venv/bin/python`.
+
+**2. Write it.** This is a whole app, `notes.py`:
+
+```python
+"""Short notes. You use it in this console, and an assistant can use it too."""
+
+from dataclasses import dataclass, field
+from typing import Annotated
+
+from asobu_ia_port import Arg, Port, Saved, data_folder
+
+
+@dataclass
+class Notes:
+    notes: list[str] = field(default_factory=list)
+
+
+port = Port("notes", "1.0", Saved(data_folder("notes") / "notes.json", Notes), guide="Short notes, in order.")
+
+
+@port.read("list")
+def all_notes(app: Notes):
+    """All the notes."""
+    return {"notes": app.notes}
+
+
+@port.change
+def add(app: Notes, text: Annotated[str, Arg(max=500)]):
+    """Adds a note at the end."""
+    app.notes.append(text)
+
+
+@port.ask
+def clear(app: Notes):
+    """Removes every note."""
+    app.notes.clear()
+
+
+port.person_only("print", "Prints the notes. In the File menu.")
+
+if __name__ == "__main__":
+    port.run(show=lambda app: app.notes)
+```
+
+- **Your data** is a dataclass, a `dict` or a `list`. `Saved` keeps it in one JSON file, which is created at the first change. If the file exists but cannot be understood, everything fails with `bad_file` and the file is left alone.
+- **`data_folder("notes")`** is the usual place for the data of an app, such as `%LOCALAPPDATA%\notes`. Use it or another full path: an assistant may start your app from any folder. The port keeps its own files beside yours, in `notes.ia-port`.
+- **Each action** is a normal function. Its docstring is what the assistant reads, and its annotations are what it can send.
+
+**3. Try it.**
+
+```powershell
+.venv\Scripts\python notes.py ai add text="Buy milk"
+.venv\Scripts\python notes.py ai list
+```
+
+To see a permission, run `.venv\Scripts\python notes.py` in another terminal: that is the person's side. Call `ai clear`, answer `yes` there, and call it again.
+
+Every answer is one line of JSON: `{"ok": true, "data": ..., "revision": ...}` or `{"ok": false, "error": {"code": ..., "message": ...}}`. `ai help` tells an assistant all it needs. Windows PowerShell 5 takes away the quotes inside an argument, so text with quotes goes in like this:
+
+```powershell
+'{"text": "Read \"Dune\""}' | .venv\Scripts\python notes.py ai add --json -
+```
+
+**4. Connect an assistant.** Its MCP settings take a command and its arguments. Use full paths, and the Python of your virtual environment: with it there is nothing to activate.
+
+```json
+{
+  "command": "C:\\path\\to\\your\\app\\.venv\\Scripts\\python.exe",
+  "args": ["C:\\path\\to\\your\\app\\notes.py", "mcp"]
+}
+```
+
+Add `"--read-only"` at the end for a connection that can never change anything.
+
+## The four kinds of action
+
+| | What happens |
+|---|---|
+| `@port.read` | Runs. It gets a copy, so it cannot change your data by accident |
+| `@port.change` | Runs, is saved, and can be undone |
+| `@port.ask` | Does nothing until the person accepts. Then the assistant calls again and it runs once. The yes is only for that action, those arguments and what was shown |
+| `port.person_only(name, help)` | Never runs. The assistant is told to tell the person, so say where it is in your app |
+
+An action gets your data first. Change it there, and return what the assistant should know, or nothing. The port adds `help`, `status`, `requests`, `changes`, `undo` and `wait`.
+
+| Annotation | The assistant sends |
+|---|---|
+| `str`, `int`, `float`, `bool` | That |
+| `list[str]` | Several texts |
+| `Literal["first", "last"]`, or an `Enum` of texts | One of them |
+| `int = 1`, `str \| None = None` | It can be left out |
+| `Annotated[str, Arg(max=500)]` | With limits (`min`, `max`), a description (`help`), or `secret=True` |
+
+- **To refuse**, `raise Fail("no_such_note", "There is no note 7.")`. The assistant sees both, and nothing is saved.
+- **To say exactly what is asked**, give a function: `@port.ask(request=lambda app: Show(f"Remove {len(app.notes)} notes", app.notes))`. It can also take the arguments of the action, by their names. Leave secrets out of it.
+- **To ask only sometimes**, add a parameter `call: Call` to a `change`, and use `call.need_yes("Remove 12 notes")` before doing anything.
+- **For what is not in your data**, such as sending something or opening a program, use `outside=True`. There is no undo for it, so consider `ask`.
+- **Secrets**: mark the argument, `Arg(secret=True)`, and the field that keeps it, `Port(..., secrets=["token"])`. Your own file still has it.
+
+## The person's side
+
+**In a terminal**, `port.run()` is enough. `show` says what to print of your data, and `commands={"add": add_mine}` adds yours: each one gets the desk and what was typed after it.
+
+**With a window**, give a function: `port.run(window)`. It gets the `desk`, and the program ends when it does. [`examples/window.py`](https://github.com/AAsobu/asobu-ia-port/blob/main/python/examples/window.py) is this app with tkinter; its class `Requests` can go into any tkinter window. No threads are needed, and no `asyncio`: look a few times each second, with `after` or the timer that your library has.
+
+```python
+def tick():
+    root.after(200, tick)
+    if desk.changed():
+        draw(desk.read())          # an assistant may have changed it
+    for r in desk.requests():      # only while they can be seen
+        ...                        # r.text whole, and then the buttons:
+                                   # desk.accept(r.id), desk.reject(r.id), desk.block(r.action)
+```
+
+- **Save only like this**, and make the changes inside. It reads your data again first, so you and an assistant do not overwrite each other:
+
+  ```python
+  with desk.change("add") as app:
+      app.notes.append(text)
+  ```
+
+- **Accepting runs nothing**: the assistant has to call again. Requests and permissions end when the window closes, so keep it open.
+- A yes counts only after 0.8 seconds on the screen, so that a second click cannot accept something unread. `desk.can_accept(r.id)` says when.
+- `r.reason` and `r.asked_by` are the assistant's own words. Show them in quotes.
+- `desk.undo()`, `desk.changes()` and `desk.history()` are for the person too. What cannot be done raises `Fail`: show its `message`.
+
+If your app already has its own start, call `port.run_from_args()` before opening anything, and then `with port.desk() as desk:`.
+
+## Things of Python
+
+- **`print` is safe** once `Port(...)` exists. When an assistant started the program, what your app prints, and what the programs it starts print, goes to the error output. So create the port before importing what prints as it loads.
+- **`input` finds nothing** then: there is nobody at that keyboard. Ask with `@port.ask`.
+- **Keep the start light.** By command line, each call starts your app again. Import what is heavy inside the function that uses it, or connect by MCP, which starts it once.
+- **`pythonw` and windows without a console** work: put `pythonw.exe` in the command.
+- **PyInstaller**: the command is your `.exe` and the only argument is `mcp`. It also works with `--windowed`. Do not keep data beside `__file__`: with `--onefile` that folder is deleted at the end. `data_folder` is the same one before and after packing.
+- **Accents** go in and out well by MCP. On a command line they depend on the terminal, so the answers write them as `\u00e9`.
+- **Another way to keep your data**, such as a database: `State(load, save)`, with `folder=` for the port's files. `load` gives a new copy each time, and `save` keeps all or nothing.
+- **A new version of your app** that has fewer fields: `Saved(path, Notes, upgrade=...)` gets the old JSON and gives back the new one. New fields only need a default.
+
+## What it does not protect from
+
+- **Another program running as the same user.** It can read your files, or answer in the person's place.
+- **An assistant lying about its name.**
+- **What your own actions do and return.** An action that returns a secret gives it away.
+- **Old values on disk.** Undo keeps them, except the ones marked as secret.
+
+## What it does not have yet
+
+These are in the version for Rust: answering in the assistant's own chat, data only in memory, limits for each assistant, the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
+
+MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools. Made for Windows, Linux and macOS. **So far it was tested only on Windows.** While it is 0.x, names can change.
+
+## License
+
+MIT. See [LICENSE](https://github.com/AAsobu/asobu-ia-port/blob/main/LICENSE).

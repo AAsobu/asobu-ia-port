@@ -255,7 +255,7 @@ class Secrets(Case):
         self.assertIn(secret, (self.folder / "notes.json").read_text())
 
     def test_also_in_a_field_that_nobody_marked(self):
-        app = self.folder / "copy.py"
+        app = self.folder / "other.py"
         app.write_text(
             "import os, sys\nsys.path.insert(0, os.environ['SRC'])\n"
             "from typing import Annotated\nfrom asobu_ia_port import Arg, Port, Saved\n"
