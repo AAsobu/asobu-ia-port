@@ -3,7 +3,7 @@ also the older ones, which start with a greeting. It only carries calls: the rul
 
 from typing import TYPE_CHECKING, Any
 
-from . import _json
+from . import _chat, _json
 from ._io import Pipes
 from ._port import Caller
 from ._text import clip
@@ -29,6 +29,7 @@ class Session:
     def __init__(self, port: "Port[Any]", read_only: bool = False):
         self.port, self.read_only = port, read_only or port._read_only
         self.greeted, self.name = False, ""
+        self.chat = _chat.Chat(port._lasts)
 
     def handle(self, message: str | bytes) -> str | None:
         """Answers one message, with one line of ASCII. None if it takes no answer."""
@@ -99,11 +100,11 @@ class Session:
                 raise Wrong(-32602, "There is only one page.")
             out = {"tools": self._tools()}
         elif method == "tools/call":
-            out = self._tool(p, name)
+            out = self._tool(p, name, modern and _chat.able(meta[META + "clientCapabilities"]))
         else:
             raise Wrong(-32601, "Unknown method.")
         if modern:
-            out["resultType"] = "complete"
+            out.setdefault("resultType", "complete")
             if method != "tools/call":
                 out |= {"ttlMs": 60_000, "cacheScope": "private"}
         return out
@@ -127,7 +128,7 @@ class Session:
             out.append({"name": a.name, "description": help, "inputSchema": a.schema(), "annotations": hints})
         return out
 
-    def _tool(self, p: dict[str, Any], client: str) -> dict[str, Any]:
+    def _tool(self, p: dict[str, Any], client: str, able: bool) -> dict[str, Any]:
         name, args = p.get("name"), p.get("arguments")
         if not isinstance(name, str):
             raise Wrong(-32602, "`name` is missing.")
@@ -136,7 +137,10 @@ class Session:
         if not isinstance(args, dict):
             raise Wrong(-32602, "`arguments` has to be an object.")
         known = name in self.port._actions or name in self.port._included
-        out = self.port._answer(Caller(client or "(no name)", "mcp", self.read_only), name, args)
+        asking = self.chat.call(able, name, args, p) if self.port._yes_in_chat and not self.read_only else None
+        out = self.port._answer(Caller(client or "(no name)", "mcp", self.read_only, asking), name, args)
+        if asking is not None and (question := self.chat.ask(asking, name, args, out)) is not None:
+            return question
         if not known:
             raise Wrong(-32602, out["error"]["message"])
         text = {"type": "text", "text": _json.dumps(out, ascii=False)}

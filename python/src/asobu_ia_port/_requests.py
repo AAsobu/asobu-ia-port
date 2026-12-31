@@ -5,12 +5,15 @@ import dataclasses
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from . import _json
 from ._fail import Fail
 from ._files import Files, random_id
 from ._text import clip, visible
+
+if TYPE_CHECKING:
+    from ._chat import Asking
 
 Answer = Literal["pending", "accepted", "rejected"]
 ASKED = (
@@ -34,6 +37,8 @@ class Show:
 
     summary: str
     details: Any = None
+    only_in_app: bool = False
+    """Never ask this in the chat, only in the app's own window or console. It only matters with `yes_in_chat`."""
 
 
 @dataclasses.dataclass
@@ -184,9 +189,14 @@ class Gate:
     """Spend a yes as soon as it is used: what follows cannot be taken back."""
     mark: Callable[[], str | None]
     """How things are now for this assistant, to wait from here."""
+    app: str
+    chat: "Asking | None" = None
+    """If this call can ask in the chat when no window is open."""
     used: list[str] = dataclasses.field(default_factory=list)
     allowed: bool = False
     """The person said yes to something in this call."""
+    yes_in: str | None = None
+    """Where the last yes came from: `app` or `chat`."""
     refused: Fail | None = None
     over: bool = False
     thread: int = dataclasses.field(default_factory=threading.get_ident)
@@ -207,14 +217,25 @@ class Gate:
         if self.at_once and self.allowed:
             # The first yes is already spent, so a second question could never be answered in time.
             raise Fail("invalid_setup", "An action outside the state can ask only once. Put everything in one.")
-        if not self.files.window_open():
+        # Without a window, the only other place to ask is the chat.
+        in_chat = not self.files.window_open()
+        if in_chat and (self.chat is None or show.only_in_app):
             raise Fail(
                 "window_closed",
                 "Nothing was done. Only the person can allow this, and the app's window is closed. Ask them to open "
                 "it, and call again.",
             )
         details = _json.to_json(show.details)
-        mark = _json.mark(self.files.key, [self.action, self.args, show.summary, details])
+        new = Request(
+            random_id(), self.action, show.summary, details, self.shown, clip(self.reason, 200), self.by, "pending",
+            time.time(), self.via, "", _says=says,
+        )  # fmt: skip
+        if in_chat:
+            assert self.chat is not None
+            self.chat.request(self.app, self.args, new)
+            self.allowed, self.yes_in = True, "chat"
+            return
+        new._mark = mark = _json.mark(self.files.key, [self.action, self.args, show.summary, details])
         found = tidy(self.files, self.lasts)
         # Before any yes: this no is the last word.
         if any(r._is_block() and r.action == self.action for r in found):
@@ -227,7 +248,7 @@ class Gate:
             if r.answer == "rejected":
                 raise Fail("rejected_by_person", NOT_TAKEN)
             if r.answer == "accepted":
-                self.allowed = True
+                self.allowed, self.yes_in = True, "app"
                 if r.id not in self.used:
                     self.used.append(r.id)
                     if self.at_once:
@@ -240,12 +261,7 @@ class Gate:
             raise self._asked()
         if sum(r.answer == "pending" for r in found) >= self.max_requests:
             raise Fail("too_many_requests", "Too many things are already waiting for the person.")
-        found.append(
-            Request(
-                random_id(), self.action, show.summary, details, self.shown, clip(self.reason, 200), self.by,
-                "pending", time.time(), self.via, mark, _says=says,
-            )
-        )  # fmt: skip
+        found.append(new)
         self.files.save_requests(found)
         raise self._asked()
 

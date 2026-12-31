@@ -47,6 +47,8 @@ class HistoryEntry:
     allowed: bool
     """The person said yes to it."""
     error: str | None
+    yes_in: str | None = None
+    """Where they said it: `app` or `chat`."""
 
 
 class Desk(Generic[T]):
@@ -202,9 +204,11 @@ class Desk(Generic[T]):
 
     def history(self, most: int = 100) -> list[HistoryEntry]:
         """The last changes, oldest first."""
-        names = [f.name for f in dataclasses.fields(HistoryEntry)]
+        names = {f.name: f.default for f in dataclasses.fields(HistoryEntry)}
+        needed = [n for n, default in names.items() if default is dataclasses.MISSING]
         found = self._port._files.history(most)
-        return [HistoryEntry(**{n: e[n] for n in names}) for e in found if all(n in e for n in names)]
+        # One of an older version does not say where.
+        return [HistoryEntry(**{n: e[n] for n in names if n in e}) for e in found if all(n in e for n in needed)]
 
     def changed(self) -> bool:
         """Whether anything may have changed since the last time you asked, so that you draw again. It is cheap, so ask

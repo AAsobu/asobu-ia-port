@@ -45,13 +45,13 @@ class Call:
     """The name the assistant gave. Nobody checked it."""
     _gate: Gate | None = None
 
-    def need_yes(self, summary: str, details: Any = None) -> None:
+    def need_yes(self, summary: str, details: Any = None, *, only_in_app: bool = False) -> None:
         """From here on it needs the person: for an action that only asks sometimes. If they have not said yes to
         exactly this, it stops your code here and nothing is saved. So call it before doing anything outside the
-        state. Leave secrets out."""
+        state. Leave secrets out. The rest is as in `Show`."""
         if self._gate is None:
             raise Fail("invalid_setup", "An action that only reads does not ask.")
-        self._gate.request(Show(summary, details))
+        self._gate.request(Show(summary, details, only_in_app))
 
 
 @dataclasses.dataclass

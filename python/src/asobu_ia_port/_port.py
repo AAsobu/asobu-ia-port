@@ -22,6 +22,7 @@ from ._text import clip, visible
 from ._undo import Undo
 
 if TYPE_CHECKING:
+    from ._chat import Asking
     from ._console import Command
     from ._desk import Desk
 
@@ -41,6 +42,8 @@ class Caller:
     by: str
     via: str
     read_only: bool = False
+    chat: "Asking | None" = dataclasses.field(default=None, repr=False, compare=False)
+    """If this call can ask in the chat."""
 
 
 @dataclasses.dataclass
@@ -58,6 +61,7 @@ class Job:
     revision: Any = None
     undoing: Undo | None = None
     """This is an undo, of this one."""
+    chat: "Asking | None" = None
 
 
 @dataclasses.dataclass
@@ -86,6 +90,7 @@ class Port(Generic[T]):
     - `read_only`: assistants change nothing. `revision_needed`: they have to say what they last read.
     - `undo`: how many changes can be undone. `max_requests`: how many can wait for the person at once.
     - `permission_lasts`: seconds that a yes is good for. `yes_after`: seconds on the screen before a yes counts.
+    - `yes_in_chat`: with no window open, ask in the chat of the assistant. Read in the guide who gives that yes.
     - `start_words`: the first argument with which an assistant starts your program.
     """
 
@@ -107,6 +112,7 @@ class Port(Generic[T]):
         max_requests: int = 10,
         permission_lasts: float = 600,
         yes_after: float = 0.8,
+        yes_in_chat: bool = False,
         start_words: tuple[str, str] = ("ai", "mcp"),
     ):
         where = folder if folder is not None else state.folder
@@ -121,7 +127,7 @@ class Port(Generic[T]):
         self._secrets, self._can_change, self._check = list(secrets), can_change, check
         self._read_only, self._needed, self._keep = read_only, revision_needed, max(0, undo)
         self._max_requests, self._lasts, self._yes_after = max_requests, permission_lasts, yes_after
-        self._words = start_words
+        self._yes_in_chat, self._words = yes_in_chat, start_words
         self._included = {a.name: a for a in _included(self._keep > 0)}
         self._included_params()
         self._actions: dict[str, Action] = {}
@@ -329,7 +335,7 @@ class Port(Generic[T]):
     def _job(self, who: Caller, a: Action, args: dict[str, Any]) -> Job:
         args = dict(args)
         revision, reason = args.pop("revision", None), args.pop("reason", "")
-        return Job(a.name, who.by, who.via, False, a.outside, args, a.shown(args), reason, revision)
+        return Job(a.name, who.by, who.via, False, a.outside, args, a.shown(args), reason, revision, chat=who.chat)
 
     def _own(self, a: Action, data: T, args: dict[str, Any], call: Call) -> Any:
         """The app's own code."""
@@ -412,6 +418,9 @@ class Port(Generic[T]):
 
     def _help(self) -> dict[str, Any]:
         ai = self._words[0]
+        in_chat = (
+            " If your program asks them in the chat instead, that same call already brings the final answer: do not repeat it."
+        )
         return {
             "app": {"name": self.name, "version": self.version},
             "guide": self.guide,
@@ -419,7 +428,7 @@ class Port(Generic[T]):
                 "read": "Changes nothing.",
                 "change": "Done at once.",
                 "ask": "The first call only asks the person. Once they accept in the app's own window or console, call "
-                "again with the same arguments.",
+                "again with the same arguments." + in_chat * self._yes_in_chat,
                 "person_only": PERSON_ONLY,
             },
             "rules": [
@@ -498,7 +507,7 @@ class Port(Generic[T]):
                 )
             gate = Gate(
                 self._files, self._lasts, self._max_requests, job.action, job.args, job.shown, job.reason, job.by, job.via,
-                job.outside, lambda: self._mark_now(job),
+                job.outside, lambda: self._mark_now(job), self.name, job.chat,
             )  # fmt: skip
             turn = Turn(data, gate)
             fields: list[_diff.Field] = []
@@ -581,6 +590,8 @@ class Port(Generic[T]):
     def _log(self, job: Job, gate: Gate, fields: list[_diff.Field], error: str | None) -> None:
         entry: dict[str, Any] = {"at": time.time(), "by": job.by, "via": job.via, "person": job.person}
         entry |= {"action": job.action, "fields": [f.name for f in fields], "allowed": gate.allowed, "error": error}
+        if gate.yes_in is not None:
+            entry["yes_in"] = gate.yes_in
         self._files.log(entry)
 
     def _undo(self, job: Job, id: str | None) -> tuple[list[str], str, str | None]:

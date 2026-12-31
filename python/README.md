@@ -155,6 +155,22 @@ def tick():
 
 If your app already has its own start, call `port.run_from_args()` before opening anything, and then `with port.desk() as desk:`.
 
+## Only if you need it
+
+### A yes in the chat
+
+For an app whose window is often closed, or that has none:
+
+```python
+port = Port(..., yes_in_chat=True)
+```
+
+Your actions stay as they are. When one needs a yes and no window or console of your app is open, the assistant's program shows the question in the chat, with a box. Only sending it ticked is a yes, and it is good for that one call. With a window open, it is asked only there.
+
+**Who gives that yes** is whatever the program that started your app says. A normal chat asks the person. But another program, also an assistant with a command line, can start your app and answer yes itself, and some chats can be set up to answer alone. It avoids mistakes; it does not protect. So it is off unless you turn it on. For what cannot be taken back, use `person_only`, or `Show(..., only_in_app=True)`, which is never asked in the chat.
+
+It needs MCP 2026-07-28 and a program that can show forms. With another one the assistant gets `cannot_ask`, and the person can open your app and answer there. [What each answer does](https://github.com/AAsobu/asobu-ia-port/blob/main/docs/chat.md) is the same as in the version for Rust.
+
 ## Things of Python
 
 - **`print` is safe** once `Port(...)` exists. When an assistant started the program, what your app prints, and what the programs it starts print, goes to the error output. So create the port before importing what prints as it loads.
@@ -175,7 +191,7 @@ If your app already has its own start, call `port.run_from_args()` before openin
 
 ## What it does not have yet
 
-These are in the version for Rust: answering in the assistant's own chat, data only in memory, limits for each assistant, the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
+These are in the version for Rust: data only in memory, limits for each assistant, the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
 
 MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a tkinter window and a real assistant: Claude Code, over MCP. While it is 0.x, names can change.
 

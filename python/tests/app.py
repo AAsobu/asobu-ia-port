@@ -22,8 +22,6 @@ Token = Annotated[str, Arg(secret=True)]
 
 def make(folder: Path, setup: dict) -> Port[Notes]:
     setup = dict(setup)
-    # The chat is not in this version, so this changes nothing here.
-    setup.pop("yes_in_chat", None)
     setup.pop("notes", None)
     working = setup.pop("working", False)
 
@@ -102,7 +100,7 @@ def make(folder: Path, setup: dict) -> Port[Notes]:
         """Keeps it."""
         app.token = token
 
-    @port.ask(request=every_note)
+    @port.ask(request=lambda app: Show(f"Remove {len(app.notes)} notes", app.notes, only_in_app=True))
     def private(app: Notes):
         """Removes every note."""
         app.notes.clear()

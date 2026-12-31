@@ -11,8 +11,7 @@ from asobu_ia_port._json import same
 from common import Case, Talk
 
 CASES = Path(__file__).parents[2] / "conformance"
-HAS = {"command_line", "mcp", "undo", "requests", "wait", "never", "old_mcp"}
-NOT_YET = {"chat": "asking the person inside the chat is not in this version"}
+HAS = {"command_line", "mcp", "undo", "requests", "wait", "never", "chat", "old_mcp"}
 KINDS = {"text": str, "number": (int, float), "bool": bool, "list": list, "object": dict}
 MISSING = object()
 
@@ -89,10 +88,8 @@ class Conformance(Case):
         for case in map(Keys, cases):
             about = case.pop("name")
             parts = {*needs, *case.pop("needs", [])}
-            assert parts <= HAS | set(NOT_YET), f"unknown part: {parts}"
+            assert parts <= HAS, f"unknown part: {parts}"
             with self.subTest(f"{name}: {about}"):
-                if missing := parts - HAS:
-                    self.skipTest("; ".join(NOT_YET[m] for m in missing))
                 Case.setUp(self)
                 try:
                     self.run_case(case)
