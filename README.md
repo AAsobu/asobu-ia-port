@@ -72,7 +72,7 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 
 - **Your file.** `notes.json` is created at the first change, as indented JSON. If it exists but cannot be understood, `open` fails and the file is left alone.
 - **The port's folder.** `notes.ia-port` has the port's own files. The port creates it, and the folders above it.
-- **Use full paths for both.** An assistant may start your app from any folder, and a relative path would give it another, empty state. On Windows, write them with an `r` in front: `r"C:\Users\you\Documents\notes.json"`.
+- **Use full paths for both.** An assistant may start your app from any folder, and a relative path would give it another, empty state. On Windows, write them with an `r` in front: `r"C:\Users\you\Documents\notes.json"`. **There, do not keep data in `AppData`**: some assistants' programs get another one from Windows, so the person and the assistant would see different data, and requests would never reach the person.
 
 **3. Try it**, from the `notes` folder:
 

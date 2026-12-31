@@ -18,6 +18,8 @@ pub struct Request {
     pub(crate) details: Value,
     pub(crate) topic: Option<String>,
     pub(crate) in_app: bool,
+    /// All that is in the details, in sentences, to show these instead.
+    pub(crate) says: Vec<String>,
 }
 impl Request {
     /// One sentence: what will happen if they accept.
@@ -27,6 +29,7 @@ impl Request {
             details: Value::Null,
             topic: None,
             in_app: false,
+            says: Vec::new(),
         }
     }
     /// Never ask this in the chat, only in the app's own window or console. It only matters with
@@ -81,6 +84,8 @@ pub struct RequestInfo {
     pub summary: String,
     /// What it would affect.
     pub details: Value,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    says: Vec<String>,
     /// The arguments. The secret ones say `(hidden)`.
     pub args: Map<String, Value>,
     /// Why, in the assistant's words. Show it as a quote: nobody checked it. Invisible characters are
@@ -122,6 +127,8 @@ struct RequestFile {
     topic: Option<String>,
     summary: String,
     details: Value,
+    #[serde(default)]
+    says: Vec<String>,
     args: Map<String, Value>,
     reason: String,
     by: String,
@@ -196,15 +203,25 @@ impl RequestInfo {
     /// details and the arguments. Characters that could hide or reorder the text are written out,
     /// like `\\u{202e}`.
     pub fn text(&self) -> String {
-        text(&self.summary, &self.details, &self.args)
+        text(&self.summary, &self.details, &self.says, &self.args)
     }
 }
 /// See [`RequestInfo::text`].
-pub(crate) fn text(summary: &str, details: &Value, args: &Map<String, Value>) -> String {
+pub(crate) fn text(
+    summary: &str,
+    details: &Value,
+    says: &[String],
+    args: &Map<String, Value>,
+) -> String {
     let mut out = util::visible(summary);
     // One line for each thing, always as JSON: a text with a line break inside cannot pass for
     // another line.
     match details {
+        _ if !says.is_empty() => {
+            for line in says {
+                out += &format!("\n- {}", util::visible(line));
+            }
+        }
         Value::Null => {}
         Value::Array(l) => {
             for v in l {
@@ -324,6 +341,7 @@ pub(crate) fn block(
         topic,
         summary: "The person does not want to be asked about this.".into(),
         details: Value::Null,
+        says: Vec::new(),
         args: Map::new(),
         reason: String::new(),
         by: String::new(),
@@ -456,6 +474,7 @@ impl Gate<'_> {
                 && r.action == self.action
                 && r.summary == q.summary
                 && r.details == q.details
+                && r.says == q.says
                 && r.args == *self.shown
         };
         if let Some(p) = list.iter().position(|r| same(&r)) {
@@ -489,6 +508,7 @@ impl Gate<'_> {
             topic: q.topic,
             summary: q.summary,
             details: q.details,
+            says: q.says,
             args: self.shown.clone(),
             reason: util::clip(self.reason, self.options.max_reason),
             by: self.by.into(),

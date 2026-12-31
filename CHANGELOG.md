@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0.1 - not published yet
+
+- `wait` with an older `since` no longer ends because of the request that this assistant made itself. The person's answer, a change by others and a window that was opened again still end it.
+- `needs_person` says from which `mark` to wait, so an answer that comes first is not missed.
+- When an assistant asks to undo something, the person reads sentences: what comes back, what goes away and what changes. Before, it was JSON with internal names. It also says which secret fields stay as they are.
+- The guide says not to keep data in `AppData` on Windows: some assistants' programs get another one.
+
 ## 1.0.0 - 2026-12-30
 
 The first version.

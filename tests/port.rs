@@ -1554,7 +1554,10 @@ fn undo_shows_what_it_means_and_asks_only_for_what_can_be_done() {
         q.details["fields"],
         json!([{"field": "active", "now": "fast", "back_to": "slow"}])
     );
-    assert!(!q.text().contains(SECRET));
+    assert_eq!(
+        q.text(),
+        "Undo `use`\n- `active` goes back to \"slow\". It is now \"fast\"\n- The app adds: [9,5]"
+    );
     desk.accept(&q.id).unwrap();
 
     // The same name means something else now, so that yes is not good for it.
@@ -2971,7 +2974,14 @@ fn wait_tells_an_answer_to_a_request_of_the_app_given_before() {
 fn who_needs_the_person_is_told_to_wait() {
     let r = Rig::new("told_to_wait");
     let mut a = r.app();
-    let renamed = || options().words([("wait", "hold"), ("seconds", "secs"), ("answered", "said")]);
+    let renamed = || {
+        options().words([
+            ("wait", "hold"),
+            ("seconds", "secs"),
+            ("since", "from"),
+            ("answered", "said"),
+        ])
+    };
     let p = r.port_with(renamed());
     let desk = p.desk().unwrap();
     let call = |p: &Port<App>, a: &mut App, waits: bool, name: &str, v: Value| {
@@ -2989,10 +2999,21 @@ fn who_needs_the_person_is_told_to_wait() {
         text(asobu_ia_port::serde_json::from_slice(&out).unwrap())
     };
     let told =
-        "call `hold` with `secs` 50, twice at most. Only if `said` has their yes, call this again";
+        "\", twice at most. Only if `said` has their yes, call this again with the same arguments.";
     let mcp = text(call(&p, &mut a, true, "fire", json!({})));
-    assert!(mcp.contains(told), "{mcp}");
-    assert_eq!(by_line(&mut a), mcp);
+    for said in [mcp.clone(), by_line(&mut a)] {
+        assert!(
+            said.contains("call `hold` with `secs` 50 and `from` \"") && said.contains(told),
+            "{said}"
+        );
+    }
+    // From there, its own request does not end the wait.
+    let mark = mcp.split('"').nth(1).unwrap();
+    let v = call(&p, &mut a, true, "hold", json!({"secs": 1, "from": mark}));
+    assert_eq!(
+        (&v["data"]["changed"], &v["data"]["mark"]),
+        (&json!(false), &json!(mark))
+    );
     // The words of before, if it would answer at once or is not there.
     let before = text(call(&p, &mut a, false, "fire", json!({})));
     assert!(before.contains("once they have accepted") && !before.contains("hold"));
@@ -3030,6 +3051,20 @@ fn who_needs_the_person_is_told_to_wait() {
     let v = call(&p, &mut a, true, "hold", json!({"secs": 1}));
     assert!(start.elapsed() >= Duration::from_secs(1), "{v}");
     assert_eq!(call(&p, &mut a, true, "fire", json!({}))["ok"], true);
+}
+
+/// What was asked in a window ends with it, and another one can open before anybody looks.
+#[test]
+fn who_waits_learns_that_the_request_is_gone() {
+    let r = Rig::new("wait_gone");
+    let (p, mut a) = (r.port(), r.app());
+    let desk = p.desk().unwrap();
+    assert_eq!(code(&p, &mut a, "fire", json!({})), "needs_person");
+    let mark = wait(&p, &mut a, json!({"seconds": 1}))["mark"].take();
+    drop(desk);
+    let _desk = p.desk().unwrap();
+    let v = wait(&p, &mut a, json!({"seconds": 1, "since": mark}));
+    assert_eq!((&v["changed"], v.get("message")), (&json!(true), None));
 }
 
 #[test]

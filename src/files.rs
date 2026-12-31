@@ -350,7 +350,13 @@ impl Files {
         {
             return Err(e);
         }
-        self.save_requests(&[])
+        self.save_requests(&[])?;
+        // Who waits for one of them has to know that it is gone.
+        Ok(self.stamp("opened")?)
+    }
+    /// Another text each time that a window opens.
+    pub fn opened(&self) -> Option<String> {
+        util::read_text(&self.dir.join("opened")).ok()?
     }
     /// Every field that was ever changed with a permission. Undo looks here, because its own list
     /// forgets. An empty path stands for all of them: too many to list, or a list that was lost or cannot be read.

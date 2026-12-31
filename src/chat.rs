@@ -199,7 +199,7 @@ impl Asking {
         // last and quoted.
         let mut message = format!(
             "The app `{app}` asks before doing `{action}`: {}",
-            requests::text(&q.summary, &q.details, shown)
+            requests::text(&q.summary, &q.details, &q.says, shown)
         );
         let reason = util::clip(reason, options.max_reason);
         if !reason.is_empty() {

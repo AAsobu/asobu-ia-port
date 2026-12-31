@@ -2,7 +2,7 @@
 //! again. Both look at the status every so often. They wait without the lock of the state, so they stop nobody.
 
 use crate::{
-    Answer, Caller, Connection, Fail, Options, Port, State,
+    Answer, Caller, Connection, Fail, Options, Port, RequestInfo, State,
     action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
@@ -18,8 +18,9 @@ use std::{
 
 /// What was answered to one caller, and whether something of theirs still waits for the person.
 type Mine = (Value, bool);
-/// The answers of the person, the last change that was saved, and what is about one caller.
-type Around = (Vec<Value>, Option<String>, Mine);
+/// What was asked and answered that is news for one caller and which window is open, the last change that was
+/// saved, and what is about that caller.
+type Around = (Value, Option<String>, Mine);
 
 /// What `status` said at one moment.
 pub(crate) struct Look {
@@ -83,10 +84,14 @@ impl<S: State + 'static> Inner<S> {
             around = now;
             done = self.dispatch(app, who, a, Map::new(), None)?;
         }
-        let (answers, last_change, mine) = around;
+        let (news, last_change, mine) = around;
         let mut still = done.data.clone();
         if let Some(m) = still.as_object_mut() {
             m.remove(self.quiet_key());
+            // It counts what this caller asks too. The news have what others do.
+            if !matches!(a.run, Run::Read(_)) {
+                m.remove(self.options.word("waiting_for_person"));
+            }
         }
         let revision = done.revision.clone().or_else(|| {
             // Not offered to the assistant, but it still tells one state from another.
@@ -94,26 +99,35 @@ impl<S: State + 'static> Inner<S> {
                 .map(|r| r.json())
                 .or_else(|| last_change.map(Value::from))
         });
-        let mark = util::mark(self.files.key(), &json!([still, revision, answers]));
+        let mark = util::mark(self.files.key(), &json!([still, revision, news]));
         Ok(Look::new(done, mark, mine, self.quiet_key()))
     }
 
     /// What can change without this process doing anything: the answers of the person, and the last
     /// change that was saved. The number waiting is not enough: one can be answered while another
-    /// arrives.
+    /// arrives. What this caller asked is no news for it until it has an answer.
     fn around(&self, who: &Caller) -> Result<Around, Fail> {
         let l = requests::valid(&self.files, &self.options)?;
-        let answers = l.iter().map(|r| json!([r.id, r.answer])).collect();
+        let own = |r: &RequestInfo| r.is_by(who.shown(), &who.via);
+        let news: Vec<Value> = l
+            .iter()
+            .filter(|r| r.answer != Answer::Pending || !own(r))
+            .map(|r| json!([r.id, r.answer]))
+            .collect();
         let (waiting, said): (Vec<_>, Vec<_>) = l
             .iter()
-            .filter(|r| r.is_by(who.shown(), &who.via))
+            .filter(|r| own(r))
             .partition(|r| r.answer == Answer::Pending);
         let answered = said
             .iter()
             .map(|r| json!({"id": r.id, "action": r.action, "answer": r.answer}))
             .collect();
         let mine = (answered, !waiting.is_empty());
-        Ok((answers, self.files.last_change(), mine))
+        Ok((
+            json!([news, self.files.opened()]),
+            self.files.last_change(),
+            mine,
+        ))
     }
 
     /// How things are, for a later `wait`.

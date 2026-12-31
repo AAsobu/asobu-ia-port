@@ -181,6 +181,72 @@ pub fn related(a: &[String], b: &[String]) -> bool {
     a.iter().zip(b).all(|(x, y)| x == y)
 }
 
+/// The name of a field in a sentence for the person. An assistant can choose a key, so one that is not a
+/// plain word goes as JSON: it cannot look like the rest of the sentence.
+fn shown(path: &[String]) -> String {
+    let plain =
+        |k: &String| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || "_-".contains(c));
+    if path.is_empty() {
+        "all the data".into()
+    } else if path.iter().all(plain) {
+        format!("`{}`", path.join("."))
+    } else {
+        let l: Vec<String> = path
+            .iter()
+            .map(|k| Value::from(k.as_str()).to_string())
+            .collect();
+        l.join(".")
+    }
+}
+
+/// What `more` has besides all of `less`, in the same order. `None` if it is not like that.
+fn extra<'a>(more: &'a [Value], less: &[Value]) -> Option<Vec<&'a Value>> {
+    let mut less = less.iter().peekable();
+    let out = more
+        .iter()
+        .filter(|v| less.next_if_eq(v).is_none())
+        .collect();
+    less.peek().is_none().then_some(out)
+}
+
+/// What putting it back does, in sentences for the person, with nothing left out.
+pub fn back(f: &Field) -> Vec<String> {
+    let name = shown(&f.path);
+    if f.secret {
+        return vec![format!(
+            "{name} stays as it is: it is secret, and its old value was not kept"
+        )];
+    }
+    let (old, new) = match (&f.before, &f.after) {
+        (Some(old), Some(new)) => (old, new),
+        (None, Some(new)) => return vec![format!("{name} goes away. It is now {new}")],
+        (Some(old), None) => return vec![format!("{name} comes back: {old}")],
+        (None, None) => return Vec::new(),
+    };
+    if let (Value::Array(old), Value::Array(new)) = (old, new) {
+        let each = |what: &str, l: Vec<&Value>| {
+            l.iter()
+                .map(|v| format!("{what} {name}: {v}"))
+                .collect::<Vec<_>>()
+        };
+        if let Some(l) = extra(old, new) {
+            return each("Comes back to", l);
+        }
+        if let Some(l) = extra(new, old) {
+            return each("Goes away from", l);
+        }
+        if old.len() == new.len() {
+            let pairs = old.iter().zip(new).enumerate().filter(|(_, (a, b))| a != b);
+            return pairs
+                .map(|(i, (a, b))| {
+                    format!("Number {} of {name} goes back to {a}. It is now {b}", i + 1)
+                })
+                .collect();
+        }
+    }
+    vec![format!("{name} goes back to {old}. It is now {new}")]
+}
+
 fn at<'a>(v: &'a Value, path: &[String]) -> Option<&'a Value> {
     path.iter().try_fold(v, |v, k| v.get(k))
 }
@@ -219,6 +285,71 @@ pub fn revert(v: &Value, fields: &[Field]) -> Result<Value, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn says_what_goes_back() {
+        let one = |path: &[&str], before: Option<Value>, after: Option<Value>| {
+            back(&Field {
+                path: path.iter().map(|k| k.to_string()).collect(),
+                before,
+                after,
+                secret: false,
+            })
+        };
+        let (a, b, c) = (json!({"t": "a"}), json!({"t": "b"}), json!({"t": "c"}));
+        for (old, new, said) in [
+            (
+                json!([a, b]),
+                json!([]),
+                vec![
+                    r#"Comes back to `x`: {"t":"a"}"#,
+                    r#"Comes back to `x`: {"t":"b"}"#,
+                ],
+            ),
+            (
+                json!([a]),
+                json!([a, b, b]),
+                vec![r#"Goes away from `x`: {"t":"b"}"#; 2],
+            ),
+            (
+                json!([a, b]),
+                json!([a, c]),
+                vec![r#"Number 2 of `x` goes back to {"t":"b"}. It is now {"t":"c"}"#],
+            ),
+            (
+                json!([1, 2]),
+                json!([2, 3, 1]),
+                vec!["`x` goes back to [1,2]. It is now [2,3,1]"],
+            ),
+            (
+                json!("ñ"),
+                json!(1),
+                vec![r#"`x` goes back to "ñ". It is now 1"#],
+            ),
+        ] {
+            assert_eq!(one(&["x"], Some(old), Some(new)), said);
+        }
+        assert_eq!(
+            one(&["x"], Some(json!(true)), None),
+            ["`x` comes back: true"]
+        );
+        // A key chosen by an assistant cannot pass for the sentence.
+        for (path, name) in [
+            (&[][..], "all the data"),
+            (&["notes", "año-1"], "`notes.año-1`"),
+            (
+                &["x` goes away. It is now 1"],
+                r#""x` goes away. It is now 1""#,
+            ),
+            (&["a.b", "c\" d\n"], r#""a.b"."c\" d\n""#),
+            (&[""], r#""""#),
+        ] {
+            assert_eq!(
+                one(path, None, Some(json!(2))),
+                [format!("{name} goes away. It is now 2")]
+            );
+        }
+    }
 
     #[test]
     fn takes_fields_out() {

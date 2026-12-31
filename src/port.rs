@@ -352,7 +352,7 @@ pub(crate) struct Outcome<R> {
 impl<S: State + 'static> Inner<S> {
     /// Told only to call again later, an assistant ends its turn, and nobody sees the yes. So where `wait`
     /// can wait, it is told to. Not for ever: each time costs it something.
-    fn to_wait(&self, app: &S, who: &Caller, e: Fail) -> Fail {
+    fn to_wait(&self, app: &mut S, who: &Caller, e: Fail) -> Fail {
         let wait = |a: &Action<S>| matches!(a.run, Run::Builtin(Builtin::Wait));
         let window = S::in_memory() && !self.away(app);
         // An action of the app can say the same code in its own words.
@@ -360,10 +360,16 @@ impl<S: State + 'static> Inner<S> {
             return e;
         }
         let word = |w| self.options.word(w);
+        // With an older mark, it would come back at once to tell what the assistant itself did since then. If
+        // there is an answer already, `wait` without a mark tells it.
+        let since = match self.look(app, who) {
+            Ok(l) if l.pending => format!(" and `{}` \"{}\"", word("since"), l.mark),
+            _ => String::new(),
+        };
         Fail::new(
             e.code,
             format!(
-                "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and then call `{}` with `{}` {WAIT_MAX}, twice at most. Only if `{}` has their yes, call this again with the same arguments. After a no, do not. If there is no answer, stop and ask them to tell you once they have answered.",
+                "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and then call `{}` with `{}` {WAIT_MAX}{since}, twice at most. Only if `{}` has their yes, call this again with the same arguments. After a no, do not. If there is no answer, stop and ask them to tell you once they have answered.",
                 word("wait"),
                 word("seconds"),
                 word("answered")
@@ -941,9 +947,15 @@ impl<S: State + 'static> Inner<S> {
                     if !means.is_null() {
                         details["means"] = means;
                     }
-                    let q = Request::new(format!("Undo `{}`", list[p].action))
+                    let mut says: Vec<String> =
+                        open.iter().chain(&secret).flat_map(diff::back).collect();
+                    if let Some(means) = details.get("means") {
+                        says.push(format!("The app adds: {means}"));
+                    }
+                    let mut q = Request::new(format!("Undo `{}`", list[p].action))
                         .topic(&list[p].action)
                         .details(details);
+                    q.says = says;
                     call.need_yes(q)?;
                 }
                 if let Some(c) = chosen {
