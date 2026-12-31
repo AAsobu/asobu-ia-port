@@ -1,6 +1,10 @@
 # Asobu IA-Port
 
-Let a person's AI assistant use your app, under rules your app enforces. This is the Rust version, the first one. Versions for other popular languages are planned. ("IA" is "AI" in Spanish.) Short guides: [Español](docs/es.md) · [简体中文](docs/zh.md).
+Let a person's AI assistant use your app, under rules your app enforces.
+
+![A drawing: an assistant adds a note to an app by itself. To remove all the notes, it has to wait until the person accepts in the app.](https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/demo.gif)
+
+This is the Rust version, the first one: [crates.io](https://crates.io/crates/asobu-ia-port) · [API](https://docs.rs/asobu-ia-port) · [releases](https://github.com/AAsobu/asobu-ia-port/releases). Versions for other popular languages are planned. ("IA" is "AI" in Spanish.) Short guides: [Español](docs/es.md) · [简体中文](docs/zh.md).
 
 You say what an assistant may do. The port adds a command line and a local MCP server, and takes care of:
 
@@ -9,9 +13,7 @@ You say what an assistant may do. The port adds a command line and a local MCP s
 - **Undo**, field by field, without touching anything newer.
 - **History** and an **activity list**, for your window to show.
 
-There is no network code and no helper program: the assistant starts your own executable a second time. It works with any assistant that can run a command or speak MCP.
-
-This page is all that a simple app needs. The pages in `docs/` are for programmers who want more. If your data exists only while your window is open, read [this](docs/memory.md) too. If your app already saves, checks and undoes by itself, [this](docs/own-rules.md) says what to turn off.
+There is no network code and no helper program: the assistant starts your own executable a second time. It works with any assistant that can run a command or speak MCP. This page is all that a simple app needs. The pages in `docs/` are for programmers who want more. If your data exists only while your window is open, read [this](docs/memory.md) too. If your app already saves, checks and undoes by itself, [this](docs/own-rules.md) says what to turn off.
 
 ## Your app in 15 minutes
 
@@ -77,13 +79,11 @@ cargo run -- ai list
 
 To see a permission, run `cargo run` in another terminal: that is the person's side. Call `cargo run -- ai clear`, answer `yes` there, and call it again.
 
-`--text "Buy milk"` also works. Apart from what cargo says, every answer is one line of JSON: `{"ok":true,"data":...,"revision":...}` or `{"ok":false,"error":{"code":...,"message":...}}`. If your app fails before `run_from_args`, there is only whatever your app prints. Windows PowerShell 5 takes away the quotes inside an argument, so text with quotes goes through the standard input, with accents written as `\u00e9`:
+`--text "Buy milk"` also works. Apart from what cargo says, every answer is one line of JSON: `{"ok":true,"data":...,"revision":...}` or `{"ok":false,"error":{"code":...,"message":...}}`. If your app fails before `run_from_args`, there is only whatever your app prints. `help` tells assistants all this, and what follows. Windows PowerShell 5 takes away the quotes inside an argument, so text with quotes goes through the standard input, with accents written as `\u00e9`:
 
 ```powershell
 '{"text": "Read \"Dune\""}' | cargo run -- ai add --json -
 ```
-
-`help` tells assistants all this.
 
 **4. Connect an assistant.** In its MCP settings, the command is the full path of your executable and the only argument is `mcp`. Cargo leaves it in `target/debug/notes`, with `.exe` on Windows, where you have to close what is using it before building again. The GitHub Copilot desktop app does not load the `.mcp.json` of a folder until you trust that folder. Add `--read-only` for a connection that can never change anything. If your app already uses `ai` or `mcp` for something else, see `start_words` in [the settings](docs/settings.md).
 
