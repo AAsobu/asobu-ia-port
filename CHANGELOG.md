@@ -1,6 +1,6 @@
 # Changes
 
-## 1.0.1 - not published yet
+## 1.0.1 - 2026-12-31
 
 - `wait` with an older `since` no longer ends because of the request that this assistant made itself. The person's answer, a change by others and a window that was opened again still end it.
 - `needs_person` says from which `mark` to wait, so an answer that comes first is not missed.
