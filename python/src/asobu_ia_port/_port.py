@@ -12,7 +12,7 @@ from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, NoReturn, TypeVar, overload
 
-from . import _action, _diff, _io, _json, _requests
+from . import _action, _diff, _io, _json, _mailbox, _requests
 from ._action import Action, Arg, Call, Kind, Param
 from ._fail import Fail
 from ._files import Files, random_id
@@ -30,13 +30,17 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 F = TypeVar("F", bound=Callable[..., Any])
 
+NO_WAIT = (
+    "This answered at once and did not wait. That is not a failure: it cannot wait here. Do not call it again and again. If "
+    "you need something from the person, tell them, and look again once they say here that it is done."
+)
 PERSON_ONLY = (
     "Only the person can do this, in the app. Tell them what to do there and go on with the rest; if you need it done "
     "first, wait until the app changes or until they tell you."
 )
 WAIT_DEFAULT, WAIT_MAX = 20, 50
 LOOK_EVERY = 0.4
-ALWAYS = ("help", "status", "wait")
+ALWAYS = ("help", "status", "wait", "result")
 """What a list of names does not have to say."""
 
 
@@ -52,6 +56,8 @@ class Caller:
     """It said that it only reads."""
     chat: "Asking | None" = dataclasses.field(default=None, repr=False, compare=False)
     """If this call can ask in the chat."""
+    waits: bool = dataclasses.field(default=False, repr=False, compare=False)
+    """It comes from another program, so it can wait without stopping the window."""
 
 
 @dataclasses.dataclass
@@ -70,6 +76,7 @@ class Job:
     undoing: Undo | None = None
     """This is an undo, of this one."""
     chat: "Asking | None" = None
+    waits: bool = True
 
 
 @dataclasses.dataclass
@@ -87,11 +94,13 @@ class Look:
     """How things are at one moment, for one assistant."""
 
     status: dict[str, Any]
-    revision: str
+    revision: str | None
     mark: str
     """Another one when anything but the quiet data is."""
-    mine: list[_requests.Request]
-    """What this assistant asked."""
+    answered: list[dict[str, Any]]
+    """What the person said to what this assistant asked."""
+    pending: bool
+    """Something that it asked still waits."""
 
     @property
     def quiet(self) -> Any:
@@ -101,7 +110,7 @@ class Look:
 class Port(Generic[T]):
     """Your app, as assistants see it.
 
-    `state` is where your data is: a `Saved` file, or a `State` of your own. Then declare what an assistant can do,
+    `state` is where your data is: a `Saved` file, a `State` of your own, or `Memory`. Then declare what an assistant can do,
     with `read`, `change`, `ask` and `person_only`, and call `run` at the end.
 
     - `guide`: what an assistant should know, in your words.
@@ -120,6 +129,8 @@ class Port(Generic[T]):
     - `permission_lasts`: seconds that a yes is good for. `yes_after`: seconds on the screen before a yes counts.
     - `yes_in_chat`: with no window open, ask in the chat of the assistant. Read in the guide who gives that yes.
     - `follow`: the times of `ai follow`. With None there is neither `follow` nor `wait`.
+    - With `Memory`: `window_answers`, seconds for the window to start with a call, and `call_lasts`, for it to end.
+      `secrets_in_calls` lets a secret argument go through the disk on its way to the window.
     - `start_words`: the first argument with which an assistant starts your program.
     """
 
@@ -145,6 +156,9 @@ class Port(Generic[T]):
         yes_after: float = 0.8,
         yes_in_chat: bool = False,
         follow: Follow | None = Follow(),
+        window_answers: float = 5,
+        call_lasts: float = 45,
+        secrets_in_calls: bool = False,
         start_words: tuple[str, str] = ("ai", "mcp"),
     ):
         where = folder if folder is not None else state.folder
@@ -163,7 +177,10 @@ class Port(Generic[T]):
         self._read_only, self._needed, self._keep = read_only, revision_needed, max(0, undo)
         self._max_requests, self._lasts, self._yes_after = max_requests, permission_lasts, yes_after
         self._yes_in_chat, self._words = yes_in_chat, start_words
-        self._included = {a.name: a for a in _included(self._keep > 0, follow is not None)}
+        self._window_answers, self._call_lasts, self._secrets_in_calls = window_answers, call_lasts, secrets_in_calls
+        self._window: Desk[T] | None = None
+        """The window, if it is in this program and the data is in its memory."""
+        self._included = {a.name: a for a in _included(self._keep > 0, follow is not None, state.in_memory)}
         self._included_params()
         self._actions: dict[str, Action] = {}
         if self._started() is not None:
@@ -174,7 +191,16 @@ class Port(Generic[T]):
     @functools.cached_property
     def _files(self) -> Files:
         # Not before it is needed: then what goes wrong with the folder is an answer too.
-        return Files(self._folder)
+        return Files(self._folder, self._state.in_memory)
+
+    @functools.cached_property
+    def _box(self) -> _mailbox.Box:
+        return _mailbox.Box(self._files)
+
+    @property
+    def _away(self) -> bool:
+        """The data is in the memory of another program."""
+        return self._state.in_memory and self._window is None
 
     # ---- declaring
 
@@ -317,7 +343,10 @@ class Port(Generic[T]):
         none. Use it with `with`, or call `close`."""
         from ._desk import Desk
 
-        return Desk(self)
+        desk = Desk(self)
+        if self._state.in_memory:
+            self._window = desk
+        return desk
 
     def call(
         self, action: str, args: dict[str, Any] | None = None, *, name: str | None = None, read_only: bool = False
@@ -351,6 +380,8 @@ class Port(Generic[T]):
         self._admit(who, a)
         args = a.check(args)
         with _told():
+            if self._away and not (a.included and a.name in ("help", "wait", "result")):
+                return _mailbox.relay(self, who, a, args)
             if a.included:
                 return self._run_included(who, a, args)
             if not a.changes:
@@ -368,7 +399,7 @@ class Port(Generic[T]):
     def _job(self, who: Caller, a: Action, args: dict[str, Any]) -> Job:
         args = dict(args)
         revision, reason = args.pop("revision", None), args.pop("reason", "")
-        return Job(a.name, who.by, who.via, False, a.outside, args, a.shown(args), reason, revision, chat=who.chat)
+        return Job(a.name, who.by, who.via, False, a.outside, args, a.shown(args), reason, revision, chat=who.chat, waits=who.waits)
 
     def _own(self, a: Action, data: T, args: dict[str, Any], call: Call) -> Any:
         """The app's own code."""
@@ -438,6 +469,8 @@ class Port(Generic[T]):
             return {"changes": found}, None, None
         if a.name == "wait":
             return self._wait(who, args)
+        if a.name == "result":
+            return _mailbox.result(self, args["id"])
         if a.name == "undo":
             job = self._job(who, a, args)
             kept, revision, warning = self._undo(job, args.get("id"))
@@ -515,31 +548,42 @@ class Port(Generic[T]):
 
     def _wait(self, who: Caller, args: dict[str, Any]) -> tuple[Any, str | None, str | None]:
         """Answers as soon as something is not as it was, or when the time is over. Holds no lock."""
-        end = time.monotonic() + args.get("seconds", WAIT_DEFAULT)
+        # The window itself never waits: it would stop.
+        here = self._window is not None
+        end = time.monotonic() + (0 if here else args.get("seconds", WAIT_DEFAULT))
         since = args.get("since")
         while True:
             look = self._see(who)
-            status, revision, mark, mine = look.status, look.revision, look.mark, look.mine
-            waits = any(r.answer == "pending" for r in mine)
-            answered = [{"id": r.id, "action": r.action, "answer": r.answer} for r in mine if r.answer != "pending"]
+            mark, answered = look.mark, look.answered
             ready = False
             if since is None:
                 # The person may have been quicker than the assistant: that yes has not been used, so it is told
                 # now. But not if another request waits: it can be an old one, for something else.
-                since, ready = mark, not waits and any(r.answer == "accepted" for r in mine)
+                accepted = any(isinstance(r, dict) and r.get("answer") == "accepted" for r in answered)
+                since, ready = mark, accepted and not look.pending
             left = end - time.monotonic()
             if mark != since or ready or left <= 0:
-                out = {"changed": mark != since, "mark": mark, "answered": answered, "status": status}
-                if waits:
-                    out["message"] = (
+                out = {"changed": mark != since, "mark": mark, "answered": answered, "status": look.status}
+                said = []
+                if look.pending:
+                    said.append(
                         "The person has not answered yet. They do it in the app's own window or console, not in this "
                         "chat: tell them."
                     )
-                return out, revision, None
-            time.sleep(min(LOOK_EVERY, left))
+                if here and mark == since and not ready:
+                    said.append(NO_WAIT)
+                if said:
+                    out["message"] = " ".join(said)
+                return out, look.revision, None
+            # Each look at a window goes through the disk.
+            time.sleep(min(1 if self._away else LOOK_EVERY, left))
 
     def _see(self, who: Caller) -> Look:
         """How things are for this assistant. What it asked itself is no news until it has an answer."""
+        if self._away:
+            data, now_revision, now_mark, answered, pending = _mailbox.look(self, who)
+            now_mark = _json.mark(self._files.key, data) if now_mark is None else now_mark
+            return Look(data, now_revision, now_mark, answered, pending)
 
         def around() -> tuple[list[_requests.Request], str]:
             return self._valid(), self._files.opened()
@@ -557,10 +601,12 @@ class Port(Generic[T]):
         news = [[r.id, r.answer] for r in found if r.answer != "pending" or not r._is_by(who.by, who.via)]
         still = {k: v for k, v in status.items() if k not in ("waiting_for_person", "quiet")}
         mark = _json.mark(self._files.key, [still, revision, news, opened])
-        return Look(status, revision, mark, [r for r in found if r._is_by(who.by, who.via)])
+        mine = [r for r in found if r._is_by(who.by, who.via)]
+        answered = [{"id": r.id, "action": r.action, "answer": r.answer} for r in mine if r.answer != "pending"]
+        return Look(status, revision, mark, answered, any(r.answer == "pending" for r in mine))
 
     def _asked(self, job: Job) -> str:
-        if self._follow is None:
+        if self._follow is None or (self._window is not None and not job.waits):
             return _requests.ASKED_NO_WAIT
         try:
             # With an older mark, `wait` would come back at once to tell what the assistant itself did since then.
@@ -765,7 +811,7 @@ def _told() -> Iterator[None]:
         raise Fail("io_error", f"A file could not be used: {e.strerror or type(e).__name__}.") from e
 
 
-def _included(undo: bool, wait: bool) -> list[Action]:
+def _included(undo: bool, wait: bool, result: bool) -> list[Action]:
     def text(name: str, help: str) -> Param:
         return Param(name, "", "text", str, False, Arg(help=help, max=64))
 
@@ -800,6 +846,11 @@ def _included(undo: bool, wait: bool) -> list[Action]:
                 params=[text("id", "From `changes`. Without it, the last one.")],
             ),
         ]
+    if result:
+        id = text("id", "The one that came with `still_running`.")
+        id.required = True
+        help = "The answer of a call that said `still_running`. It can be read once."
+        out.append(Action("result", "read", help, params=[id]))
     for a in out:
         a.included = True
     return out

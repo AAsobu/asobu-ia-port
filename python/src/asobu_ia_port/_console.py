@@ -148,6 +148,7 @@ class Console:
         while True:
             # A failure here is usually for a moment, and it looks again.
             with contextlib.suppress(OSError, Fail):
+                self.desk.serve()
                 now = self.desk._port._files.stamps()
                 if now != stamps:
                     found = self.desk._port._valid()

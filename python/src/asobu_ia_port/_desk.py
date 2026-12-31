@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Generic, TextIO, TypeVar
 
 from . import _requests
 from ._fail import Fail
+from ._mailbox import Server
 from ._port import Job
 from ._requests import Request
 from ._text import visible
@@ -60,22 +61,44 @@ class Desk(Generic[T]):
 
     def __init__(self, port: "Port[T]"):
         self._port, files = port, port._files
+        self._server: Server | None = None
         # Permissions are looked at with this lock held, so nobody sees the old ones as valid.
-        with files.lock():
+        if not port._state.in_memory:
+            with files.lock():
+                self._open = files.window()
+                self._start()
+        else:
+            # The other way round: the window that is open needs that lock, and cannot wait for one that will not open.
             self._open = files.window()
             try:
-                files.save_requests([])
-                files.touch()
-                # What was asked in another window is gone, and who waits for it has to know.
-                files.note_opened()
+                lock = files.lock()
             except BaseException:
                 self._open.close()
                 raise
+            with lock:
+                self._start()
         self._shown: list[tuple[str, str, int]] = []
         self._since = time.monotonic()
         self._stamps: Any = None
 
+    def _start(self) -> None:
+        files = self._port._files
+        try:
+            files.forget()
+            files.save_requests([])
+            files.touch()
+            # What was asked in another window is gone, and who waits for it has to know.
+            files.note_opened()
+            if self._port._state.in_memory:
+                self._server = Server(self._port)
+        except BaseException:
+            self._open.close()
+            raise
+
     def close(self) -> None:
+        if self._server is not None and self._server.open:
+            self._server.stop()
+            self._port._window = None
         self._open.close()
 
     def __enter__(self) -> "Desk[T]":
@@ -103,6 +126,21 @@ class Desk(Generic[T]):
         """
         with self._port._turn(_person(what)) as turn:
             yield turn.data
+
+    # ---- what assistants ask, with the data in memory
+
+    def serve(self) -> int:
+        """With `Memory`, does what the assistants are asking for. Call it many times each second, from where you change
+        your data: it waits for nobody, and with nothing to do it only looks into a folder. The actions run here, so a slow
+        one stops your window as a slow button would. Gives how many it did. `console` does it by itself."""
+        return 0 if self._server is None else self._server.serve()
+
+    def on_call(self, wake: Callable[[], Any]) -> None:
+        """Optional, for a window that sleeps until something happens. Calls `wake` from another thread while an assistant
+        waits, until this desk closes. It must not touch your data: only have your window call `serve`, as in
+        `desk.on_call(lambda: loop.call_soon_threadsafe(desk.serve))`."""
+        if self._server is not None:
+            self._server.on_call(wake)
 
     # ---- requests
 

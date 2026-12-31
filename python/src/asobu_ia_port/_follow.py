@@ -58,7 +58,8 @@ def follow(port: "Port[Any]", who: "Caller", args: dict[str, Any], write: Callab
             else:
                 what = "data" if look.quiet != quiet and now - sent_data >= times.data else ""
             if what:
-                tell(what, {"ok": True, "data": look.status, "revision": look.revision})
+                revision = {} if look.revision is None else {"revision": look.revision}
+                tell(what, {"ok": True, "data": look.status} | revision)
                 event, seen, quiet, sent, sent_data = "change", look.mark, look.quiet, now, now
         now = time.monotonic()
         if now >= end:

@@ -54,6 +54,8 @@ class State(Generic[T]):
     If it is not made of dataclasses, dicts, lists and the like, `to_json` and `from_json` say how it goes to plain
     JSON and back: the port compares and undoes with that. `kind` is the type, for when the data does not say what is
     inside it: `State(load, save, kind=list[Task])`.
+
+    `in_memory`: the data exists only while your window is open, in the memory of that program. See `Memory`.
     """
 
     folder: Path | None = None
@@ -66,12 +68,23 @@ class State(Generic[T]):
         to_json: Callable[[T], Any] | None = None,
         from_json: Callable[[Any], T] | None = None,
         kind: Any = None,
+        in_memory: bool = False,
     ):
         if (to_json is None) != (from_json is None):
             raise Fail("invalid_setup", "`to_json` and `from_json` go together.")
         self._load, self._save = load, save
         self._to_json, self._from_json = to_json, from_json
-        self._kind = kind
+        self._kind, self.in_memory = kind, in_memory
+
+    def _starts(self, first: Callable[[], T]) -> T:
+        """The data of an app that is new, and its type."""
+        data = first()
+        self._kind = first if isinstance(first, type) or typing.get_origin(first) else type(data)
+        # A type that cannot be kept is a mistake of the app: better now than at the first change.
+        try:
+            return self.settle(data)[0]
+        except Fail as e:
+            raise Fail("invalid_setup", f"This data cannot be kept as JSON. {e.message}") from None
 
     def load(self) -> T:
         data = self._load()
@@ -121,13 +134,7 @@ class Saved(State[T]):
         self.folder = self.path.with_suffix(".ia-port")
         if self.folder == self.path:
             raise Fail("invalid_setup", "The file cannot end in `.ia-port`: that is the port's folder.")
-        data = first()
-        self._kind = first if isinstance(first, type) or typing.get_origin(first) else type(data)
-        # A type that cannot be kept is a mistake of the app: better now than at the first change.
-        try:
-            self.settle(data)
-        except Fail as e:
-            raise Fail("invalid_setup", f"This data cannot be kept as JSON. {e.message}") from None
+        self._starts(first)
 
     def load(self) -> T:
         return self._load()
@@ -166,3 +173,20 @@ class Saved(State[T]):
 
     def save(self, data: T, plain: Any) -> None:
         _files.write_theirs(self.path, _json.dumps(plain, indent=2, ascii=False).encode() + b"\n")
+
+
+class Memory(State[T]):
+    """Data that exists only while your window is open: nothing of it is saved. An assistant starts another program, which
+    cannot see that memory, so the window does what they ask each time that it calls `desk.serve()`.
+
+    `first` is what there is when it opens: a dataclass, or anything that gives the data when it is called, such as `dict`
+    or `list[Task]`. `data` is what there is now, and another object after each change. Read it as you like; to change it,
+    use `desk.change`, so that it can be undone.
+    """
+
+    def __init__(self, first: Callable[[], T]):
+        super().__init__(lambda: self.data, self._keep, in_memory=True)
+        self.data: T = self._starts(first)
+
+    def _keep(self, data: T) -> None:
+        self.data = data

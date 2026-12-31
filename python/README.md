@@ -207,6 +207,27 @@ It gives `"all"`, `"read"`, `"nothing"`, or a list with the names of some action
 
 `who.by` is the name that the assistant gave, or `(no name)`, and **nobody checks it**: an assistant can call itself anything. This keeps things tidy, and it does not protect. So give the least to a name you do not know, and keep `ask` for what matters. `who.via` is `mcp` or `cli`.
 
+### Data that is only in your window
+
+If nothing should be saved, use `Memory` in place of `Saved`, and call `serve` many times each second from where your window draws:
+
+```python
+port = Port("board", "1.0", Memory(Board), folder=data_folder("board") / "port")
+
+def tick():
+    root.after(50, tick)
+    desk.serve()
+```
+
+Your actions stay as they are. An assistant starts another program, which cannot see the memory of your window, so it leaves the call in a small file and the window does it and answers. `port.run()` with the console already serves by itself: [examples/board.py](https://github.com/AAsobu/asobu-ia-port/blob/main/python/examples/board.py).
+
+- **A slow action stops your window**, as a slow button would. For long work, start it, return at once, and tell in `status` how it goes.
+- **If the window is closed**, the assistant gets `window_closed`, and `status` says `closed`. If it does not serve for 5 seconds, `window_not_answering`: nothing was done. If the action takes more than 45, `still_running` and an id, and `result` gives the answer later. If it is cut in the middle, `window_cut`: what was in memory is gone. Nothing is done twice.
+- **Calls and answers go through the disk** for a moment, with what they carry, in the port's folder. They are deleted once read, and when the window closes. After a cut, what was left goes when the next window opens, or after ten minutes the next time an assistant calls. Deleting does not always erase the content from the disk. A secret argument is refused with `secret_not_carried`, unless you set `secrets_in_calls=True`. Requests and undo stay in memory; the history is written, without your data.
+- Change your data with `desk.change`, and look at it with `desk.read()`. One window at a time: a second one gets `window_open`.
+- If your data lives in objects of your own, use `State(load, save, in_memory=True)`. For a window that sleeps until something happens, there is `desk.on_call`. The times are `window_answers` and `call_lasts`.
+- Keep the folder out of what is shared or synchronised with a cloud: whoever can write there can make calls.
+
 ## Things of Python
 
 - **`print` is safe** once `Port(...)` exists. When an assistant started the program, what your app prints, and what the programs it starts print, goes to the error output. So create the port before importing what prints as it loads.
@@ -227,7 +248,7 @@ It gives `"all"`, `"read"`, `"nothing"`, or a list with the names of some action
 
 ## What it does not have yet
 
-These are in the version for Rust: data only in memory, the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
+These are in the version for Rust: the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
 
 MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a tkinter window and a real assistant: Claude Code, over MCP. While it is 0.x, names can change.
 

@@ -111,10 +111,10 @@ if hasattr(os, "register_at_fork"):
 # ---- files
 
 
-def _insist(f: Callable[[], T]) -> T:
+def _insist(f: Callable[[], T], times: int = 100) -> T:
     """While another process has a file open, or an antivirus, Windows can refuse it for an instant."""
     if sys.platform == "win32":
-        for _ in range(100):
+        for _ in range(times - 1):
             try:
                 return f()
             except PermissionError:
@@ -130,12 +130,21 @@ def read(path: Path) -> bytes | None:
 
 
 def write_whole(
-    path: Path, data: bytes, *, sure: bool = True, end: str = ".tmp", new: int = 0o600, mode: int | None = None
+    path: Path,
+    data: bytes,
+    *,
+    sure: bool = True,
+    end: str = ".tmp",
+    beside: Path | None = None,
+    new: int = 0o600,
+    mode: int | None = None,
+    times: int = 100,
 ) -> None:
     """Writes beside the file and puts it in its place, so a cut never leaves half a file. `sure` also waits for
     the disk, in case the power goes. `mode` is who can read it, if it was already there; if not, `new`."""
-    beside = path.with_name(path.name + end)
-    fd = _insist(lambda: os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), new))
+    beside = beside or path.with_name(path.name + end)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+    fd = _insist(lambda: os.open(beside, flags, new), times)
     try:
         with os.fdopen(fd, "wb") as f:
             if mode is not None and sys.platform != "win32":
@@ -144,7 +153,7 @@ def write_whole(
             f.flush()
             if sure:
                 os.fsync(f.fileno())
-        _insist(lambda: os.replace(beside, path))
+        _insist(lambda: os.replace(beside, path), times)
     except OSError:
         with contextlib.suppress(OSError):
             os.remove(beside)
@@ -164,8 +173,11 @@ def write_theirs(path: Path, data: bytes) -> None:
 
 
 class Files:
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, in_memory: bool = False):
         self.folder = folder
+        self._lists: dict[str, bytes] | None = {} if in_memory else None
+        """Where the lists are if the app keeps its data in memory: they have parts of it."""
+        self._saves = 0
         key = self._read_key()
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         if key is None:
@@ -216,7 +228,8 @@ class Files:
 
     def lock(self) -> Lock:
         """One change at a time, in any process. Taking it twice in a row fails with `busy`."""
-        lock = self._wait_lock("state.lock", 5)
+        # With the data in memory only the window comes here, and it cannot stop.
+        lock = self._wait_lock("state.lock", 5 if self._lists is None else 0.1)
         try:
             # Another program may have taken the folder while this one was open, or somebody removed it.
             if self._read_key() != self.key:
@@ -227,7 +240,7 @@ class Files:
         return lock
 
     def window(self) -> Lock:
-        """Held by the window while it is open. Take `lock` first."""
+        """Held by the window while it is open. Take `lock` first, unless the lists are in memory."""
         try:
             return self._wait_lock("window.lock", 0.5)
         except Fail as e:
@@ -250,9 +263,17 @@ class Files:
         if read(path) != data:
             write_whole(path, data)
 
+    def forget(self) -> None:
+        """For a window that opens: what there was in memory was about another one."""
+        if self._lists is not None:
+            self._lists, self._saves = {}, self._saves + 1
+
+    def _get(self, name: str) -> bytes | None:
+        return read(self.folder / f"{name}.json") if self._lists is None else self._lists.get(name)
+
     def _list(self, name: str, one: Callable[[Any], T]) -> list[T] | None:
         """None if it cannot be understood. Then no permission comes out of it."""
-        data = read(self.folder / f"{name}.json")
+        data = self._get(name)
         if data is None:
             return []
         try:
@@ -265,7 +286,11 @@ class Files:
             return None
 
     def _save(self, name: str, found: list[Any]) -> None:
-        write_whole(self.folder / f"{name}.json", _json.dumps(found).encode())
+        data = _json.dumps(found).encode()
+        if self._lists is None:
+            write_whole(self.folder / f"{name}.json", data)
+        else:
+            self._lists[name], self._saves = data, self._saves + 1
 
     def requests(self) -> list[Any]:
         from ._requests import Request
@@ -293,7 +318,7 @@ class Files:
                 raise ValueError("not a path")
             return p
 
-        if not (self.folder / "permitted.json").exists():
+        if self._get("permitted") is None:
             from ._undo import Undo
 
             return [] if self._list("undo", Undo.from_json) == [] else [[]]
@@ -302,7 +327,7 @@ class Files:
 
     def _note_permitted(self) -> None:
         # From the first change on there is always a list: so not being there means that it was lost.
-        if not (self.folder / "permitted.json").exists():
+        if self._get("permitted") is None:
             self._save("permitted", self.permitted())
 
     def add_permitted(self, paths: list[list[str]]) -> None:
@@ -355,7 +380,7 @@ class Files:
         return (read(self.folder / "opened") or b"").decode("utf-8", "replace")
 
     def stamps(self) -> list[tuple[int, int] | None]:
-        out: list[tuple[int, int] | None] = []
+        out: list[tuple[int, int] | None] = [(0, self._saves)]
         for name in ("last_change", "requests.json", "undo.json", "history.jsonl"):
             try:
                 s = os.stat(self.folder / name)
