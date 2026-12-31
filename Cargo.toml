@@ -8,7 +8,7 @@ repository = "https://github.com/AAsobu/asobu-ia-port"
 readme = "README.md"
 keywords = ["mcp", "ai", "assistant", "permissions", "undo"]
 categories = ["development-tools"]
-exclude = ["conformance", "tests/conformance.rs", ".github", "docs/demo.gif"]
+exclude = ["conformance", "tests/conformance.rs", ".github", "docs/*.gif"]
 description = "Let a person's AI assistant use your app, under rules your app enforces."
 
 [dependencies]

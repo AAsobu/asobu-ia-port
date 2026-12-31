@@ -13,6 +13,8 @@ You say what an assistant may do. The port adds a command line and a local MCP s
 - **Undo**, field by field, without touching anything newer.
 - **History** and an **activity list**, for your window to show.
 
+![A drawing: in a video editor, an assistant makes a trailer in many steps from one request. The person changes the title meanwhile, so the next step is refused until the assistant reads the project again, and the new title stays. To export the video, it waits until the person accepts.](https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/demo-editor.gif)
+
 There is no network code and no helper program: the assistant starts your own executable a second time. It works with any assistant that can run a command or speak MCP. This page is all that a simple app needs. The pages in `docs/` are for programmers who want more. If your data exists only while your window is open, read [this](docs/memory.md) too. If your app already saves, checks and undoes by itself, [this](docs/own-rules.md) says what to turn off.
 
 ## Your app in 15 minutes
@@ -106,9 +108,7 @@ Two rules keep your window and an assistant from overwriting each other:
 | `ask` | Does nothing until the person accepts. Then the assistant calls again and it runs once. The yes is only for that action, those arguments and what was shown |
 | `person_only` | Never runs, so it takes no arguments. The assistant is told to tell the person, so say in its description where it is and what to choose |
 
-What the person will see can be made exact with [`.request(...)`](docs/actions.md#asking). Leave secrets out of its text and details: they are shown and kept in a file. Mark secret arguments with `.secret()`.
-
-For what does not live in your state, such as opening a program, add `.outside_state()`: there is no undo for it, so consider `ask`. The port adds `help`, `status`, `requests`, `changes`, `undo` and `wait`.
+What the person will see can be made exact with [`.request(...)`](docs/actions.md#asking). Leave secrets out of its text and details: they are shown and kept in a file. Mark secret arguments with `.secret()`. For what does not live in your state, such as opening a program, add `.outside_state()`: there is no undo for it, so consider `ask`. The port adds `help`, `status`, `requests`, `changes`, `undo` and `wait`.
 
 ## Writing actions
 
