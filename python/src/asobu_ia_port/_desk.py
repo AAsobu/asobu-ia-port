@@ -1,0 +1,243 @@
+"""The person's side, for the window of an app: the requests and their answers, undo, the history, and saving what the
+person does. A yes comes in through here, so nothing in this file may be offered to an assistant."""
+
+import contextlib
+import dataclasses
+import time
+from collections.abc import Callable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Generic, TextIO, TypeVar
+
+from . import _requests
+from ._fail import Fail
+from ._port import Job
+from ._requests import Request
+from ._text import visible
+from ._undo import Undo
+
+if TYPE_CHECKING:
+    from ._port import Port
+
+T = TypeVar("T")
+
+
+@dataclasses.dataclass(frozen=True)
+class Change:
+    """A change that can be undone."""
+
+    id: str
+    at: float
+    """In seconds since 1970 (UTC)."""
+    by: str
+    person: bool
+    action: str
+    fields: list[str]
+
+
+@dataclasses.dataclass(frozen=True)
+class HistoryEntry:
+    """A change that was made, or that failed. It never has values."""
+
+    at: float
+    by: str
+    """The name it gave, or `person`. Trust `person`, the field, and not this."""
+    via: str
+    person: bool
+    action: str
+    fields: list[str]
+    allowed: bool
+    """The person said yes to it."""
+    error: str | None
+
+
+class Desk(Generic[T]):
+    """The person's side: keep it while your window is open. Closing it, or the program being cut, ends every request
+    and permission.
+
+    Nothing here can be reached by an assistant through the port. Do not offer it as an action.
+    """
+
+    def __init__(self, port: "Port[T]"):
+        self._port, files = port, port._files
+        # Permissions are looked at with this lock held, so nobody sees the old ones as valid.
+        with files.lock():
+            self._open = files.window()
+            try:
+                files.save_requests([])
+            except BaseException:
+                self._open.close()
+                raise
+        self._shown: list[tuple[str, str, int]] = []
+        self._since = time.monotonic()
+        self._stamps: Any = None
+
+    def close(self) -> None:
+        self._open.close()
+
+    def __enter__(self) -> "Desk[T]":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    # ---- your data
+
+    def read(self) -> T:
+        """Your data as it is saved now. An assistant may have changed it, so read it again before you show it."""
+        return self._port._state.load()
+
+    @contextlib.contextmanager
+    def change(self, what: str) -> Iterator[T]:
+        """Makes and saves a change by the person:
+
+            with desk.change("add") as notes:
+                notes.items.append(text)
+
+        Always save through here: it reads your data again first, and nobody else can write it until the end, so
+        neither side overwrites the other. If anything fails inside, nothing is saved. Do not wait for the person in
+        there. `what` is a short name for the history.
+        """
+        with self._port._turn(_person(what)) as turn:
+            yield turn.data
+
+    # ---- requests
+
+    def requests(self) -> list[Request]:
+        """What the assistants have asked, oldest first, with what was answered. Show `text` in full.
+
+        Call it only as you draw them, and not while the window is hidden: the time before a yes counts starts here.
+        """
+        found = self._port._valid()
+        # Others who ask for the same add a line with their names.
+        drawn = [(r.id, r.answer, len(r._also)) for r in found]
+        if drawn != self._shown:
+            # Something came or went, so another may be under the pointer now.
+            self._shown, self._since = drawn, time.monotonic()
+        return found
+
+    def waiting(self) -> int:
+        """How many wait for an answer. It does not count as showing them."""
+        return sum(r.answer == "pending" for r in self._port._valid())
+
+    def hidden(self) -> None:
+        """Optional: say that they are not on the screen now, for example when the window is minimized. No yes counts
+        until `requests` gives them again and the time before it passes."""
+        self._shown, self._since = [], time.monotonic()
+
+    def can_accept(self, id: str) -> bool:
+        """Whether a yes would count now, to draw the button. When a request comes or goes it is no for a moment, so
+        that nobody accepts what has just appeared under the pointer."""
+        return self._could_accept(id, time.monotonic())
+
+    def _could_accept(self, id: str, at: float) -> bool:
+        return at - self._since >= self._port._yes_after and any(s[0] == id for s in self._shown)
+
+    def accept(self, id: str) -> None:
+        """The person says yes, once, to exactly what this request shows. The assistant has to call again to do it.
+        Fails with `too_soon` if it was not on the screen for long enough."""
+        self._answer(id, True, time.monotonic())
+
+    def reject(self, id: str) -> None:
+        """The person says no, until this window closes. It also takes back a yes that was not used."""
+        self._answer(id, False, time.monotonic())
+
+    def _answer(self, id: str, yes: bool, at: float) -> None:
+        port = self._port
+        soon = yes and not self._could_accept(id, at)
+        with port._files.lock():
+            if soon:
+                r = next((r for r in port._valid() if r.id == id), None)
+                if r is not None and r.answer == "accepted":
+                    # The second click on the same button.
+                    return
+                if r is not None:
+                    raise Fail(
+                        "too_soon",
+                        "The requests on the screen changed only a moment ago, so this yes does not count. Read it and "
+                        "accept it again.",
+                    )
+            try:
+                _requests.answer(port._files, port._lasts, id, yes)
+            finally:
+                # Also for what was pressed while this waited for the lock.
+                self._since = time.monotonic()
+
+    def block(self, action: str) -> None:
+        """The person says no to everything that this action asks, until this window closes: they are not asked again.
+        For a button next to a request: `desk.block(request.action)`."""
+        a = self._port._actions.get(action) or self._port._included.get(action)
+        if a is None or not a.changes:
+            raise Fail("unknown_action", f"No action that can ask is called `{visible(action)}`.")
+        with self._port._files.lock():
+            _requests.block(self._port._files, self._port._lasts, action)
+            self._since = time.monotonic()
+
+    def blocked(self) -> list[str]:
+        """The actions that are blocked. Show them, so that the person can take it back."""
+        return _requests.blocks(self._port._files, self._port._lasts)
+
+    def unblock(self, action: str) -> None:
+        """The assistants can ask again. It never becomes a yes."""
+        with self._port._files.lock():
+            _requests.unblock(self._port._files, self._port._lasts, action)
+            self._since = time.monotonic()
+
+    # ---- undo and history
+
+    def changes(self) -> list[Change]:
+        """What can be undone, oldest first."""
+        return [_change(u) for u in self._port._files.undo()]
+
+    def undo(self, id: str | None = None) -> list[str]:
+        """Undoes the last change, or the one with this id, whoever made it. If one of its fields changed later,
+        nothing is touched. Gives the fields that stay as they are because they are secret."""
+        return self._undo(id)[1]
+
+    def _undo(self, id: str | None) -> tuple[Change, list[str]]:
+        job = _person("undo")
+        kept, _, _ = self._port._undo(job, id)
+        assert job.undoing is not None
+        return _change(job.undoing), kept
+
+    def history(self, most: int = 100) -> list[HistoryEntry]:
+        """The last changes, oldest first."""
+        names = [f.name for f in dataclasses.fields(HistoryEntry)]
+        found = self._port._files.history(most)
+        return [HistoryEntry(**{n: e[n] for n in names}) for e in found if all(n in e for n in names)]
+
+    def changed(self) -> bool:
+        """Whether anything may have changed since the last time you asked, so that you draw again. It is cheap, so ask
+        a few times each second. A permission that runs out is not noticed: draw again every few seconds anyway."""
+        now, before = self._port._files.stamps(), self._stamps
+        self._stamps = now
+        return now != before
+
+    # ---- a terminal instead of a window
+
+    def console(
+        self,
+        *,
+        show: Callable[[T], Any] | None = None,
+        commands: Mapping[str, Callable[["Desk[T]", str], Any]] | None = None,
+        input: TextIO | None = None,
+        output: TextIO | None = None,
+    ) -> None:
+        """The person's side in the terminal, until they write `quit`. It shows what the assistants ask as soon as they
+        do. `yes` and `no` answer it.
+
+        `show` gives what to print of your data: a text, or a list of lines. `commands` are yours, by their name: each
+        one gets this desk and what was typed after it.
+
+        It fails with `no_person` if it is not a terminal, because a program that sends text is not the person. With
+        your own `input` and `output` that is not checked: there you say that it is the person.
+        """
+        from ._console import Console
+
+        Console(self, show, dict(commands or {}), input, output).run()
+
+
+def _person(what: str) -> Job:
+    return Job(what, "person", "window", person=True)
+
+
+def _change(u: Undo) -> Change:
+    return Change(u.id, u.at, u.by, u.person, u.action, [f.name for f in u.fields])

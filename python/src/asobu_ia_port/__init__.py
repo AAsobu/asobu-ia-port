@@ -1,0 +1,27 @@
+"""Lets AI assistants use your desktop app, within the limits that its owner sets. The guide is in the README."""
+
+from ._action import Arg, Call
+from ._desk import Change, Desk, HistoryEntry
+from ._fail import Fail
+from ._port import Port
+from ._requests import Request, Show
+from ._state import Saved, State, Status, data_folder
+from ._text import visible
+
+__version__ = "0.1.0"
+__all__ = [
+    "Arg",
+    "Call",
+    "Change",
+    "Desk",
+    "Fail",
+    "HistoryEntry",
+    "Port",
+    "Request",
+    "Saved",
+    "Show",
+    "State",
+    "Status",
+    "data_folder",
+    "visible",
+]
