@@ -42,6 +42,9 @@ class Status:
 
     data: Any = None
     phase: str = "standby"
+    quiet: Any = None
+    """What changes all the time, such as a clock or a percentage. It is told, but it does not end a `wait`, and `follow`
+    tells it only from time to time. If it comes from your data, say it in `unwatched` too."""
 
 
 class State(Generic[T]):

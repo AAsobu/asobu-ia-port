@@ -16,6 +16,7 @@ from . import _action, _diff, _io, _json, _requests
 from ._action import Action, Arg, Call, Kind, Param
 from ._fail import Fail
 from ._files import Files, random_id
+from ._follow import Follow
 from ._requests import Gate, Show
 from ._state import State, Status
 from ._text import clip, visible
@@ -74,6 +75,22 @@ class Turn:
     warning: str | None = None
 
 
+@dataclasses.dataclass
+class Look:
+    """How things are at one moment, for one assistant."""
+
+    status: dict[str, Any]
+    revision: str
+    mark: str
+    """Another one when anything but the quiet data is."""
+    mine: list[_requests.Request]
+    """What this assistant asked."""
+
+    @property
+    def quiet(self) -> Any:
+        return self.status.get("quiet")
+
+
 class Port(Generic[T]):
     """Your app, as assistants see it.
 
@@ -85,12 +102,15 @@ class Port(Generic[T]):
     - `status`: from your data, what `status` answers: some data, or a `Status`.
     - `secrets`: fields that the port never writes in its files, such as `token` or `accounts.*.password`. A wrong name
       does nothing, so check the spelling.
+    - `unwatched`: fields of your data that move by themselves, such as `percent` or `jobs.*.percent`. They do not make
+      another `revision`, so an assistant can change the rest meanwhile.
     - `can_change`: raises `Fail` while assistants cannot change anything, for example during a job.
     - `check`: raises `Fail` if a change leaves the data wrong.
     - `read_only`: assistants change nothing. `revision_needed`: they have to say what they last read.
     - `undo`: how many changes can be undone. `max_requests`: how many can wait for the person at once.
     - `permission_lasts`: seconds that a yes is good for. `yes_after`: seconds on the screen before a yes counts.
     - `yes_in_chat`: with no window open, ask in the chat of the assistant. Read in the guide who gives that yes.
+    - `follow`: the times of `ai follow`. With None there is neither `follow` nor `wait`.
     - `start_words`: the first argument with which an assistant starts your program.
     """
 
@@ -104,6 +124,7 @@ class Port(Generic[T]):
         folder: str | os.PathLike[str] | None = None,
         status: Callable[[T], Any] | None = None,
         secrets: list[str] | tuple[str, ...] = (),
+        unwatched: list[str] | tuple[str, ...] = (),
         can_change: Callable[[T], None] | None = None,
         check: Callable[[T], None] | None = None,
         read_only: bool = False,
@@ -113,22 +134,26 @@ class Port(Generic[T]):
         permission_lasts: float = 600,
         yes_after: float = 0.8,
         yes_in_chat: bool = False,
+        follow: Follow | None = Follow(),
         start_words: tuple[str, str] = ("ai", "mcp"),
     ):
         where = folder if folder is not None else state.folder
         if where is None:
             raise Fail("invalid_setup", "Say in `folder` where the port can keep its own files.")
-        if isinstance(secrets, str):
-            raise Fail("invalid_setup", "`secrets` is a list.")
+        if isinstance(secrets, str) or isinstance(unwatched, str):
+            raise Fail("invalid_setup", "`secrets` and `unwatched` are lists.")
+        if follow is not None and min(dataclasses.astuple(follow)) <= 0:
+            raise Fail("invalid_setup", "The times of `follow` are more than 0.")
         if len(set(start_words)) != 2 or not all(_action.good_name(w) for w in start_words):
             raise Fail("invalid_setup", "`start_words` takes two different words.")
         self.name, self.version, self.guide = str(name), str(version), guide
         self._state, self._status = state, status
         self._secrets, self._can_change, self._check = list(secrets), can_change, check
+        self._unwatched, self._follow = list(unwatched), follow
         self._read_only, self._needed, self._keep = read_only, revision_needed, max(0, undo)
         self._max_requests, self._lasts, self._yes_after = max_requests, permission_lasts, yes_after
         self._yes_in_chat, self._words = yes_in_chat, start_words
-        self._included = {a.name: a for a in _included(self._keep > 0)}
+        self._included = {a.name: a for a in _included(self._keep > 0, follow is not None)}
         self._included_params()
         self._actions: dict[str, Action] = {}
         if self._started() is not None:
@@ -296,17 +321,18 @@ class Port(Generic[T]):
     def _answer(self, who: Caller, action: str, args: dict[str, Any]) -> dict[str, Any]:
         try:
             data, revision, warning = self._dispatch(who, action, args)
-        except Fail as e:
-            return failed(e)
         except Exception as e:
-            # From the app's own `State`, `check` and the like.
-            return failed(_broken(f"The app failed during `{clip(action, 64)}`", e))
+            return self._failure(action, e)
         out = {"ok": True, "data": data}
         if revision is not None:
             out["revision"] = revision
         if warning is not None:
             out["warning"] = warning
         return out
+
+    def _failure(self, action: str, e: Exception) -> dict[str, Any]:
+        # The rest comes from the app's own `State`, `check` and the like.
+        return failed(e if isinstance(e, Fail) else _broken(f"The app failed during `{clip(action, 64)}`", e))
 
     def _dispatch(self, who: Caller, name: str, args: dict[str, Any]) -> tuple[Any, str | None, str | None]:
         a = self._actions.get(name) or self._included.get(name)
@@ -360,6 +386,8 @@ class Port(Generic[T]):
             raise Fail("read_only_connection", "This connection can only read.")
 
     def _revision(self, plain: Any) -> str:
+        for field in self._unwatched:
+            plain = _diff.without(plain, field)
         return _json.mark(self._files.key, plain, sort=False)
 
     def _valid(self) -> list[_requests.Request]:
@@ -412,6 +440,8 @@ class Port(Generic[T]):
             "waiting_for_person": sum(r.answer == "pending" for r in self._valid()),
             "data": _json.to_json(said.data),
         }
+        if said.quiet is not None:
+            out["quiet"] = _json.to_json(said.quiet)
         if why is not None:
             out["cannot_change_because"] = {"code": why.code, "message": why.message}
         return out, revision
@@ -421,6 +451,10 @@ class Port(Generic[T]):
         in_chat = (
             " If your program asks them in the chat instead, that same call already brings the final answer: do not repeat it."
         )
+        follow = {
+            "follow": f"Only on the command line: `{ai} follow` writes one line for each change until its time is over. "
+            "Anywhere else, use `wait`."
+        }
         return {
             "app": {"name": self.name, "version": self.version},
             "guide": self.guide,
@@ -439,6 +473,7 @@ class Port(Generic[T]):
             "actions": [
                 {"name": a.name, "class": a.kind, "help": a.help, "arguments": a.schema()} for a in self._all()
             ],
+            **(follow if self._follow is not None and "follow" not in self._actions else {}),
             "command_line": [
                 f'With spaces: {ai} ACTION "title=Buy milk and bread" (or --title "Buy milk and bread").',
                 "With quotes or line breaks, send JSON through the standard input, because some shells take the quotes "
@@ -453,12 +488,10 @@ class Port(Generic[T]):
         end = time.monotonic() + args.get("seconds", WAIT_DEFAULT)
         since = args.get("since")
         while True:
-            status, revision = self._look(who)
-            found = self._valid()
-            mine = [r for r in found if r._is_by(who.by, who.via)]
+            look = self._see(who)
+            status, revision, mark, mine = look.status, look.revision, look.mark, look.mine
             waits = any(r.answer == "pending" for r in mine)
             answered = [{"id": r.id, "action": r.action, "answer": r.answer} for r in mine if r.answer != "pending"]
-            mark = self._mark(who, status, revision, found)
             ready = False
             if since is None:
                 # The person may have been quicker than the assistant: that yes has not been used, so it is told
@@ -475,19 +508,37 @@ class Port(Generic[T]):
                 return out, revision, None
             time.sleep(min(LOOK_EVERY, left))
 
-    def _mark(self, who: Caller, status: dict[str, Any], revision: str, found: list[_requests.Request]) -> str:
+    def _see(self, who: Caller) -> Look:
         """How things are for this assistant. What it asked itself is no news until it has an answer."""
-        news = [[r.id, r.answer] for r in found if r.answer != "pending" or not r._is_by(who.by, who.via)]
-        status = {k: v for k, v in status.items() if k != "waiting_for_person"}
-        return _json.mark(self._files.key, [status, revision, news, self._files.last_change()])
 
-    def _mark_now(self, job: Job) -> str | None:
-        who = Caller(job.by, job.via, False)
+        def around() -> tuple[list[_requests.Request], str]:
+            return self._valid(), self._files.opened()
+
+        now = around()
+        for _ in range(3):
+            # If something moves meanwhile, it would tell a change with the status from before it. So it looks again. If
+            # it does not stop, the older one counts: at worst the same is told twice.
+            before = now
+            status, revision = self._look(who)
+            now = around()
+            if now == before:
+                break
+        found, opened = before
+        news = [[r.id, r.answer] for r in found if r.answer != "pending" or not r._is_by(who.by, who.via)]
+        still = {k: v for k, v in status.items() if k not in ("waiting_for_person", "quiet")}
+        mark = _json.mark(self._files.key, [still, revision, news, opened])
+        return Look(status, revision, mark, [r for r in found if r._is_by(who.by, who.via)])
+
+    def _asked(self, job: Job) -> str:
+        if self._follow is None:
+            return _requests.ASKED_NO_WAIT
         try:
-            return self._mark(who, *self._look(who), self._valid())
+            # With an older mark, `wait` would come back at once to tell what the assistant itself did since then.
+            since = f' and `since` "{self._see(Caller(job.by, job.via, False)).mark}"'
         except Exception:
             # From the app's own code. It asked already, and that is what has to be said.
-            return None
+            since = ""
+        return _requests.ASKED % since
 
     # ---- changing
 
@@ -507,7 +558,7 @@ class Port(Generic[T]):
                 )
             gate = Gate(
                 self._files, self._lasts, self._max_requests, job.action, job.args, job.shown, job.reason, job.by, job.via,
-                job.outside, lambda: self._mark_now(job), self.name, job.chat,
+                job.outside, lambda: self._asked(job), self.name, job.chat,
             )  # fmt: skip
             turn = Turn(data, gate)
             fields: list[_diff.Field] = []
@@ -684,7 +735,7 @@ def _told() -> Iterator[None]:
         raise Fail("io_error", f"A file could not be used: {e.strerror or type(e).__name__}.") from e
 
 
-def _included(undo: bool) -> list[Action]:
+def _included(undo: bool, wait: bool) -> list[Action]:
     def text(name: str, help: str) -> Param:
         return Param(name, "", "text", str, False, Arg(help=help, max=64))
 
@@ -692,18 +743,22 @@ def _included(undo: bool) -> list[Action]:
         Action("help", "read", "How this app works: its guide and every action."),
         Action("status", "read", "What the app is doing now, and whether it can be changed."),
         Action("requests", "read", "What is waiting for the person, and what they answered."),
-        Action(
-            "wait",
-            "read",
-            "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of "
-            "asking again and again: `answered` has what they said to your requests. They say it in the app's own "
-            "window or console, not in the chat: tell them.",
-            params=[
-                Param("seconds", "", "integer", int, False, Arg(f"How long at most. Without it, {WAIT_DEFAULT}.", 1, WAIT_MAX)),
-                text("since", "The `mark` of the last `wait`, so that nothing in between is missed."),
-            ],
-        ),
     ]
+    if wait:
+        how_long = Arg(f"How long at most. Without it, {WAIT_DEFAULT}.", 1, WAIT_MAX)
+        out.append(
+            Action(
+                "wait",
+                "read",
+                "Waits until something changes, by anyone, or the time is over. Use it to wait for the person instead of "
+                "asking again and again: `answered` has what they said to your requests. They say it in the app's own "
+                "window or console, not in the chat: tell them.",
+                params=[
+                    Param("seconds", "", "integer", int, False, how_long),
+                    text("since", "The `mark` of the last `wait`, so that nothing in between is missed."),
+                ],
+            )
+        )
     if undo:
         out += [
             Action("changes", "read", "Changes made by assistants that can still be undone, oldest first."),

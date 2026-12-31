@@ -171,6 +171,27 @@ Your actions stay as they are. When one needs a yes and no window or console of 
 
 It needs MCP 2026-07-28 and a program that can show forms. With another one the assistant gets `cannot_ask`, and the person can open your app and answer there. [What each answer does](https://github.com/AAsobu/asobu-ia-port/blob/main/docs/chat.md) is the same as in the version for Rust.
 
+### Following your app
+
+An assistant can already `wait` for a change. On the command line there is also `ai follow`, which goes on writing one line for each thing that happens, for one hour or `seconds=60`:
+
+```powershell
+.venv\Scripts\python notes.py ai follow seconds=60
+```
+
+`event` says what each line is: `start` and `change` come with what `status` answers, `error` when your data cannot be read, `alive` after a minute with no news, and `end`. You do not have to write anything for it. What it tells about your app is what you give in `status`:
+
+```python
+def status(app: Copies) -> Status:
+    return Status({"file": app.file}, "live" if app.file else "standby", quiet={"percent": app.percent})
+
+port = Port(..., status=status, unwatched=["percent"])
+```
+
+- **`quiet`** is for what moves all the time. It is told every 10 seconds at most, and it does not end a `wait`.
+- **`unwatched`** is the same for a field of your data, `percent` or `jobs.*.percent`. Without it, each step makes another `revision`, and what an assistant read is never good by the time it sends a change.
+- `follow=Follow(check=0.5)` changes the times, and `follow=None` takes away both `follow` and `wait`.
+
 ## Things of Python
 
 - **`print` is safe** once `Port(...)` exists. When an assistant started the program, what your app prints, and what the programs it starts print, goes to the error output. So create the port before importing what prints as it loads.

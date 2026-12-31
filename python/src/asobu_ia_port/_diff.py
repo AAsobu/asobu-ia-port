@@ -66,6 +66,26 @@ def diff(before: Any, after: Any) -> list[Field]:
     return out
 
 
+def without(v: Any, field: str) -> Any:
+    """`v`, which is JSON, without that field: `job.percent`, or `jobs.*.percent` in every item of a list or a dict."""
+    if isinstance(v, list):
+        first, _, rest = field.partition(".")
+        return [(without(x, rest) if rest else None) if first in ("*", str(i)) else x for i, x in enumerate(v)]
+    if not isinstance(v, dict):
+        return v
+    out = {}
+    for k, x in v.items():
+        # A key can have dots of its own.
+        for start in ("*", k):
+            if field == start:
+                break
+            if field.startswith(f"{start}."):
+                x = without(x, field[len(start) + 1 :])
+        else:
+            out[k] = x
+    return out
+
+
 def _reach(path: list[str], secret: str | None) -> int | None:
     """How many keys of `path` it takes to get to the secret, or all of them if it is further in. A key can have
     dots of its own, so every way of reading the secret counts."""

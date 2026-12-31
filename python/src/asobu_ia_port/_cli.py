@@ -4,7 +4,7 @@ here do not repeat the value of an argument, because it could be a secret."""
 import os
 from typing import TYPE_CHECKING, Any
 
-from . import _json
+from . import _follow, _json
 from ._fail import Fail
 from ._io import Pipes
 from ._port import Caller, failed, stop
@@ -26,6 +26,8 @@ def serve(port: "Port[Any]", args: list[str], pipes: Pipes) -> bool:
         )
         out = failed(Fail(e.code, f"{e.message} {usage}"))
     else:
+        if action == "follow" and port._follow is not None and action not in port._actions:
+            return _follow.follow(port, who, values, lambda line: pipes.write(_json.dumps(line)))
         out = port._answer(who, action, values)
     pipes.write(_json.dumps(out))
     return out["ok"]

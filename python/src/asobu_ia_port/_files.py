@@ -347,8 +347,12 @@ class Files:
     def touch(self) -> None:
         write_whole(self.folder / "last_change", random_id().encode(), sure=False)
 
-    def last_change(self) -> str:
-        return (read(self.folder / "last_change") or b"").decode("utf-8", "replace")
+    def note_opened(self) -> None:
+        """Another text each time that a window opens."""
+        write_whole(self.folder / "opened", random_id().encode(), sure=False)
+
+    def opened(self) -> str:
+        return (read(self.folder / "opened") or b"").decode("utf-8", "replace")
 
     def stamps(self) -> list[tuple[int, int] | None]:
         out: list[tuple[int, int] | None] = []

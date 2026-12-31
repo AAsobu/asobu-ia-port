@@ -22,6 +22,10 @@ ASKED = (
     "call this again with the same arguments. After a no, do not. If there is no answer, stop and ask them to tell you "
     "once they have answered."
 )
+ASKED_NO_WAIT = (
+    "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. "
+    "Tell them to go there, and call again with the same arguments once they have accepted."
+)
 NOT_TAKEN = "The person said no. Do not ask for the same again: go on with the rest, or ask them what they prefer."
 BLOCKS_MAX = 100
 ALSO_MAX = 16
@@ -187,8 +191,8 @@ class Gate:
     via: str
     at_once: bool
     """Spend a yes as soon as it is used: what follows cannot be taken back."""
-    mark: Callable[[], str | None]
-    """How things are now for this assistant, to wait from here."""
+    asked: Callable[[], str]
+    """What to tell the assistant once the person has something to answer."""
     app: str
     chat: "Asking | None" = None
     """If this call can ask in the chat when no window is open."""
@@ -258,17 +262,12 @@ class Gate:
                 # Only for `wait` to tell them too.
                 r._also.append([self.by, self.via])
                 self.files.save_requests(found)
-            raise self._asked()
+            raise Fail("needs_person", self.asked())
         if sum(r.answer == "pending" for r in found) >= self.max_requests:
             raise Fail("too_many_requests", "Too many things are already waiting for the person.")
         found.append(new)
         self.files.save_requests(found)
-        raise self._asked()
-
-    def _asked(self) -> Fail:
-        # With an older mark, `wait` would come back at once to tell what the assistant itself did since then.
-        mark = self.mark()
-        return Fail("needs_person", ASKED % ("" if mark is None else f' and `since` "{mark}"'))
+        raise Fail("needs_person", self.asked())
 
     def spend(self) -> None:
         """Written before the change itself: if the program is cut in between, the person is asked again, and
