@@ -227,10 +227,12 @@ class Database(Case):
         file = self.folder / "x.db"
 
         def do(sql, *values):
-            with sqlite3.connect(file) as db:
-                out = db.execute(sql, *values).fetchall()
-            db.close()
-            return out
+            db = sqlite3.connect(file)
+            try:
+                with db:
+                    return db.execute(sql, *values).fetchall()
+            finally:
+                db.close()
 
         do("create table notes (text)")
 
