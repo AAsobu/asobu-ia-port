@@ -63,6 +63,8 @@ class Desk(Generic[T]):
             self._open = files.window()
             try:
                 files.save_requests([])
+                # What was asked in another window is gone, and who waits for it has to know.
+                files.touch()
             except BaseException:
                 self._open.close()
                 raise

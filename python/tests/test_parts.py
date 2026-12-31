@@ -5,6 +5,7 @@ import enum
 import io
 import json
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -16,6 +17,7 @@ from typing import Annotated, Any, Literal, NamedTuple, Optional
 from unittest import mock
 
 from asobu_ia_port import Arg, Call, Fail, Port, Saved, State, data_folder, visible
+from asobu_ia_port import _diff
 from asobu_ia_port import _json as js
 from common import Case
 
@@ -405,6 +407,105 @@ class Traps(Case):
         self.port().desk().close()
         os.kill(pid, 9)
         os.waitpid(pid, 0)
+
+
+class Waiting(Case):
+    """How an assistant waits for the person."""
+
+    def setUp(self):
+        super().setUp()
+        self.app = self.port()
+
+    def one(self, action, name="one", **args):
+        return self.app.call(action, args, name=name)
+
+    def wait(self, name="one", seconds=1, **args):
+        start = time.monotonic()
+        v = self.one("wait", name, seconds=seconds, **args)["data"]
+        return v, time.monotonic() - start
+
+    def ask(self) -> str:
+        """Asks for something, and gives the mark that the answer says to wait from."""
+        e = self.one("clear")["error"]
+        self.assertEqual(e["code"], "needs_person")
+        return re.search('`since` "([0-9a-f]+)"', e["message"])[1]
+
+    def test_what_it_asked_is_no_news(self):
+        with self.app.desk() as desk:
+            self.one("add", text="a")
+            before = self.wait()[0]["mark"]
+            now = self.ask()
+            for since in (before, now):
+                v, took = self.wait(since=since)
+                self.assertEqual((v["changed"], v["mark"]), (False, since))
+                self.assertGreater(took, 0.9)
+            # For another one, it is.
+            self.assertTrue(self.wait("two", since=before)[0]["changed"])
+            # Nor is what it did before asking, from the mark it was given.
+            desk.reject(desk.requests()[0].id)
+            self.one("add", text="b")
+            now = self.ask()
+            self.assertFalse(self.wait(since=now)[0]["changed"])
+            threading.Timer(0.3, lambda: self.yes(desk, "clear")).start()
+            v, took = self.wait(seconds=20, since=now)
+            self.assertLess(took, 10)
+            self.assertEqual([a["answer"] for a in v["answered"]], ["rejected", "accepted"])
+
+    def test_nothing_is_missed_in_between(self):
+        desk = self.app.desk()
+        self.one("add", text="a")
+        now = self.ask()
+        self.one("add", "two", text="b")
+        v, took = self.wait(seconds=20, since=now)
+        self.assertTrue(v["changed"] and took < 10)
+        # Answered before it started to wait, with a yes or a no.
+        for yes in (False, True):
+            self.one("add", text="c")
+            now = self.ask()
+            (desk.accept if yes else desk.reject)(desk.requests()[-1].id)
+            v, took = self.wait(seconds=20, since=now)
+            self.assertTrue(v["changed"] and took < 10)
+        # The window it asked in is gone, and there is another one.
+        self.one("add", text="d")
+        now = self.ask()
+        desk.close()
+        with self.app.desk():
+            v, took = self.wait(seconds=20, since=now)
+            self.assertTrue(v["changed"] and took < 10)
+
+    def test_a_broken_status_does_not_hide_the_question(self):
+        self.app._status = lambda data: 1 / 0
+        with self.app.desk() as desk:
+            self.one("add", text="a")
+            e = self.one("clear")["error"]
+            self.assertEqual(e["code"], "needs_person")
+            self.assertIn("`seconds` 50, twice", e["message"])
+            self.assertEqual(len(desk.requests()), 1)
+
+
+class PuttingBack(unittest.TestCase):
+    def test_in_sentences(self):
+        a, b, c = {"t": "a"}, {"t": "b"}, {"t": "c"}
+        for old, new, said in (
+            ([a, b], [], ['Comes back to `x`: {"t": "a"}', 'Comes back to `x`: {"t": "b"}']),
+            ([a], [a, b, b], ['Goes away from `x`: {"t": "b"}'] * 2),
+            ([a, b], [a, c], ['Number 2 of `x` goes back to {"t": "b"}. It is now {"t": "c"}']),
+            ([a, b], [b, c, a], ['`x` goes back to [{"t": "a"}, {"t": "b"}]. It is now [{"t": "b"}, {"t": "c"}, {"t": "a"}]']),
+            ("ñ", 1, ['`x` goes back to "ñ". It is now 1']),
+            (_diff.NOTHING, None, ["`x` goes away. It is now null"]),
+            (True, _diff.NOTHING, ["`x` comes back: true"]),
+        ):
+            self.assertEqual(_diff.back(_diff.Field(["x"], old, new)), said)
+        self.assertEqual(_diff.back(_diff.Field([], 1, 2)), ["all the data goes back to 1. It is now 2"])
+
+    def test_a_name_cannot_pass_for_the_sentence(self):
+        for path, shown in (
+            (["notes", "año-1"], "`notes.año-1`"),
+            (["x` goes away. It is now 1"], '"x` goes away. It is now 1"'),
+            (["a.b", 'c" d\n'], r'"a.b"."c\" d\n"'),
+            ([""], '""'),
+        ):
+            self.assertEqual(_diff.back(_diff.Field(path, after=2)), [f"{shown} goes away. It is now 2"])
 
 
 class Folder(Case):

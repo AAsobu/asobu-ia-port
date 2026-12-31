@@ -4,6 +4,7 @@ a yes. A yes is only for exactly what was shown, and is good once."""
 import dataclasses
 import threading
 import time
+from collections.abc import Callable
 from typing import Any, Literal
 
 from . import _json
@@ -14,7 +15,7 @@ from ._text import clip, visible
 Answer = Literal["pending", "accepted", "rejected"]
 ASKED = (
     "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. "
-    "Tell them to go there, and then call `wait` with `seconds` 50, twice at most. Only if `answered` has their yes, "
+    "Tell them to go there, and then call `wait` with `seconds` 50%s, twice at most. Only if `answered` has their yes, "
     "call this again with the same arguments. After a no, do not. If there is no answer, stop and ask them to tell you "
     "once they have answered."
 )
@@ -59,6 +60,8 @@ class Request:
     _answered_at: float = dataclasses.field(default=0, repr=False)
     _also: list[list[str]] = dataclasses.field(default_factory=list, repr=False)
     """Others who asked for exactly the same while it was waiting."""
+    _says: list[str] | None = dataclasses.field(default=None, repr=False)
+    """The details in sentences, to show these instead."""
     _blocked_by: str | None = dataclasses.field(default=None, repr=False)
     """The no to everything that said no to this one. If it is its own `id`, this is that no and not a request: it
     is kept as a no, so that whatever reads it finds a no."""
@@ -77,7 +80,9 @@ class Request:
             return visible(_json.dumps(v, ascii=False))
 
         out = [visible(self.summary)]
-        if isinstance(self.details, list):
+        if self._says is not None:
+            out += [f"- {visible(line)}" for line in self._says]
+        elif isinstance(self.details, list):
             out += [f"- {one(v)}" for v in self.details]
         elif isinstance(self.details, dict):
             out += [f"{one(k)}: {one(v)}" for k, v in self.details.items()]
@@ -149,7 +154,7 @@ def block(files: Files, lasts: float, action: str) -> None:
         if r.action == action and r.answer != "rejected":
             r.answer, r._answered_at, r._blocked_by = "rejected", now, id
     text = "The person does not want to be asked about this."
-    found.append(Request(id, action, text, None, {}, "", "", "rejected", now, "", "", now, [], id))
+    found.append(Request(id, action, text, None, {}, "", "", "rejected", now, "", "", now, [], None, id))
     files.save_requests(found)
 
 
@@ -177,6 +182,8 @@ class Gate:
     via: str
     at_once: bool
     """Spend a yes as soon as it is used: what follows cannot be taken back."""
+    mark: Callable[[], str | None]
+    """How things are now for this assistant, to wait from here."""
     used: list[str] = dataclasses.field(default_factory=list)
     allowed: bool = False
     """The person said yes to something in this call."""
@@ -184,14 +191,15 @@ class Gate:
     over: bool = False
     thread: int = dataclasses.field(default_factory=threading.get_ident)
 
-    def request(self, show: Show) -> None:
+    def request(self, show: Show, says: list[str] | None = None) -> None:
+        """`says` is all that is in the details, in sentences."""
         try:
-            self._request(show)
+            self._request(show, says)
         except Fail as e:
             self.refused = e
             raise
 
-    def _request(self, show: Show) -> None:
+    def _request(self, show: Show, says: list[str] | None) -> None:
         if self.over or threading.get_ident() != self.thread:
             raise Fail("invalid_setup", "Ask before the action ends, and not from another thread.")
         if not isinstance(show.summary, str):
@@ -229,17 +237,22 @@ class Gate:
                 # Only for `wait` to tell them too.
                 r._also.append([self.by, self.via])
                 self.files.save_requests(found)
-            raise Fail("needs_person", ASKED)
+            raise self._asked()
         if sum(r.answer == "pending" for r in found) >= self.max_requests:
             raise Fail("too_many_requests", "Too many things are already waiting for the person.")
         found.append(
             Request(
                 random_id(), self.action, show.summary, details, self.shown, clip(self.reason, 200), self.by,
-                "pending", time.time(), self.via, mark,
+                "pending", time.time(), self.via, mark, _says=says,
             )
         )  # fmt: skip
         self.files.save_requests(found)
-        raise Fail("needs_person", ASKED)
+        raise self._asked()
+
+    def _asked(self) -> Fail:
+        # With an older mark, `wait` would come back at once to tell what the assistant itself did since then.
+        mark = self.mark()
+        return Fail("needs_person", ASKED % ("" if mark is None else f' and `since` "{mark}"'))
 
     def spend(self) -> None:
         """Written before the change itself: if the program is cut in between, the person is asked again, and

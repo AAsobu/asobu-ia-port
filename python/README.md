@@ -177,7 +177,7 @@ If your app already has its own start, call `port.run_from_args()` before openin
 
 These are in the version for Rust: answering in the assistant's own chat, data only in memory, limits for each assistant, the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
 
-MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools. Made for Windows, Linux and macOS. **So far it was tested only on Windows.** While it is 0.x, names can change.
+MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a tkinter window and a real assistant: Claude Code, over MCP. While it is 0.x, names can change.
 
 ## License
 

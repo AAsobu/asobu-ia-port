@@ -1,8 +1,9 @@
 """Which fields changed between two states, which are secret, and how to put them back. It reads no files."""
 
+import re
 from typing import Any
 
-from ._json import same
+from ._json import dumps, same
 
 NOTHING = object()
 """The field did not exist: not the same as a null."""
@@ -17,6 +18,16 @@ class Field:
     @property
     def name(self) -> str:
         return ".".join(self.path)
+
+    @property
+    def shown(self) -> str:
+        """The name in a sentence for the person. An AI can choose a key, so one that is not a plain word goes as
+        JSON: it cannot look like the rest of the sentence."""
+        if not self.path:
+            return "all the data"
+        if all(re.fullmatch(r"[\w-]+", k) for k in self.path):
+            return f"`{self.name}`"
+        return ".".join(dumps(k, ascii=False) for k in self.path)
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"path": self.path, "secret": self.secret}
@@ -123,6 +134,38 @@ def hide(fields: list[Field], secrets: list[str], values: list[Any]) -> list[Fie
 def related(a: list[str], b: list[str]) -> bool:
     """Whether a change to one can have touched the other: the same, or one inside the other."""
     return all(x == y for x, y in zip(a, b))
+
+
+def back(f: Field) -> list[str]:
+    """What putting it back does, in sentences for the person, with nothing left out."""
+
+    def one(v: Any) -> str:
+        return dumps(v, ascii=False)
+
+    def extra(more: list[Any], less: list[Any]) -> list[Any] | None:
+        """What `more` has besides all of `less`, in the same order. None if it is not like that."""
+        out, i = [], 0
+        for v in more:
+            if i < len(less) and same(v, less[i]):
+                i += 1
+            else:
+                out.append(v)
+        return out if i == len(less) else None
+
+    name, old, new = f.shown, f.before, f.after
+    if old is NOTHING:
+        return [f"{name} goes away. It is now {one(new)}"]
+    if new is NOTHING:
+        return [f"{name} comes back: {one(old)}"]
+    if isinstance(old, list) and isinstance(new, list):
+        if (found := extra(old, new)) is not None:
+            return [f"Comes back to {name}: {one(v)}" for v in found]
+        if (found := extra(new, old)) is not None:
+            return [f"Goes away from {name}: {one(v)}" for v in found]
+        if len(old) == len(new):
+            pairs = [(i, a, b) for i, (a, b) in enumerate(zip(old, new), 1) if not same(a, b)]
+            return [f"Number {i} of {name} goes back to {one(a)}. It is now {one(b)}" for i, a, b in pairs]
+    return [f"{name} goes back to {one(old)}. It is now {one(new)}"]
 
 
 def _at(v: Any, path: list[str]) -> Any:

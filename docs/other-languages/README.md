@@ -1,6 +1,6 @@
 # The port in another language
 
-These pages are only for whoever wants to write the port in a language that is not Rust, or without a library. To use it in a Rust app you do not need them.
+These pages are only for whoever wants to write the port in a language that is not here yet, or without a library. To use it in a Rust or Python app you do not need them.
 
 - [What every version does](protocol.md): what an assistant can count on, in any language.
 - [The mailbox](mailbox.md): the files with which a call reaches a window that keeps its data only in memory.

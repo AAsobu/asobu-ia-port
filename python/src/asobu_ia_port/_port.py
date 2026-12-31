@@ -449,8 +449,7 @@ class Port(Generic[T]):
             mine = [r for r in found if r._is_by(who.by, who.via)]
             waits = any(r.answer == "pending" for r in mine)
             answered = [{"id": r.id, "action": r.action, "answer": r.answer} for r in mine if r.answer != "pending"]
-            around = [status, revision, [[r.id, r.answer] for r in found], self._files.last_change()]
-            mark = _json.mark(self._files.key, around)
+            mark = self._mark(who, status, revision, found)
             ready = False
             if since is None:
                 # The person may have been quicker than the assistant: that yes has not been used, so it is told
@@ -466,6 +465,20 @@ class Port(Generic[T]):
                     )
                 return out, revision, None
             time.sleep(min(LOOK_EVERY, left))
+
+    def _mark(self, who: Caller, status: dict[str, Any], revision: str, found: list[_requests.Request]) -> str:
+        """How things are for this assistant. What it asked itself is no news until it has an answer."""
+        news = [[r.id, r.answer] for r in found if r.answer != "pending" or not r._is_by(who.by, who.via)]
+        status = {k: v for k, v in status.items() if k != "waiting_for_person"}
+        return _json.mark(self._files.key, [status, revision, news, self._files.last_change()])
+
+    def _mark_now(self, job: Job) -> str | None:
+        who = Caller(job.by, job.via, False)
+        try:
+            return self._mark(who, *self._look(who), self._valid())
+        except Exception:
+            # From the app's own code. It asked already, and that is what has to be said.
+            return None
 
     # ---- changing
 
@@ -485,7 +498,7 @@ class Port(Generic[T]):
                 )
             gate = Gate(
                 self._files, self._lasts, self._max_requests, job.action, job.args, job.shown, job.reason, job.by, job.via,
-                job.outside,
+                job.outside, lambda: self._mark_now(job),
             )  # fmt: skip
             turn = Turn(data, gate)
             fields: list[_diff.Field] = []
@@ -619,7 +632,9 @@ class Port(Generic[T]):
                     | {k: v for k, v in (("now", f.after), ("back_to", f.before)) if v is not _diff.NOTHING}
                     for f in fields
                 ]
-                gate.request(Show(f"Undo `{u.action}`", [{"change": u.id}, *shown]))
+                says = [line for f in fields for line in _diff.back(f)]
+                says += [f"{f.shown} stays as it is: it is secret, and its old value was not kept" for f in hidden]
+                gate.request(Show(f"Undo `{u.action}`", [{"change": u.id}, *shown]), says)
             job.undoing = u
             return [f.name for f in hidden], data
 

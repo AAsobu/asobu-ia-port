@@ -57,6 +57,10 @@ def steps(root):
     yield lambda: "You said yes to: clear" in said()
     assert ai("clear")["ok"]
     yield lambda: notes() == []
+    assert ai("undo")["error"]["code"] == "needs_person"
+    yield lambda: '- Comes back to `notes`: "mine"\n- Comes back to `notes`: "its"' in said()
+    assert "back_to" not in said() and "change" not in said(), said()
+    button("No").invoke()
     button("Undo").invoke()
     yield lambda: notes() == ["mine", "its"]
     assert ai("clear")["error"]["code"] == "needs_person"

@@ -1,10 +1,13 @@
 # Asobu IA-Port
 
-Let a person's AI assistant use your app, under rules your app enforces.
+Let a person's AI assistant use your app, under rules your app enforces. ("IA" is "AI" in Spanish.)
 
 ![A drawing: an assistant adds a note to an app by itself. To remove all the notes, it has to wait until the person accepts in the app.](https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/demo.gif)
 
-This is the Rust version, the first one: [crates.io](https://crates.io/crates/asobu-ia-port) · [API](https://docs.rs/asobu-ia-port) · [releases](https://github.com/AAsobu/asobu-ia-port/releases). Versions for other popular languages are planned. ("IA" is "AI" in Spanish.) Short guides: [Español](docs/es.md) · [简体中文](docs/zh.md).
+| Language | Guide | Get it |
+|---|---|---|
+| Rust | This page. Short ones: [Español](docs/es.md) · [简体中文](docs/zh.md) | [crates.io](https://crates.io/crates/asobu-ia-port) · [API](https://docs.rs/asobu-ia-port) |
+| Python, younger and with less in it | [`python/README.md`](python/README.md) | The `.whl`, in the [releases](https://github.com/AAsobu/asobu-ia-port/releases) |
 
 You say what an assistant may do. The port adds a command line and a local MCP server, and takes care of:
 
@@ -115,10 +118,8 @@ What the person will see can be made exact with [`.request(...)`](docs/actions.m
 | Argument | In your code |
 |---|---|
 | `Arg::text("a")`, `Arg::choice("a", &["x", "y"])` | `call.text("a")?` gives `&str` |
-| `Arg::integer("a")` | `call.integer("a")?` gives `i64` |
-| `Arg::number("a")` | `call.number("a")?` gives `f64` |
-| `Arg::flag("a")` | `call.flag("a")`, false if it was not sent |
-| `Arg::texts("a")` | `call.texts("a")`, empty if it was not sent |
+| `Arg::integer("a")`, `Arg::number("a")` | `call.integer("a")?` gives `i64`, and `call.number("a")?` gives `f64` |
+| `Arg::flag("a")`, `Arg::texts("a")` | `call.flag("a")` and `call.texts("a")`: false and empty if they were not sent |
 
 - Add `.required()`, `.secret()`, `.help("...")`, `.min(1)` and `.max(200)`. Limits are included, and count letters or items where it is not a number. They take whole numbers of up to 32 bits, or `f64`.
 - For an optional argument, `call.get("a")` gives `None` when it is missing. `text`, `integer` and `number` fail with `missing_argument`.
@@ -148,8 +149,7 @@ What the person will see can be made exact with [`.request(...)`](docs/actions.m
 | [Settings](docs/settings.md) | How strict to be, secrets, limits for each assistant, other words, where things are kept |
 | [Data only in memory](docs/memory.md) | Apps without a file. An example: [`examples/board.rs`](examples/board.rs) |
 | [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program. An experimental panel: [`examples/panel`](examples/panel/main.rs) |
-| [How the code is arranged](docs/code.md) | Reading or changing this library |
-| [Other languages](docs/other-languages/README.md) | Writing the port in one |
+| [How the code is arranged](docs/code.md) · [Another language](docs/other-languages/README.md) | Changing this library, or writing the port in a language that is not here |
 
 ## State of this
 
