@@ -17,14 +17,14 @@ This is version 0.1, younger than [the one for Rust](https://github.com/AAsobu/a
 
 ## Your app in 10 minutes
 
-**1. Install it.** Download the `.whl` from the [releases](https://github.com/AAsobu/asobu-ia-port/releases) into the folder of your app. In a terminal there:
+**1. Install it.** In a terminal, in the folder of your app:
 
 ```powershell
 py -m venv .venv
-.venv\Scripts\python -m pip install asobu_ia_port-0.1.0-py3-none-any.whl
+.venv\Scripts\python -m pip install asobu-ia-port
 ```
 
-On Linux and macOS, it is `python3 -m venv .venv` and `.venv/bin/python`.
+On Linux and macOS, it is `python3 -m venv .venv` and `.venv/bin/python`. To install it without [PyPI](https://pypi.org/project/asobu-ia-port/), download the `.whl` from the [releases](https://github.com/AAsobu/asobu-ia-port/releases) and write its name instead of `asobu-ia-port`.
 
 **2. Write it.** This is a whole app, `notes.py`:
 

@@ -7,7 +7,7 @@ Let a person's AI assistant use your app, under rules your app enforces. ("IA" i
 | Language | Guide | Get it |
 |---|---|---|
 | Rust | This page. Short ones: [Español](docs/es.md) · [简体中文](docs/zh.md) | [crates.io](https://crates.io/crates/asobu-ia-port) · [API](https://docs.rs/asobu-ia-port) |
-| Python, younger and with less in it | [`python/README.md`](python/README.md) | The `.whl`, in the [releases](https://github.com/AAsobu/asobu-ia-port/releases) |
+| Python, younger and with less in it | [`python/README.md`](python/README.md) | [PyPI](https://pypi.org/project/asobu-ia-port/) |
 
 You say what an assistant may do. The port adds a command line and a local MCP server, and takes care of:
 
