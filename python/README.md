@@ -192,6 +192,21 @@ port = Port(..., status=status, unwatched=["percent"])
 - **`unwatched`** is the same for a field of your data, `percent` or `jobs.*.percent`. Without it, each step makes another `revision`, and what an assistant read is never good by the time it sends a change.
 - `follow=Follow(check=0.5)` changes the times, and `follow=None` takes away both `follow` and `wait`.
 
+### Limits for each assistant
+
+```python
+def limits(who: Caller):
+    if who.by == "Claude Code":
+        return "all"
+    return ["list", "add"]
+
+port = Port(..., access=limits)
+```
+
+It gives `"all"`, `"read"`, `"nothing"`, or a list with the names of some actions. `help`, `status` and `wait` do not have to be in it. An assistant that calls something else gets `not_allowed`. It only takes away: an `ask` still asks, and `person_only` stays for the person.
+
+`who.by` is the name that the assistant gave, or `(no name)`, and **nobody checks it**: an assistant can call itself anything. This keeps things tidy, and it does not protect. So give the least to a name you do not know, and keep `ask` for what matters. `who.via` is `mcp` or `cli`.
+
 ## Things of Python
 
 - **`print` is safe** once `Port(...)` exists. When an assistant started the program, what your app prints, and what the programs it starts print, goes to the error output. So create the port before importing what prints as it loads.
@@ -212,7 +227,7 @@ port = Port(..., status=status, unwatched=["percent"])
 
 ## What it does not have yet
 
-These are in the version for Rust: data only in memory, limits for each assistant, the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
+These are in the version for Rust: data only in memory, the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
 
 MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a tkinter window and a real assistant: Claude Code, over MCP. While it is 0.x, names can change.
 

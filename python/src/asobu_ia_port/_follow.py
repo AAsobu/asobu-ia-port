@@ -36,8 +36,9 @@ def follow(port: "Port[Any]", who: "Caller", args: dict[str, Any], write: Callab
 
     try:
         end = time.monotonic() + _seconds(args, times.longest)
-    except Fail as e:
-        tell("error", _failed(e))
+        port._admit(who, port._included["status"])
+    except Exception as e:
+        tell("error", port._failure("follow", e))
         return False
     event, seen, quiet = "start", "", None
     sent = sent_data = time.monotonic()
@@ -67,12 +68,6 @@ def follow(port: "Port[Any]", who: "Caller", args: dict[str, Any], write: Callab
             tell("alive", {"ok": True})
             sent = now
         time.sleep(max(0, min(times.check, end - now)))
-
-
-def _failed(e: Fail) -> dict[str, Any]:
-    from ._port import failed
-
-    return failed(e)
 
 
 def _seconds(args: dict[str, Any], longest: float) -> float:

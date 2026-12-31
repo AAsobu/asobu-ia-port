@@ -8,7 +8,7 @@ import os
 import sys
 import time
 import traceback
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, NoReturn, TypeVar, overload
 
@@ -36,13 +36,20 @@ PERSON_ONLY = (
 )
 WAIT_DEFAULT, WAIT_MAX = 20, 50
 LOOK_EVERY = 0.4
+ALWAYS = ("help", "status", "wait")
+"""What a list of names does not have to say."""
 
 
 @dataclasses.dataclass(frozen=True)
 class Caller:
+    """Who calls, for `access`."""
+
     by: str
+    """The name it gave, or `(no name)`. Nobody checked it."""
     via: str
+    """`mcp`, `cli` or `call`."""
     read_only: bool = False
+    """It said that it only reads."""
     chat: "Asking | None" = dataclasses.field(default=None, repr=False, compare=False)
     """If this call can ask in the chat."""
 
@@ -107,6 +114,8 @@ class Port(Generic[T]):
     - `can_change`: raises `Fail` while assistants cannot change anything, for example during a job.
     - `check`: raises `Fail` if a change leaves the data wrong.
     - `read_only`: assistants change nothing. `revision_needed`: they have to say what they last read.
+    - `access`: what each assistant can use, from its `Caller`: `"all"`, `"read"`, `"nothing"`, or a list with the names
+      of some actions. It only takes away from what the rest allows.
     - `undo`: how many changes can be undone. `max_requests`: how many can wait for the person at once.
     - `permission_lasts`: seconds that a yes is good for. `yes_after`: seconds on the screen before a yes counts.
     - `yes_in_chat`: with no window open, ask in the chat of the assistant. Read in the guide who gives that yes.
@@ -129,6 +138,7 @@ class Port(Generic[T]):
         check: Callable[[T], None] | None = None,
         read_only: bool = False,
         revision_needed: bool = False,
+        access: Callable[[Caller], str | Collection[str]] | None = None,
         undo: int = 30,
         max_requests: int = 10,
         permission_lasts: float = 600,
@@ -149,7 +159,7 @@ class Port(Generic[T]):
         self.name, self.version, self.guide = str(name), str(version), guide
         self._state, self._status = state, status
         self._secrets, self._can_change, self._check = list(secrets), can_change, check
-        self._unwatched, self._follow = list(unwatched), follow
+        self._unwatched, self._follow, self._access = list(unwatched), follow, access
         self._read_only, self._needed, self._keep = read_only, revision_needed, max(0, undo)
         self._max_requests, self._lasts, self._yes_after = max_requests, permission_lasts, yes_after
         self._yes_in_chat, self._words = yes_in_chat, start_words
@@ -338,10 +348,7 @@ class Port(Generic[T]):
         a = self._actions.get(name) or self._included.get(name)
         if a is None:
             raise Fail("unknown_action", f"There is no `{clip(name, 64)}`. `help` lists them.")
-        if a.kind == "person_only":
-            raise Fail("person_only", PERSON_ONLY)
-        if a.changes:
-            self._writable(who)
+        self._admit(who, a)
         args = a.check(args)
         with _told():
             if a.included:
@@ -380,6 +387,27 @@ class Port(Generic[T]):
             raise
         except (Exception, SystemExit) as e:
             raise _broken(f"The action `{a.name}` failed", e) from e
+
+    def _admit(self, who: Caller, a: Action) -> None:
+        """What is refused without looking at the arguments nor the data."""
+        if a.kind == "person_only":
+            raise Fail("person_only", PERSON_ONLY)
+        if not self._allowed(who, a):
+            raise Fail("not_allowed", "This app does not let you do this.")
+        if a.changes:
+            self._writable(who)
+
+    def _allowed(self, who: Caller, a: Action) -> bool:
+        """Whether the limits of the app for this assistant let it use this."""
+        if self._access is None:
+            return True
+        some = self._access(Caller(who.by, who.via, who.read_only or self._read_only))
+        if isinstance(some, str) and some in ("all", "read", "nothing"):
+            return some == "all" or (some == "read" and not a.changes)
+        if isinstance(some, str) or not isinstance(some, Collection):
+            # Such as a function that forgot to return, or one name without its list.
+            raise Fail("invalid_setup", '`access` gives "all", "read", "nothing" or a list of names. Nothing was done.')
+        return a.name in some or (a.included and a.name in ALWAYS)
 
     def _writable(self, who: Caller) -> None:
         if self._read_only or who.read_only:
@@ -425,6 +453,8 @@ class Port(Generic[T]):
         why = None
         try:
             self._writable(who)
+            if not any(self._allowed(who, a) for a in self._all() if a.changes):
+                raise Fail("not_allowed", "This app only lets you read.")
             if self._can_change is not None:
                 self._can_change(data)
         except Fail as e:

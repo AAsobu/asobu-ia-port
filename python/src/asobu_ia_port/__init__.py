@@ -4,7 +4,7 @@ from ._action import Arg, Call
 from ._desk import Change, Desk, HistoryEntry
 from ._fail import Fail
 from ._follow import Follow
-from ._port import Port
+from ._port import Caller, Port
 from ._requests import Request, Show
 from ._state import Saved, State, Status, data_folder
 from ._text import visible
@@ -13,6 +13,7 @@ __version__ = "0.1.0"
 __all__ = [
     "Arg",
     "Call",
+    "Caller",
     "Change",
     "Desk",
     "Fail",
