@@ -16,15 +16,17 @@ T = TypeVar("T")
 
 
 def data_folder(name: str) -> Path:
-    """The usual folder for the data of an app of this person, made if it is not there. It is the same one whatever
-    folder the app is started from, and also when it is packed with PyInstaller.
+    """A folder for the data of an app of this person, made if it is not there. It is the same one whoever starts the
+    app, from any folder, and also when it is packed with PyInstaller.
 
-    `%LOCALAPPDATA%\\name` on Windows, `~/Library/Application Support/name` on macOS, `~/.local/share/name` on Linux.
+    `C:\\Users\\you\\.name` on Windows, `~/Library/Application Support/name` on macOS, `~/.local/share/name` on Linux.
     """
     if not name or name in (".", "..") or any(c in name for c in '/\\:*?"<>|'):
         raise Fail("invalid_setup", "That is not a good name for a folder.")
     if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+        # Not in `AppData`: if the assistant's program came from the Microsoft Store or is packed like that, Windows
+        # gives what it starts another `AppData`, and the person and the assistant would not have the same data.
+        base, name = Path.home(), f".{name}"
     elif sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
     else:

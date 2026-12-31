@@ -71,9 +71,14 @@ def steps(root):
     root.geometry("420x380")
     root.update()
     assert button("Yes, once").winfo_ismapped() and button("No").winfo_ismapped()
+    # And no yes until it was read to the end.
+    end = time.monotonic() + 1.5
+    yield lambda: time.monotonic() > end
+    assert str(button("Yes, once")["state"]) == "disabled" and str(button("No")["state"]) == "normal"
+    all_of(root, tk.Text)[0].yview_moveto(1)
+    yield lambda: str(button("Yes, once")["state"]) == "normal"
     from pathlib import Path
-    file = Path(__import__("os").environ["LOCALAPPDATA"], "notes", "notes.json")
-    file = file if file.exists() else next(Path(__import__("os").environ["HOME"]).rglob("notes.json"))
+    file = next(Path(__import__("os").environ["HOME"]).rglob("notes.json"))
     whole = file.read_bytes()
     file.write_bytes(b"{oops")
     ai("requests")
@@ -119,7 +124,7 @@ class Window(Case):
             self.skipTest(f"no windows here: {type(e).__name__}")
         src = str(Path(__file__).parents[1] / "src")
         self.env = os.environ | {"PYTHONPATH": src, "PYTHONDONTWRITEBYTECODE": "1"}
-        self.env |= dict.fromkeys(("LOCALAPPDATA", "HOME", "XDG_DATA_HOME"), str(self.folder))
+        self.env |= dict.fromkeys(("USERPROFILE", "HOME", "XDG_DATA_HOME"), str(self.folder))
 
     def test_a_real_one(self):
         self.press(sys.executable)

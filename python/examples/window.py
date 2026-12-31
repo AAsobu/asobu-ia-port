@@ -47,6 +47,8 @@ class Requests(ttk.LabelFrame):
         self.text["yscrollcommand"] = bar.set
         self.yes.grid(row=1, column=0, padx=6, pady=6)
         self.no.grid(row=1, column=1, sticky="w")
+        self.more = ttk.Label(self)
+        self.more.grid(row=2, column=0, columnspan=2, sticky="w", padx=6)
         self.text.grid(row=0, column=0, columnspan=2, sticky="nsew")
         bar.grid(row=0, column=2, sticky="ns")
         self.columnconfigure(1, weight=1)
@@ -59,8 +61,10 @@ class Requests(ttk.LabelFrame):
         if (waiting, accepted) != self.drawn:
             self.drawn, self.now = (waiting, accepted), waiting[0] if waiting else None
             self.draw(len(waiting), accepted)
-        # Not until the person had time to read it.
-        ready = self.now is not None and self.desk.can_accept(self.now.id)
+        # Not until the person had time to read it, and got to the end of it.
+        ended = self.text.yview()[1] >= 1
+        ready = self.now is not None and ended and self.desk.can_accept(self.now.id)
+        self.more["text"] = "" if ended else "There is more below: read it to the end to say yes."
         self.yes["state"] = "normal" if ready else "disabled"
         self.no["state"] = "normal" if self.now else "disabled"
 

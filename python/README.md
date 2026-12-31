@@ -70,7 +70,7 @@ if __name__ == "__main__":
 ```
 
 - **Your data** is a dataclass, or a `dict` or a `list` of plain JSON. Say what is inside, as in `list[str]` or `list[Task]`: without that, something that would not come back the same is refused with `cannot_save`. `Saved` keeps it in one JSON file, which is created at the first change. If the file exists but cannot be understood, everything fails with `bad_file` and the file is left alone.
-- **`data_folder("notes")`** is the usual place for the data of an app, such as `%LOCALAPPDATA%\notes`. Use it or another full path: an assistant may start your app from any folder. The port keeps its own files beside yours, in `notes.ia-port`.
+- **`data_folder("notes")`** is a folder of the person for this app: `C:\Users\you\.notes` on Windows. Use it or another full path, because an assistant may start your app from any folder. **On Windows, do not keep data in `AppData`**: some assistants' programs get another one from Windows, so the person and the assistant would see different data, and requests would never reach the person. The port keeps its own files beside yours, in `notes.ia-port`.
 - **Each action** is a normal function. Its docstring is what the assistant reads, and its annotations are what it can send.
 
 **3. Try it.**
@@ -168,7 +168,7 @@ If your app already has its own start, call `port.run_from_args()` before openin
 
 ## What it does not protect from
 
-- **Another program running as the same user.** It can read your files, or answer in the person's place.
+- **Another program running as the same user.** It can read and change your files, or answer in the person's place. An assistant that can run any command is one of them: the port sets limits to what it does through your app, not to the rest.
 - **An assistant lying about its name.**
 - **What your own actions do and return.** An action that returns a secret gives it away.
 - **Old values on disk.** Undo keeps them, except the ones marked as secret.

@@ -6,14 +6,16 @@ import io
 import json
 import os
 import sqlite3
+import sys
 import threading
 import time
 import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple, Optional
+from unittest import mock
 
-from asobu_ia_port import Arg, Call, Fail, Port, Saved, State, visible
+from asobu_ia_port import Arg, Call, Fail, Port, Saved, State, data_folder, visible
 from asobu_ia_port import _json as js
 from common import Case
 
@@ -403,6 +405,16 @@ class Traps(Case):
         self.port().desk().close()
         os.kill(pid, 9)
         os.waitpid(pid, 0)
+
+
+class Folder(Case):
+    def test_where_the_data_goes(self):
+        names = ("USERPROFILE", "HOME", "XDG_DATA_HOME", "LOCALAPPDATA", "APPDATA")
+        with mock.patch.dict(os.environ, {n: str(self.folder / n.lower()) for n in names}):
+            found = data_folder("notes").relative_to(self.folder)
+        self.assertNotIn("appdata", str(found).lower())
+        if sys.platform == "win32":
+            self.assertEqual(found, Path("userprofile/.notes"))
 
 
 class Database(Case):
