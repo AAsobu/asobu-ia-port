@@ -3,6 +3,7 @@
 ## Not released
 
 - Experimental: a panel, [a page of your app](docs/panel.md) that some chats show. Make it of parts, without HTML, with `Part`: lists, tables, charts, boards, buttons and other controls. Or write the page yourself, with `Panel`. The library announces it, gives it the data, uses your actions and says what waits for a yes.
+- The page about panels is also in [Spanish](docs/panel-es.md) and [Chinese](docs/panel-zh.md).
 - If a click on a panel gets no answer, the page says so, and trying again does nothing twice.
 - `Port::check_panels`, for a test of your app, says whether the data has what the parts show.
 - New examples: `sales` and `cards`, made of parts, and `editor`, with a page of its own. The example `panel` is now made of parts too.

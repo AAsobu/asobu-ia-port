@@ -127,6 +127,8 @@ cargo run -- ai list
 
 ## 继续阅读
 
+中文：[应用指南](app-guide-zh.md)、[聊天中的应用页面](panel-zh.md)（实验性）。
+
 以下均为英文：[用户的一侧](window.md)、[操作详解](actions.md)、[设置](settings.md)、[仅存于内存的数据](memory.md)、[在聊天中同意](chat.md)、[已有自己规则的应用](own-rules.md)、[测试过的助手](assistants.md)。
 
 MIT 许可证。免费，并将一直免费。

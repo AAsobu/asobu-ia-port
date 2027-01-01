@@ -1,10 +1,12 @@
 # A page of your app in the chat, experimental
 
+[Español](panel-es.md) · [简体中文](panel-zh.md)
+
 Some chats can show a small page of your app, such as a list to tick or an editor. [Where it was tried](assistants.md). You say what it has, or write the page yourself, and the library does the rest. It is optional: an app without one does not change, and a chat that cannot show pages gives the same data as text. It may still change in a later version.
 
 ## With parts, without HTML
 
-It needs version 1.1 of this library, or a later one: `cargo add asobu-ia-port@1.1`. The panel is one more thing that you say of your `Port`, after the actions and before `.build()`. This is a whole `src/main.rs`, a shorter Notes than [the one of the first page](../README.md#your-app-in-15-minutes):
+It needs version 1.1 of this library, or a later one: `cargo add asobu-ia-port@1.1`. The panel is one more thing that you say of your `Port`, after the actions and before `.build()`. This is a whole `src/main.rs`, a Notes with fewer actions than [the one of the first page](../README.md#your-app-in-15-minutes):
 
 ```rust,no_run
 use asobu_ia_port::{Arg, Fail, Panel, Part, Port, Saved, change, read, serde_json::json};

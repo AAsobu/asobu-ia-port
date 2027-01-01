@@ -127,6 +127,8 @@ Para lo que no está en tus datos, como abrir un programa, añade `.outside_stat
 
 ## Para seguir
 
+En español: [la guía de tu app](app-guide-es.md) y [una página de tu app en el chat](panel-es.md), experimental.
+
 En inglés: [el lado de la persona](window.md), [más sobre las acciones](actions.md), [ajustes](settings.md), [datos solo en memoria](memory.md), [un sí en el chat](chat.md), [apps que ya tienen sus propias reglas](own-rules.md) y [las IA que se probaron](assistants.md).
 
 Licencia MIT. Es gratis y seguirá siéndolo.
