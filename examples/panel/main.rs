@@ -23,27 +23,32 @@ use std::process::ExitCode;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Task {
+    /// Its own, so a click that comes late is never for another task.
+    number: i64,
     title: String,
     done: bool,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Todo {
     tasks: Vec<Task>,
+    /// The last number given. It is not given again when its task is removed.
+    last: i64,
 }
 type App = Saved<Todo>;
 
 fn port() -> Result<Port<App>, Fail> {
     Port::new("panel-example", env!("CARGO_PKG_VERSION"), "panel.ia-port")
         .options(Options::new().yes_in_chat(true))
-        .guide("A list of tasks, numbered from 1. Read `list` before using a number: it changes when tasks are removed.")
+        .guide("A list of tasks. A task keeps its number.")
         .action(read("list", "All the tasks. Some programs also show them as a panel.").run(|app: &App, _| {
-            let tasks: Vec<_> = app.tasks.iter().enumerate().map(|(i, t)| json!({"number": i + 1, "title": t.title, "done": t.done})).collect();
-            Ok(json!({ "tasks": tasks }))
+            Ok(json!({ "tasks": app.tasks }))
         }))
         .action(change("add", "Adds a task at the end.").arg(Arg::text("title").required().min(1).max(200)).destructive(false).run(|app: &mut App, call| {
             let title = call.text("title")?.to_owned();
-            app.tasks.push(Task { title, done: false });
-            Ok(json!({"number": app.tasks.len()}))
+            app.last += 1;
+            let number = app.last;
+            app.tasks.push(Task { number, title, done: false });
+            Ok(json!({ "number": number }))
         }))
         .action(
             change("mark", "Marks a task as done, or not done.")
@@ -52,7 +57,7 @@ fn port() -> Result<Port<App>, Fail> {
                 .destructive(false)
                 .run(|app: &mut App, call| {
                     let n = call.integer("number")?;
-                    let task = usize::try_from(n - 1).ok().and_then(|i| app.tasks.get_mut(i));
+                    let task = app.tasks.iter_mut().find(|t| t.number == n);
                     let task = task.ok_or_else(|| Fail::new("no_such_task", format!("There is no task {n}.")))?;
                     task.done = call.flag("done");
                     Ok(json!({}))
