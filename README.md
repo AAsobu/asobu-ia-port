@@ -29,7 +29,7 @@ cargo add asobu-ia-port
 cargo add serde --features derive
 ```
 
-**2. Hand over your state and declare your actions.** Your type needs serde and `Clone`. `Saved` reads it, saves it safely, goes back when something fails, and makes undo and revisions work. This is all of `notes/src/main.rs`, instead of what it has:
+**2. Hand over your state and declare your actions.** Your type needs serde and `Clone`. `Saved` reads it, saves it safely, goes back when something fails, and makes undo and revisions work. `.guide(...)` is what an assistant should know: one sentence is enough for a simple app, and [this](docs/app-guide.md) helps with the rest. This is all of `notes/src/main.rs`, instead of what it has:
 
 ```rust,no_run
 use asobu_ia_port::{Arg, Fail, Port, Saved, ask, change, person_only, read, serde_json::json};
@@ -145,7 +145,7 @@ What the person will see can be made exact with [`.request(...)`](docs/actions.m
 | | |
 |---|---|
 | [The person's side](docs/window.md) | Your window or a terminal: requests, double clicks, saying no for good |
-| [More about actions](docs/actions.md) | Asking only sometimes and saying exactly what for, undo, following the app |
+| [The guide of your app](docs/app-guide.md) · [More about actions](docs/actions.md) | What to tell assistants, with a template. Asking only sometimes and saying exactly what for, undo, following the app |
 | [Settings](docs/settings.md) | How strict to be, secrets, limits for each assistant, other words, where things are kept |
 | [Data only in memory](docs/memory.md) | Apps without a file. An example: [`examples/board.rs`](examples/board.rs) |
 | [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program. An experimental panel: [`examples/panel`](examples/panel/main.rs) |
