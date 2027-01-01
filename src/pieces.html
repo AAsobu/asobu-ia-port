@@ -471,6 +471,27 @@ function redraw() {
   e?.focus({ preventScroll: true });
   if (at && e === same) e?.setSelectionRange(...at);
 }
+// The second click of a double click is not for another control that came to be there when the app answered in between.
+// The same control pressed again does count, and so does all that is done with the keyboard.
+const DOUBLE = 500; // Milliseconds, as most systems have it.
+let last = null, stray = false;
+// Two rows can have the same arguments. If there are fewer of those now, it is not the one that was pressed.
+function which(e) {
+  const mark = e.dataset.key;
+  if (!mark) return e;
+  const me = String(JSON.parse(mark)[0]);
+  return `${mark} ${seen.get(me.slice(0, me.lastIndexOf("]") + 1))}`;
+}
+addEventListener("pointerdown", (e) => {
+  const place = e.target.closest?.("label, [data-key], button, input, select, textarea"), what = place?.control ?? place;
+  // On the screen too: when the page gets shorter, the chat can move it under a pointer that is still.
+  const there = last && e.timeStamp - last.time < DOUBLE && (Math.hypot(e.screenX - last.x, e.screenY - last.y) <= 4
+    || (e.clientX >= last.box.left && e.clientX <= last.box.right && e.clientY >= last.box.top && e.clientY <= last.box.bottom));
+  stray = Boolean(what && there && which(what) !== last.which);
+  if (!stray) last = what ? { which: which(what), box: place.getBoundingClientRect(), x: e.screenX, y: e.screenY, time: e.timeStamp } : null;
+}, true);
+// With the keyboard, `detail` is 0.
+for (const type of ["mousedown", "click"]) addEventListener(type, (e) => { if (stray && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 // How a part that uses an action is called, for the notice.
 function called(action) {
   let found = null;

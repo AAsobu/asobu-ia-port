@@ -178,6 +178,7 @@ What comes from a page goes the same way as any call: limits, `revision`, permis
 
 - **These are for a page of your own.** The parts already do them, except choosing what [says which row it is](#the-parts).
 - Use names or numbers that stay with each thing, never their place in a list.
+- When something is removed, the next one can come under the second click of a double click. Do not count that one.
 - The page can load nothing from the internet. Put your styles, code and pictures in the file.
 - What your action returns is seen by the chat and the assistant too. Do not return secrets, and do not ask for them in a page.
 - `iaPort.call` sends first what `iaPort.later` still had.
