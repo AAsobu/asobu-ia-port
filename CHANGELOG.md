@@ -1,5 +1,11 @@
 # Changes
 
+## Not released
+
+- Experimental: [`Panel`](docs/panel.md), a page of your app that some chats show. You write the page, and the library announces it, gives it the data, uses your actions and says what waits for a yes. A click that was not answered is told, and trying again does nothing twice. A new example, `editor`.
+- With a panel, `wait` waits, and clicks are answered meanwhile.
+- A no in the chat that comes late counts also if something else was called in between.
+
 ## 1.0.1 - 2026-12-31
 
 - `wait` with an older `since` no longer ends because of the request that this assistant made itself. The person's answer, a change by others and a window that was opened again still end it.
