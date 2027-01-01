@@ -6,6 +6,7 @@ use crate::{
     action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
+    panel::LAST_BY_PAGE,
     port::{Done, Inner, Pause},
     requests, util,
 };
@@ -175,6 +176,9 @@ impl<S: State + 'static> Inner<S> {
                 let mut said = Vec::new();
                 if now.pending {
                     said.push("The person has not answered yet. They do it in the app's own window or console, not in this chat: tell them.");
+                }
+                if now.mark != since && self.last_by_page() {
+                    said.push(LAST_BY_PAGE);
                 }
                 // It asked for some seconds and gets nothing at once: that looks like a failure.
                 if !waits && now.mark == since && !ready {

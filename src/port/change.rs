@@ -248,6 +248,7 @@ impl<S: State + 'static> Inner<S> {
                 id: util::random_id(),
                 at: util::now(),
                 by: job.by.into(),
+                via: job.via.into(),
                 person: job.person,
                 action: job.action.into(),
                 fields: fields.to_vec(),

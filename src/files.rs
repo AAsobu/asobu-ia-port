@@ -116,6 +116,9 @@ pub(crate) struct Undo {
     pub id: String,
     pub at: u64,
     pub by: String,
+    /// As in the history. Empty in the notes of an older version.
+    #[serde(default)]
+    pub via: String,
     pub person: bool,
     pub action: String,
     pub fields: Vec<Field>,

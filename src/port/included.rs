@@ -2,7 +2,11 @@
 
 use super::{Inner, PERSON_ONLY, names};
 use crate::{
-    Action, Caller, Done, Fail, RevisionCheck, State, action::Run, files::Files, requests,
+    Action, Caller, Done, Fail, RevisionCheck, State,
+    action::Run,
+    files::Files,
+    panel::{BY_PAGE, PANEL},
+    requests,
 };
 use serde_json::{Value, json};
 
@@ -38,8 +42,20 @@ impl<S: State + 'static> Inner<S> {
     }
     pub(super) fn list_changes(&self) -> Result<Done, Fail> {
         let l = self.files.undo()?;
-        let l = l.iter().filter(|u| !u.person).map(|u| json!({"id": u.id, "at": u.at, "by": u.by, "action": u.action, "fields": names(&u.fields)}));
-        let v = json!({"changes": l.collect::<Vec<_>>()});
+        let mut by_page = false;
+        let l = l.iter().filter(|u| !u.person).map(|u| {
+            let mut v = json!({"id": u.id, "at": u.at, "by": u.by, "action": u.action, "fields": names(&u.fields)});
+            // `by` is the same for a click and for the assistant of that conversation.
+            if u.via == PANEL {
+                by_page = true;
+                v["via"] = PANEL.into();
+            }
+            v
+        });
+        let mut v = json!({"changes": l.collect::<Vec<_>>()});
+        if by_page {
+            v["message"] = BY_PAGE.into();
+        }
         Ok(Done::read(self.options.said(v)))
     }
 
@@ -80,6 +96,9 @@ impl<S: State + 'static> Inner<S> {
                 text += &format!(" Anywhere else, use `{}`.", word("wait"));
             }
             v["follow"] = text.into();
+        }
+        if let (false, Some(rules)) = (self.panels.is_empty(), v["rules"].as_array_mut()) {
+            rules.push(BY_PAGE.into());
         }
         if self.options.revision != RevisionCheck::Off {
             let rule = format!(

@@ -214,6 +214,36 @@ fn a_repeated_click_is_done_once() {
     );
 }
 
+/// The name is the same for both: without this, an assistant took a click for somebody else's change.
+#[test]
+fn the_assistant_is_told_what_came_through_the_page() {
+    let mut c = Chat::new(&dir("told"), Options::new(), false);
+    let rules = c.call("help", json!({}))["data"]["rules"].to_string();
+    assert!(rules.contains("`via`: `panel`") && rules.contains("not proof"));
+    let mark = c.call("wait", json!({}))["data"]["mark"].clone();
+    c.call("add", json!({"item": "a"}));
+    let v = c.call("changes", json!({}))["data"].clone();
+    assert!(v["changes"][0].get("via").is_none() && v.get("message").is_none());
+    let v = c.call("wait", json!({"since": mark}))["data"].clone();
+    assert!(v["changed"] == true && v.get("message").is_none(), "{v}");
+
+    c.call("panel_add", json!({"item": "b", "click_id": "one"}));
+    let v = c.call("changes", json!({}))["data"].clone();
+    let l = v["changes"].as_array().unwrap();
+    assert!(l[0].get("via").is_none() && l[1]["via"] == "panel", "{v}");
+    assert_eq!(l[0]["by"], l[1]["by"]);
+    assert!(v["message"].as_str().unwrap().contains("not proof"));
+    let v = c.call("wait", json!({"since": mark}))["data"].clone();
+    assert!(v["message"].as_str().unwrap().contains("not proof"), "{v}");
+    // A change of the assistant that fails is not the last one; one that is done is.
+    c.call("add", json!({"item": "c", "revision": "old"}));
+    let v = c.call("wait", json!({"since": mark}))["data"].clone();
+    assert!(v["message"].as_str().is_some(), "{v}");
+    c.call("add", json!({"item": "c"}));
+    let v = c.call("wait", json!({"since": mark}))["data"].clone();
+    assert!(v.get("message").is_none(), "{v}");
+}
+
 #[test]
 fn a_page_uses_only_what_was_named() {
     let d = dir("named");

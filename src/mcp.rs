@@ -698,7 +698,9 @@ mod tests {
         // The change is what the assistant was waiting for.
         let wait = c.next();
         assert_eq!(wait["id"], 1, "{wait}");
-        assert_eq!(wait["result"]["structuredContent"]["data"]["changed"], true);
+        let wait = &wait["result"]["structuredContent"]["data"];
+        assert_eq!(wait["changed"], true);
+        assert_eq!(wait["message"], crate::panel::LAST_BY_PAGE);
         let show = c.next();
         assert_eq!(show["id"], 3, "{show}");
         assert_eq!(show["result"]["structuredContent"]["data"], json!(["x"]));

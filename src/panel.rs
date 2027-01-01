@@ -4,7 +4,7 @@
 //! chat's program that let a page use the tools of the assistant would get round that. `announce` tells it not to.
 
 use crate::{
-    Action, Caller, Fail, Port, State,
+    Action, Caller, Fail, HistoryEntry, Port, State,
     action::{Builtin, Run},
     port::{Done, Inner, NOT_ALLOWED},
 };
@@ -21,6 +21,11 @@ const TWIN: &str = "panel_";
 /// With `TWIN` before it: what waits for the person.
 const ASKED: &str = "asked";
 const CLICK: &str = "click_id";
+/// The `via` of what comes from a page.
+pub(crate) const PANEL: &str = "panel";
+/// For the assistant. It says what is known and no more: `via` depends on the chat's program.
+pub(crate) const BY_PAGE: &str = "A change with `via`: `panel` came through the app's page in a chat, where the person can click. `by` is then the name of that chat's program. It was probably the person, but this is not proof: if it matters, ask them.";
+pub(crate) const LAST_BY_PAGE: &str = "The last change came through the app's page in a chat, where the person can click. It was probably the person, but this is not proof: if it matters, ask them.";
 /// How many clicks are remembered, so that one that is repeated is not done twice.
 const CLICKS: usize = 50;
 
@@ -125,6 +130,13 @@ pub(crate) fn mistake<S>(panels: &[Panel], actions: &[Action<S>]) -> Option<Stri
 pub(crate) struct Clicks(VecDeque<(String, Value, Value)>);
 
 impl<S: State + 'static> Inner<S> {
+    /// Whether the last change that was done came from a page. Without a history, nobody knows.
+    pub(crate) fn last_by_page(&self) -> bool {
+        // The failed ones are there too.
+        let done = |l: Vec<HistoryEntry>| l.into_iter().rev().find(|h| h.error.is_none());
+        let last = || self.files.history(100).ok().and_then(done);
+        !self.panels.is_empty() && last().is_some_and(|h| !h.person && h.via == PANEL)
+    }
     /// The actions that some page can use, each one once.
     fn page_actions(&self) -> Vec<&Action<S>> {
         let used = |a: &&Action<S>| {
@@ -271,7 +283,7 @@ impl<S: State + 'static> Inner<S> {
     ) -> Option<Value> {
         let i = &*port.inner;
         let name = name.strip_prefix(TWIN).filter(|_| !i.panels.is_empty())?;
-        let who = Caller::new(client, "panel").read_only(read_only);
+        let who = Caller::new(client, PANEL).read_only(read_only);
         let mut args = args.clone();
         // A page can do no more than the assistant of the same conversation. Otherwise a limit for `mcp` would be
         // worth nothing with a chat's program that offers the twins to the assistant.
