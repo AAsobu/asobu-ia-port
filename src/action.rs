@@ -31,7 +31,7 @@ pub struct Arg {
     pub(crate) name: String,
     help: String,
     kind: Kind,
-    required: bool,
+    pub(crate) required: bool,
     pub(crate) secret: bool,
     min: Option<f64>,
     max: Option<f64>,
@@ -171,6 +171,27 @@ impl Arg {
             }
             Kind::Text | Kind::Choice(_) | Kind::Revision => same(),
         }
+    }
+    pub(crate) fn is_revision(&self) -> bool {
+        self.kind == Kind::Revision
+    }
+    /// For a value that is in the code of the app.
+    pub(crate) fn fits(&self, v: &Value) -> Result<(), String> {
+        self.check(v, &Options::new())
+            .map_err(|m| format!("`{}` has to be {m}.", self.name))
+    }
+    /// What a control of a panel has to know: the type, the limits, and the options if it has them.
+    pub(crate) fn for_control(&self) -> (Value, Option<&[String]>) {
+        let (kind, step, options) = match &self.kind {
+            Kind::Integer => ("number", json!(1), None),
+            Kind::Number => ("number", Value::Null, None),
+            Kind::Flag => ("boolean", Value::Null, None),
+            Kind::Choice(l) => ("string", Value::Null, Some(l.as_slice())),
+            Kind::Text => ("string", Value::Null, None),
+            Kind::Texts | Kind::Revision => ("other", Value::Null, None),
+        };
+        let about = json!({"type": kind, "step": step, "min": self.min, "max": self.max});
+        (about, options)
     }
     pub(crate) fn repeats(&self) -> bool {
         self.kind == Kind::Texts

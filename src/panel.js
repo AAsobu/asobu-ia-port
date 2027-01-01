@@ -52,7 +52,8 @@ async function tool(action, args, late) {
 // ---- What the page is told
 
 let told = { data() {}, state() {} }, started = false, ended = false;
-let input = {}, rev = null, fresh = null, known = null, outdated = false, dirty = false, reading = false, running = false, pressed = false;
+// `prior`: what it was read with before `show`, until the app answers.
+let input = {}, prior = null, rev = null, fresh = null, known = null, outdated = false, dirty = false, reading = false, running = false, pressed = false;
 // Goes up with each change that the app answered: what was being read before it is old.
 let epoch = 0;
 let problem = null, waiting = [];
@@ -82,10 +83,15 @@ async function read() {
   try {
     const a = await tool(SHOWN, input);
     if (before !== epoch) dirty = true;
-    else if (a.ok) { fresh = a; worked = true; }
-    else problem = { code: a.error.code, action: SHOWN, message: a.error.message, repeat: null };
+    else if (a.ok) { fresh = a; prior = null; worked = true; }
+    else {
+      problem = { code: a.error.code, action: SHOWN, message: a.error.message, repeat: null };
+      // What is seen goes on being what was read before.
+      if (prior) { input = prior; prior = null; fresh ??= known; }
+    }
   } catch (e) {
     every(0);
+    if (prior) { input = prior; prior = null; }
     fresh ??= known;
     problem ??= { code: "no_answer", action: SHOWN, message: `What you see may be old. ${e.message}`, repeat: null };
   }
@@ -303,6 +309,16 @@ function refresh() {
   look();
 }
 
+// Reads with other arguments, such as another period. Those not named stay as they were.
+function show(args = {}) {
+  check(SHOWN);
+  prior ??= input;
+  input = { ...input, ...args };
+  epoch++;
+  fresh = null;
+  refresh();
+}
+
 // ---- The life of the page
 
 function dress(context) {
@@ -386,5 +402,7 @@ function start(on = {}) {
     tell();
   });
 }
-window.iaPort = Object.freeze({ start, call, later, refresh, every, readOnly: setup.readOnly });
+window.iaPort = Object.freeze({ start, call, later, show, refresh, every, readOnly: setup.readOnly,
+  // For the library's own page of parts.
+  parts: { shown: SHOWN, parts: setup.parts, words: setup.words } });
 })();

@@ -6,12 +6,15 @@
 use crate::{
     Action, Caller, Fail, HistoryEntry, Port, State,
     action::{Builtin, Run},
+    part::{Part, WORDS},
     port::{Done, Inner, NOT_ALLOWED},
 };
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
 
 const SCRIPT: &str = include_str!("panel.js");
+/// Draws the parts of a panel that has no page of its own.
+const PIECES: &str = include_str!("pieces.html");
 const PAGE_TYPE: &str = "text/html;profile=mcp-app";
 const EXTENSION: &str = "io.modelcontextprotocol/ui";
 /// Each action that the page can use has a twin with this before its name. The chat offers it to the page and
@@ -58,6 +61,10 @@ pub struct Panel {
     pub(crate) can: Vec<String>,
     html: String,
     border: bool,
+    parts: Vec<Part>,
+    words: Map<String, Value>,
+    /// `parts`, once the actions are known.
+    described: Option<Vec<Value>>,
 }
 impl Panel {
     /// `action` is one of your [`read`](crate::read) actions. When an assistant uses it, the chat shows this
@@ -68,7 +75,47 @@ impl Panel {
             can: Vec::new(),
             html: html.into(),
             border: true,
+            parts: Vec::new(),
+            words: Map::new(),
+            described: None,
         }
+    }
+    pub(crate) fn made_of(action: &str, can: Vec<String>, parts: Vec<Part>) -> Self {
+        let words = WORDS.iter().map(|(k, v)| ((*k).into(), (*v).into()));
+        Self {
+            can,
+            parts,
+            words: words.collect(),
+            ..Self::new(action, PIECES)
+        }
+    }
+    /// Says in another way, or in another language, what a page made with [`Panel::parts`] says by itself:
+    /// `.words([("send", "Enviar"), ("refresh", "Actualizar")])`. `docs/panel.md` has the list.
+    pub fn words<A: Into<String>, B: Into<String>>(
+        mut self,
+        list: impl IntoIterator<Item = (A, B)>,
+    ) -> Self {
+        let list = list.into_iter().map(|(k, v)| (k.into(), v.into().into()));
+        self.words.extend(list);
+        self
+    }
+    pub(crate) fn described(&self) -> Option<&[Value]> {
+        self.described.as_deref()
+    }
+    /// Gives each part what its action says, and finds what is wrong in them.
+    pub(crate) fn describe<S>(&mut self, actions: &[Action<S>]) -> Result<(), String> {
+        let wrong = |m: String| format!("The panel of `{}`: {m}", self.shown);
+        let known = |k: &String| !WORDS.iter().any(|w| w.0 == k);
+        if let Some(k) = self.words.keys().find(|k| known(k)) {
+            return Err(wrong(format!("it has no word `{k}`.")));
+        }
+        if self.html != PIECES {
+            return Ok(());
+        }
+        let one = |p: &Part| p.describe(&self.shown, actions);
+        let l: Result<Vec<Value>, String> = self.parts.iter().map(one).collect();
+        self.described = Some(l.map_err(wrong)?);
+        Ok(())
     }
     /// Another action that the page may use. Besides your own, `undo` and `changes`.
     pub fn can(mut self, action: &str) -> Self {
@@ -260,6 +307,7 @@ impl<S: State + 'static> Inner<S> {
             "name": self.name, "version": self.version, "shown": p.shown, "can": can,
             "revision": revision, "readOnly": read_only, "asks": self.page_asks(read_only),
             "chat": self.options.yes_in_chat && !S::in_memory(),
+            "parts": p.described, "words": p.words,
         });
         // So that no name can close the script.
         let setup = setup.to_string().replace('<', "\\u003c");

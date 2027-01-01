@@ -57,7 +57,7 @@ impl<S: State + 'static> Builder<S> {
             guide,
             mut actions,
             options,
-            panels,
+            mut panels,
             store,
         } = self;
         check::<S>(&actions, &options).map_err(|m| Fail::new("invalid_setup", m))?;
@@ -85,6 +85,10 @@ impl<S: State + 'static> Builder<S> {
                 .push(Arg::text(options.word("reason")).help(
                     "Why, in one sentence. The person reads it if they have to accept this.",
                 ));
+        }
+        for p in &mut panels {
+            p.describe(&actions)
+                .map_err(|m| Fail::new("invalid_setup", m))?;
         }
         if let Some(m) = panel::mistake(&panels, &actions) {
             return Err(Fail::new("invalid_setup", m));
