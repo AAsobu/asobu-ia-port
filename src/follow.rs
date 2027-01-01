@@ -259,7 +259,8 @@ impl<S: State + 'static> Port<S> {
                 return Ok(true);
             }
             sleep(times.check.min(left));
-            let quiet_too = sent_data.elapsed() >= times.data;
+            // Asked after looking, which can take a while.
+            let quiet_too = || sent_data.elapsed() >= times.data;
             let (what, r) = news(i.look(app, who), &mut seen, quiet_too);
             if !what.is_empty() {
                 out(&event(what, &r, &i.options))?;
@@ -279,13 +280,13 @@ impl<S: State + 'static> Port<S> {
 fn news(
     look: Result<Look, Fail>,
     seen: &mut (String, Value),
-    quiet_too: bool,
+    quiet_too: impl FnOnce() -> bool,
 ) -> (&'static str, Result<Done, Fail>) {
     match look {
         Ok(l) => {
             let what = if l.mark != seen.0 {
                 "change"
-            } else if l.quiet != seen.1 && quiet_too {
+            } else if l.quiet != seen.1 && quiet_too() {
                 "data"
             } else {
                 ""
