@@ -1,19 +1,76 @@
 # A page of your app in the chat, experimental
 
-Some chats can show a small page of your app, such as a list to tick or an editor. You say what it has, or write the page yourself, and the library does the rest. It is optional: an app without one does not change, and a chat that cannot show pages gives the same data as text. It may still change in a later version.
+Some chats can show a small page of your app, such as a list to tick or an editor. [Where it was tried](assistants.md). You say what it has, or write the page yourself, and the library does the rest. It is optional: an app without one does not change, and a chat that cannot show pages gives the same data as text. It may still change in a later version.
 
 ## With parts, without HTML
 
-```rust
-.panel(Panel::parts("list", [
-    Part::list("tasks", [Part::check("mark", "done").label("{title}")]),
-]))
+It needs version 1.1 of this library, or a later one: `cargo add asobu-ia-port@1.1`. The panel is one more thing that you say of your `Port`, after the actions and before `.build()`. This is a whole `src/main.rs`, a shorter Notes than [the one of the first page](../README.md#your-app-in-15-minutes):
+
+```rust,no_run
+use asobu_ia_port::{Arg, Fail, Panel, Part, Port, Saved, change, read, serde_json::json};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Notes {
+    notes: Vec<String>,
+}
+type App = Saved<Notes>;
+
+fn port() -> Result<Port<App>, Fail> {
+    Port::new("notes", env!("CARGO_PKG_VERSION"), "notes.ia-port")
+        .guide("Short notes, numbered from 1. Read `list` before using a number.")
+        .action(read("list", "All the notes.").run(|app: &App, _| {
+            let rows = app.notes.iter().enumerate().map(|(i, text)| json!({ "number": i + 1, "text": text }));
+            Ok(json!({ "notes": rows.collect::<Vec<_>>() }))
+        }))
+        .action(change("add", "Adds a note.").arg(Arg::text("text").required().max(500)).run(|app: &mut App, call| {
+            app.notes.push(call.text("text")?.to_owned());
+            Ok(json!({}))
+        }))
+        .action(change("remove", "Removes a note.").arg(Arg::integer("number").required().min(1)).run(|app: &mut App, call| {
+            let n = call.integer("number")? as usize;
+            if n > app.notes.len() {
+                return Err(Fail::new("no_such_note", format!("There is no note {n}.")));
+            }
+            app.notes.remove(n - 1);
+            Ok(json!({}))
+        }))
+        .panel(Panel::parts("list", [
+            Part::list("notes", [Part::row([Part::text("{text}"), Part::button("remove", "Remove")])]),
+            Part::field("add", "text").label("New note"),
+        ]))
+        .build()
+}
+
+fn main() -> Result<std::process::ExitCode, Fail> {
+    let mut app = Saved::open("notes.json", Notes::default())?;
+    let port = port()?;
+    if let Some(code) = port.run_from_args(&mut app) {
+        return Ok(code);
+    }
+    port.desk()?.console().run(&mut app)?;
+    Ok(std::process::ExitCode::SUCCESS)
+}
 ```
 
-`list` is one of your `read` actions: when an assistant uses it, the chat shows the panel, with what it returned. `mark` is another action, and `done` one of its arguments. Your `main` stays as it is, with `run_from_args`.
+`list` is a `read` action: when an assistant uses it, the chat shows the panel, with what it returned. `remove` and `add` are other actions, and `text` is an argument of `add`. Your `main` does not change, with `run_from_args`.
+
+### See it in the chat
+
+1. **Build it, and connect it** as [any app](../README.md#your-app-in-15-minutes), in its step 4. If it was already connected, close what is using it before building, and then connect it again or start the chat's program again: it asks what your app has only when it connects.
+2. **Write in a new conversation:** "Show me my notes." The assistant uses `list`, and the panel comes out in its answer: your notes, each with Remove, and a box to write another one, with Send. Without notes, it says "Nothing here."
+3. **Add a note there.** It has to appear in the list.
+
+If there is only text:
+
+- **Did the assistant use `list`?** If not, ask for it by its name.
+- **Does your app have the panel?** In the folder of your app, `cargo run -- ai help` has to say "came through the app's page" in its `rules`. If it does not, `.panel(...)` is missing. If it does, look at whether the chat starts that same executable, and connect it again.
+- **If both are right, that chat may not show pages.** [Some do not](assistants.md), and a terminal cannot. Nothing is broken: ask by writing, or use another chat.
+
+### The parts
 
 - **A text with braces shows data:** `"{done} of {total}"`. With a dot, what is inside something: `"{owner.name}"`. In a list, a table or a board, the names are those of each row.
-- **A control is an action and one of its arguments.** Its limits and options are those of the argument, so you do not write them twice. The other required arguments, here `number`, come from the data with the same name, or from `.with("number", 1)`.
+- **A control is an action and one of its arguments.** Its limits and options are those of the argument, so you do not write them twice. The other required arguments, here the `number` of `remove`, come from the data with the same name, or from `.with("number", 1)`.
 - **The panel can use the actions that its parts name, and no others.** An argument marked as secret cannot be in one.
 
 | To show | |
@@ -50,9 +107,9 @@ The notice of what waits for a yes, the one of a click that did not arrive, and 
 
 ## With a page of your own
 
-For what the parts do not do, write the page: HTML, with your styles and your code. The rest is the same.
+For what the parts do not do, write the page: HTML, with your styles and your code. The rest is the same. For an app with a list of tasks and an action `mark`:
 
-```rust
+```rust,ignore
 .panel(Panel::new("list", include_str!("tasks.html")).can("mark"))
 ```
 
