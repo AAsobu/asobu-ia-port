@@ -3,7 +3,7 @@
 
 use super::{Inner, names, undo::needs};
 use crate::{
-    Call, Fail, History, Request, State,
+    Call, Done, Fail, History, Request, State,
     action::AskFn,
     chat::Asking,
     desk::HistoryEntry,
@@ -40,6 +40,15 @@ pub(crate) struct Outcome<R> {
     pub revision: Option<Value>,
     pub warning: Option<String>,
 }
+impl From<Outcome<Value>> for Done {
+    fn from(o: Outcome<Value>) -> Self {
+        Self {
+            data: o.value,
+            revision: o.revision,
+            warning: o.warning,
+        }
+    }
+}
 
 impl<S: State + 'static> Inner<S> {
     /// The only way anything gets changed. In order: lock, read again, revision, permission, your
@@ -58,15 +67,7 @@ impl<S: State + 'static> Inner<S> {
         let _lock = self.files.lock()?;
         app.reload()?;
         if let Some(given) = job.revision {
-            let now = self
-                .current(app)
-                .ok_or_else(|| Fail::new("no_revision", "This app has no revisions."))?;
-            if !now.is(given) {
-                return Err(Fail::new(
-                    "revision_changed",
-                    "The state changed after you read it, and nothing was done. Read again and decide again.",
-                ));
-            }
+            self.same_revision(app, given)?;
         }
         if !job.person {
             app.can_change()?;
@@ -146,6 +147,21 @@ impl<S: State + 'static> Inner<S> {
         })
     }
 
+    fn same_revision(&self, app: &S, given: &Value) -> Result<(), Fail> {
+        let now = self
+            .current(app)
+            .ok_or_else(|| Fail::new("no_revision", "This app has no revisions."))?;
+        if !now.is(given) {
+            return Err(Fail::new(
+                "revision_changed",
+                "The state changed after you read it, and nothing was done. Read again and decide again.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// From the action's own code until it is saved. If it fails after `noted` is set, the list for undo
+    /// was already written and has to go back to that.
     #[allow(clippy::too_many_arguments)]
     fn apply<R>(
         &self,
@@ -191,7 +207,30 @@ impl<S: State + 'static> Inner<S> {
                 self.files.add_permitted([&[][..]])?;
             }
         }
-        if (self.options.undo == 0 || !known) && job.undoing.is_none() {
+        // The note for undo is also written before the change it is about.
+        if job.undoing.is_none() {
+            self.note_undo(job, &fields, known, noted)?;
+        }
+        app.save()?;
+        // From here on it is done, whatever happens to the rest.
+        *noted = None;
+        if let Some(u) = job.undoing.and_then(|u| u.borrow().clone()) {
+            let _ = self.forget(&u.id);
+        }
+        let _ = self.files.touch();
+        Ok((value, fields))
+    }
+
+    /// Writes down how to undo this change. `known`: whether `fields` is all that changed. What the list
+    /// was before goes into `noted` before writing, so that it can go back.
+    fn note_undo(
+        &self,
+        job: &Job<'_>,
+        fields: &[Field],
+        known: bool,
+        noted: &mut Option<Vec<Undo>>,
+    ) -> Result<(), Fail> {
+        if self.options.undo == 0 || !known {
             // This change leaves no note, so older ones must not be undone over it.
             let mut list = self.files.undo()?;
             let all = list.clone();
@@ -202,8 +241,7 @@ impl<S: State + 'static> Inner<S> {
                 self.files.save_undo(&list)?;
             }
         }
-        // The note for undo is also written before the change it is about.
-        if self.options.undo > 0 && !fields.is_empty() && job.undoing.is_none() {
+        if self.options.undo > 0 && !fields.is_empty() {
             let permitted = self.files.permitted()?;
             let u = Undo {
                 asked: fields.iter().any(|f| !f.secret && needs(f, &permitted)),
@@ -212,7 +250,7 @@ impl<S: State + 'static> Inner<S> {
                 by: job.by.into(),
                 person: job.person,
                 action: job.action.into(),
-                fields: fields.clone(),
+                fields: fields.to_vec(),
             };
             let mut list = self.files.undo()?;
             *noted = Some(list.clone());
@@ -220,14 +258,7 @@ impl<S: State + 'static> Inner<S> {
             list.drain(..list.len().saturating_sub(self.options.undo));
             self.files.save_undo(&list)?;
         }
-        app.save()?;
-        // From here on it is done, whatever happens to the rest.
-        *noted = None;
-        if let Some(u) = job.undoing.and_then(|u| u.borrow().clone()) {
-            let _ = self.forget(&u.id);
-        }
-        let _ = self.files.touch();
-        Ok((value, fields))
+        Ok(())
     }
 
     fn log(

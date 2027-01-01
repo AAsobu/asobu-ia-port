@@ -1,18 +1,46 @@
 //! What the included actions that only read answer.
 
-use super::{Inner, PERSON_ONLY};
-use crate::{Action, Caller, Fail, RevisionCheck, State, action::Run};
+use super::{Inner, PERSON_ONLY, names};
+use crate::{
+    Action, Caller, Done, Fail, RevisionCheck, State, action::Run, files::Files, requests,
+};
 use serde_json::{Value, json};
 
 impl<S: State + 'static> Inner<S> {
+    pub(super) fn status(&self, app: &S, who: &Caller) -> Result<Done, Fail> {
+        let mut v = app
+            .status()
+            .json(self.may_change(who).and_then(|()| app.can_change()));
+        v["app"] = json!({"name": self.name, "version": self.version});
+        v["window_open"] = self.files.window_open()?.into();
+        v["waiting_for_person"] =
+            Files::waiting(&requests::valid(&self.files, &self.options)?).into();
+        Ok(Done {
+            revision: self.revision(app),
+            ..Done::read(self.options.said(v))
+        })
+    }
     /// For `status`: whether anything that changes something would be let through.
-    pub(super) fn may_change(&self, who: &Caller) -> Result<(), Fail> {
+    fn may_change(&self, who: &Caller) -> Result<(), Fail> {
         self.writable(who)?;
         let mut all = self.actions.iter().filter(|a| a.changes()).peekable();
         if all.peek().is_some() && !all.any(|a| self.allowed(who, a)) {
             return Err(Fail::new("not_allowed", "This app only lets you read."));
         }
         Ok(())
+    }
+
+    pub(super) fn list_requests(&self) -> Result<Done, Fail> {
+        let l = requests::valid(&self.files, &self.options)?;
+        let l: Vec<Value> = l.iter().map(|r| json!({"id": r.id, "action": r.action, "answer": r.answer, "asked_at": r.asked_at})).collect();
+        let v = json!({"window_open": self.files.window_open()?, "requests": l});
+        Ok(Done::read(self.options.said(v)))
+    }
+    pub(super) fn list_changes(&self) -> Result<Done, Fail> {
+        let l = self.files.undo()?;
+        let l = l.iter().filter(|u| !u.person).map(|u| json!({"id": u.id, "at": u.at, "by": u.by, "action": u.action, "fields": names(&u.fields)}));
+        let v = json!({"changes": l.collect::<Vec<_>>()});
+        Ok(Done::read(self.options.said(v)))
     }
 
     pub(super) fn help(&self) -> Value {

@@ -15,13 +15,12 @@ use crate::{
     chat::Asking,
     desk::Activity,
     diff::{self, Field},
-    files::{Files, Undo},
+    files::Files,
     follow::WAIT_MAX,
-    requests, util,
+    util,
 };
 use serde_json::{Map, Value, json};
 use std::{
-    cell::RefCell,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -88,6 +87,14 @@ pub struct Done {
     pub warning: Option<String>,
 }
 impl Done {
+    /// What only reads, without a revision.
+    fn read(data: Value) -> Self {
+        Self {
+            data,
+            revision: None,
+            warning: None,
+        }
+    }
     /// The answer an assistant gets.
     pub(crate) fn json(r: &Result<Self, Fail>) -> Value {
         match r {
@@ -311,28 +318,12 @@ impl<S: State + 'static> Inner<S> {
         let name = a.base.name.as_str();
         let mut args = self.admit(who, a, args)?;
         let word = |w| self.options.word(w);
-        let read = |v| Done {
-            data: v,
-            revision: None,
-            warning: None,
-        };
 
         // These do not need the state, so they work even if it cannot be read.
         match a.run {
-            Run::Builtin(Builtin::Help) => return Ok(read(self.options.said(self.help()))),
-            Run::Builtin(Builtin::Requests) => {
-                let l = requests::valid(&self.files, &self.options)?;
-                let l: Vec<Value> = l.iter().map(|r| json!({"id": r.id, "action": r.action, "answer": r.answer, "asked_at": r.asked_at})).collect();
-                let v = json!({"window_open": self.files.window_open()?, "requests": l});
-                return Ok(read(self.options.said(v)));
-            }
-            Run::Builtin(Builtin::Changes) => {
-                let l = self.files.undo()?;
-                let l = l.iter().filter(|u| !u.person).map(|u| json!({"id": u.id, "at": u.at, "by": u.by, "action": u.action, "fields": names(&u.fields)}));
-                return Ok(read(
-                    self.options.said(json!({"changes": l.collect::<Vec<_>>()})),
-                ));
-            }
+            Run::Builtin(Builtin::Help) => return Ok(Done::read(self.options.said(self.help()))),
+            Run::Builtin(Builtin::Requests) => return self.list_requests(),
+            Run::Builtin(Builtin::Changes) => return self.list_changes(),
             Run::Builtin(Builtin::Wait) => return self.wait(app, who, &args),
             Run::Builtin(Builtin::Result) => {
                 return self.result(
@@ -374,11 +365,6 @@ impl<S: State + 'static> Inner<S> {
             undoing: None,
             chat,
         };
-        let done = |o: Outcome<Value>| Done {
-            data: o.value,
-            revision: o.revision,
-            warning: o.warning,
-        };
         // Each kind of action goes its own way. All that change something end in `change`.
         match &a.run {
             Run::Read(f) => {
@@ -390,46 +376,21 @@ impl<S: State + 'static> Inner<S> {
                 };
                 Ok(Done {
                     revision: self.revision(app),
-                    ..read(f(app, &call)?)
+                    ..Done::read(f(app, &call)?)
                 })
             }
-            Run::Change(f) => self.change(app, &job, None, &mut |s, c| f(s, c)).map(done),
+            Run::Change(f) => self
+                .change(app, &job, None, &mut |s, c| f(s, c))
+                .map(Done::from),
             Run::Ask(q, f) => self
                 .change(app, &job, Some(&**q), &mut |s, c| f(s, c))
-                .map(done),
+                .map(Done::from),
             Run::Builtin(Builtin::Undo) => {
-                let (id, wanted) = (
-                    RefCell::default(),
-                    args.get(word("id")).and_then(Value::as_str),
-                );
-                let o = self.undo(
-                    app,
-                    Job {
-                        undoing: Some(&id),
-                        ..job
-                    },
-                    wanted,
-                )?;
-                let data = json!({"undone": id.borrow().as_ref().map(|u: &Undo| &u.id), "not_undone": o.value});
-                Ok(done(Outcome {
-                    value: self.options.said(data),
-                    revision: o.revision,
-                    warning: o.warning,
-                }))
+                let wanted = args.get(word("id")).and_then(Value::as_str);
+                self.undo_asked(app, job, wanted)
             }
-            Run::Builtin(_) => {
-                let mut v = app
-                    .status()
-                    .json(self.may_change(who).and_then(|()| app.can_change()));
-                v["app"] = json!({"name": self.name, "version": self.version});
-                v["window_open"] = self.files.window_open()?.into();
-                v["waiting_for_person"] =
-                    Files::waiting(&requests::valid(&self.files, &self.options)?).into();
-                Ok(Done {
-                    revision: self.revision(app),
-                    ..read(self.options.said(v))
-                })
-            }
+            // The only one left is `status`.
+            Run::Builtin(_) => self.status(app, who),
             Run::PersonOnly => Err(Fail::new("person_only", PERSON_ONLY)),
         }
     }

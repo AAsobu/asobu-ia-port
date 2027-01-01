@@ -429,32 +429,39 @@ impl Gate<'_> {
                 "An action outside the state can ask only once. Put everything in one request.",
             ));
         }
+        if self.files.window_open()? {
+            return self.ask_in_window(q);
+        }
         // Without a window, the only other place to ask is the chat.
-        if !self.files.window_open()? {
-            if let (Some(chat), false) = (self.chat, q.in_app) {
-                let yes = Cell::new(false);
-                let answer = chat.request(
-                    self.app,
-                    self.action,
-                    self.args,
-                    self.shown,
-                    self.reason,
-                    q,
-                    self.options,
-                    &yes,
-                );
-                if yes.get() {
-                    self.allowed.set(true);
-                    self.in_chat.set(true);
-                }
-                return answer;
-            }
-            return Err(Fail::new(
+        match self.chat {
+            Some(chat) if !q.in_app => self.ask_in_chat(chat, q),
+            _ => Err(Fail::new(
                 "window_closed",
                 "Nothing was done. Only the person can allow this, and the app's window is closed. Ask them to open it, and call again.",
-            ));
+            )),
         }
-        // With a window: has the person already been asked exactly this?
+    }
+    fn ask_in_chat(&self, chat: &Asking, q: Request) -> Result<Answer, Fail> {
+        let yes = Cell::new(false);
+        let answer = chat.request(
+            self.app,
+            self.action,
+            self.args,
+            self.shown,
+            self.reason,
+            q,
+            self.options,
+            &yes,
+        );
+        if yes.get() {
+            self.allowed.set(true);
+            self.in_chat.set(true);
+        }
+        answer
+    }
+    /// Looks for the same request in the list, and adds it if it is not there.
+    fn ask_in_window(&self, q: Request) -> Result<Answer, Fail> {
+        // Has the person already been asked exactly this?
         let mark = util::mark(
             self.files.key(),
             &json!([self.action, self.args, q.summary, q.details]),

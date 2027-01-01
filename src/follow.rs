@@ -259,28 +259,8 @@ impl<S: State + 'static> Port<S> {
                 return Ok(true);
             }
             sleep(times.check.min(left));
-            let (what, r) = match i.look(app, who) {
-                Ok(l) => {
-                    let what = if l.mark != seen.0 {
-                        "change"
-                    } else if l.quiet != seen.1 && sent_data.elapsed() >= times.data {
-                        "data"
-                    } else {
-                        ""
-                    };
-                    if !what.is_empty() {
-                        seen = (l.mark, l.quiet);
-                    }
-                    (what, Ok(l.done))
-                }
-                // Said once. When it can be read again, that is a change.
-                Err(e) => {
-                    let mark = format!("error {}", e.code);
-                    let what = if seen.0 == mark { "" } else { "error" };
-                    seen.0 = mark;
-                    (what, Err(e))
-                }
-            };
+            let quiet_too = sent_data.elapsed() >= times.data;
+            let (what, r) = news(i.look(app, who), &mut seen, quiet_too);
             if !what.is_empty() {
                 out(&event(what, &r, &i.options))?;
                 (sent, sent_data) = (Instant::now(), Instant::now());
@@ -290,6 +270,37 @@ impl<S: State + 'static> Port<S> {
                     .outside(json!({"ok": true, "event": "alive", "at": util::now()})))?;
                 sent = Instant::now();
             }
+        }
+    }
+}
+
+/// Which event this look is, or nothing if it has no news. `seen` is what was told last: the mark, and the
+/// quiet data.
+fn news(
+    look: Result<Look, Fail>,
+    seen: &mut (String, Value),
+    quiet_too: bool,
+) -> (&'static str, Result<Done, Fail>) {
+    match look {
+        Ok(l) => {
+            let what = if l.mark != seen.0 {
+                "change"
+            } else if l.quiet != seen.1 && quiet_too {
+                "data"
+            } else {
+                ""
+            };
+            if !what.is_empty() {
+                *seen = (l.mark, l.quiet);
+            }
+            (what, Ok(l.done))
+        }
+        // Said once. When it can be read again, that is a change.
+        Err(e) => {
+            let mark = format!("error {}", e.code);
+            let what = if seen.0 == mark { "" } else { "error" };
+            seen.0 = mark;
+            (what, Err(e))
         }
     }
 }

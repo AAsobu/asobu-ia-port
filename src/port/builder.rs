@@ -52,35 +52,7 @@ impl<S: State + 'static> Builder<S> {
             options,
             store,
         } = self;
-        let wrong = |m: String| Fail::new("invalid_setup", m);
-        if let Some(m) = options.wrong_words() {
-            return Err(wrong(m));
-        }
-        // An action of the app takes the place of an included one on purpose, by using its name. With
-        // a word chosen by the app, it can only be a mistake.
-        let taken = |(old, new): &&(String, String)| {
-            (old == "follow" || Builtin::ALL.iter().any(|b| b.name() == old))
-                && actions.iter().any(|a| a.base.name == *new)
-        };
-        if let Some((old, new)) = options.words.iter().find(taken) {
-            return Err(wrong(format!(
-                "`{new}` cannot be the new name of `{old}`: the app has an action called like that."
-            )));
-        }
-        for (i, a) in actions.iter().enumerate() {
-            if let Some(m) = a.mistake(&options) {
-                return Err(wrong(m));
-            }
-            if actions[..i].iter().any(|b| b.base.name == a.base.name) {
-                return Err(wrong(format!("`{}` is there twice.", a.base.name)));
-            }
-        }
-        let collect = options.word(Builtin::Result.name());
-        if S::in_memory() && actions.iter().any(|a| a.base.name == collect) {
-            return Err(wrong(format!(
-                "`{collect}` is how the answer of a slow call is collected. Give yours another name."
-            )));
-        }
+        check::<S>(&actions, &options).map_err(|m| Fail::new("invalid_setup", m))?;
         for b in Builtin::ALL {
             let new = Action::builtin(b, &options);
             let off = match b {
@@ -119,4 +91,37 @@ impl<S: State + 'static> Builder<S> {
             }),
         })
     }
+}
+
+/// What is wrong in the declaration, if something is.
+fn check<S: State + 'static>(actions: &[Action<S>], options: &Options) -> Result<(), String> {
+    if let Some(m) = options.wrong_words() {
+        return Err(m);
+    }
+    // An action of the app takes the place of an included one on purpose, by using its name. With
+    // a word chosen by the app, it can only be a mistake.
+    let taken = |(old, new): &&(String, String)| {
+        (old == "follow" || Builtin::ALL.iter().any(|b| b.name() == old))
+            && actions.iter().any(|a| a.base.name == *new)
+    };
+    if let Some((old, new)) = options.words.iter().find(taken) {
+        return Err(format!(
+            "`{new}` cannot be the new name of `{old}`: the app has an action called like that."
+        ));
+    }
+    for (i, a) in actions.iter().enumerate() {
+        if let Some(m) = a.mistake(options) {
+            return Err(m);
+        }
+        if actions[..i].iter().any(|b| b.base.name == a.base.name) {
+            return Err(format!("`{}` is there twice.", a.base.name));
+        }
+    }
+    let collect = options.word(Builtin::Result.name());
+    if S::in_memory() && actions.iter().any(|a| a.base.name == collect) {
+        return Err(format!(
+            "`{collect}` is how the answer of a slow call is collected. Give yours another name."
+        ));
+    }
+    Ok(())
 }

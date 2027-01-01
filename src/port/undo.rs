@@ -2,17 +2,40 @@
 
 use super::{Inner, Job, Outcome, names};
 use crate::{
-    Call, Fail, Request, State,
+    Call, Done, Fail, Request, State,
     diff::{self, Field},
     files::Undo,
 };
-use serde_json::json;
+use serde_json::{Value, json};
+use std::cell::RefCell;
 
 impl<S: State + 'static> Inner<S> {
     pub(super) fn forget(&self, id: &str) -> Result<(), Fail> {
         let mut list = self.files.undo()?;
         list.retain(|u| u.id != id);
         self.files.save_undo(&list)
+    }
+
+    /// For an assistant that calls `undo`, with the answer it gets.
+    pub(super) fn undo_asked(
+        &self,
+        app: &mut S,
+        job: Job<'_>,
+        wanted: Option<&str>,
+    ) -> Result<Done, Fail> {
+        let id = RefCell::default();
+        let job = Job {
+            undoing: Some(&id),
+            ..job
+        };
+        let o = self.undo(app, job, wanted)?;
+        let data =
+            json!({"undone": id.borrow().as_ref().map(|u: &Undo| &u.id), "not_undone": o.value});
+        Ok(Done {
+            data: self.options.said(data),
+            revision: o.revision,
+            warning: o.warning,
+        })
     }
 
     /// Puts back the fields of one change. An assistant can only undo what assistants did, and needs
@@ -84,22 +107,8 @@ impl<S: State + 'static> Inner<S> {
                     // The person is asked only about what can be done, and sees what it means. If the
                     // answer is not a yes, this goes back like any other failure.
                     app.validate(&before, call)?;
-                    let one = |f: &Field| json!({"field": f.path.join("."), "now": f.after, "back_to": f.before});
-                    let mut details = json!({"change": list[p].id, "fields": open.iter().map(one).collect::<Vec<_>>()});
                     let means = app.undo_details(&before);
-                    if !means.is_null() {
-                        details["means"] = means;
-                    }
-                    let mut says: Vec<String> =
-                        open.iter().chain(&secret).flat_map(diff::back).collect();
-                    if let Some(means) = details.get("means") {
-                        says.push(format!("The app adds: {means}"));
-                    }
-                    let mut q = Request::new(format!("Undo `{}`", list[p].action))
-                        .topic(&list[p].action)
-                        .details(details);
-                    q.says = says;
-                    call.need_yes(q)?;
+                    call.need_yes(question(&list[p], &open, &secret, means))?;
                 }
                 if let Some(c) = chosen {
                     *c.borrow_mut() = Some(list[p].clone());
@@ -108,6 +117,24 @@ impl<S: State + 'static> Inner<S> {
             }
         })
     }
+}
+
+/// What the person is asked before undoing this. `means` is what the app adds, or null.
+fn question(u: &Undo, open: &[Field], secret: &[Field], means: Value) -> Request {
+    let one = |f: &Field| json!({"field": f.path.join("."), "now": f.after, "back_to": f.before});
+    let mut details = json!({"change": u.id, "fields": open.iter().map(one).collect::<Vec<_>>()});
+    if !means.is_null() {
+        details["means"] = means;
+    }
+    let mut says: Vec<String> = open.iter().chain(secret).flat_map(diff::back).collect();
+    if let Some(means) = details.get("means") {
+        says.push(format!("The app adds: {means}"));
+    }
+    let mut q = Request::new(format!("Undo `{}`", u.action))
+        .topic(&u.action)
+        .details(details);
+    q.says = says;
+    q
 }
 
 /// Whether putting this field back could step around the person.
