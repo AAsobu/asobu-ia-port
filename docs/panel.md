@@ -1,14 +1,62 @@
 # A page of your app in the chat, experimental
 
-Some chats can show a small page of your app, such as a list to tick or an editor. You write the page, and the library does the rest. It is optional: an app without one does not change, and a chat that cannot show pages gives the same data as text. It may still change in a later version.
+Some chats can show a small page of your app, such as a list to tick or an editor. You say what it has, or write the page yourself, and the library does the rest. It is optional: an app without one does not change, and a chat that cannot show pages gives the same data as text. It may still change in a later version.
 
-## The shortest one
+## With parts, without HTML
+
+```rust
+.panel(Panel::parts("list", [
+    Part::list("tasks", [Part::check("mark", "done").label("{title}")]),
+]))
+```
+
+`list` is one of your `read` actions: when an assistant uses it, the chat shows the panel, with what it returned. `mark` is another action, and `done` one of its arguments. Your `main` stays as it is, with `run_from_args`.
+
+- **A text with braces shows data:** `"{done} of {total}"`. With a dot, what is inside something: `"{owner.name}"`. In a list, a table or a board, the names are those of each row.
+- **A control is an action and one of its arguments.** Its limits and options are those of the argument, so you do not write them twice. The other required arguments, here `number`, come from the data with the same name, or from `.with("number", 1)`.
+- **The panel can use the actions that its parts name, and no others.** An argument marked as secret cannot be in one.
+
+| To show | |
+|---|---|
+| `Part::heading(text)`, `Part::text(text)` | A title, a line. `.dim()` makes a line softer |
+| `Part::figure(text, label)` | A big number |
+| `Part::bar(name)` | How much there is, of 100, `.max(50)` or `.max_from("total")`. `.low(30, "Low")` says so under 30 |
+| `Part::chart(list, x, y)` | A line, or `.bars()`. Touching it says each value |
+| `Part::table(list)` | With `.column(title, part)`. The titles sort it |
+| `Part::list(list, parts)` | The same parts for each row |
+| `Part::board(list, column, parts)` | Cards in columns. `.option("todo", "To do")` names each column, and `.moves("move_card")` lets the person move them |
+| `Part::row(parts)`, `Part::section(title, parts)` | Side by side, or under a title |
+
+| To change something | |
+|---|---|
+| `Part::button(action, label)` | Also `undo` |
+| `Part::check(action, argument)` | For true or false |
+| `Part::choice(action, argument)` | For an argument with options. `.option("week", "A week")` names them |
+| `Part::slider(action, argument)` | For a number with `min` and `max` |
+| `Part::field(action, argument)` | For a text. It starts empty: to change one that is there, `.value_from("name")` |
+
+Each one takes `.label(text)`, and shows the data called like its argument, or the one in `.value_from(name)`. A control of the action that the panel shows reads it again with another argument, such as another period: have your action return that argument too.
+
+The notice of what waits for a yes, the one of a click that did not arrive, and Refresh come with it. Examples: [`panel`](../examples/panel/main.rs), a list of tasks; [`sales`](../examples/sales.rs), figures, a chart and a table; and [`cards`](../examples/cards.rs), a board.
+
+**If a name is wrong.** One of an action or an argument stops `build`, which says which. One of the data can only be seen when there is data: put `port.check_panels(&app)?` in a test of your app. In the panel, that part says what is missing and the rest works. A `null` or an empty list is not a mistake.
+
+**Good to know**
+
+- From 10,000, numbers are written with separators. A code or another way of writing it, such as a price, give it as text.
+- An `integer` over 9007199254740991 cannot be in a control: a page would round it.
+- Long lists show 100 rows, and more when asked.
+- `.words([("send", "Enviar")])` says in another language what the panel says by itself: `send`, `refresh`, `again`, `saving`, `reading`, `waits`, `read_only`, `empty`, `more`, `other`, `move_to`, `no_data`, `bad_data` and `revision_changed`. Also, by their code, the messages of `no_answer`, `window_closed`, `rejected_by_person`, `stale_request` and `not_known`.
+
+## With a page of your own
+
+For what the parts do not do, write the page: HTML, with your styles and your code. The rest is the same.
 
 ```rust
 .panel(Panel::new("list", include_str!("tasks.html")).can("mark"))
 ```
 
-`list` is one of your `read` actions: when an assistant uses it, the chat shows the page. `mark` is another action that the page may use. Your `main` stays as it is, with `run_from_args`.
+`can` names each other action that the page may use.
 
 ```html
 <ul id="list"></ul>
@@ -28,7 +76,7 @@ iaPort.start({
 </script>
 ```
 
-Two examples: [`panel`](../examples/panel/main.rs), a list of tasks, and [`editor`](../examples/editor/main.rs), with sliders, clips to drag and an export that needs a yes.
+An example: [`editor`](../examples/editor/main.rs), with sliders, clips to drag and an export that needs a yes.
 
 ## What the page has
 
@@ -37,6 +85,7 @@ Two examples: [`panel`](../examples/panel/main.rs), a list of tasks, and [`edito
 | `iaPort.start({data, state})` | Call it once. `data` gets what your action returned, at the start and each time it is read again. `state` gets what is going on |
 | `iaPort.call(action, args)` | Uses an action. It gives a promise with `{ok, data}` or `{ok: false, code, message}`. The `revision` goes by itself |
 | `iaPort.later(key, action, args)` | For what moves, such as a slider. Only the last value of each `key` is sent, once it has been still for 0.3 seconds |
+| `iaPort.show(args)` | Reads again with other arguments, such as another period. Those you do not name stay |
 | `iaPort.refresh()` | Reads again |
 | `iaPort.every(seconds)` | Reads by itself every so often, until a reading fails. `0` stops it. Off at first: some chats ask the person about each reading |
 | `iaPort.readOnly` | Whether this connection can only read |
@@ -71,6 +120,7 @@ What comes from a page goes the same way as any call: limits, `revision`, permis
 
 ## Good to know
 
+- **These are for a page of your own.** The parts already do them.
 - The page can load nothing from the internet. Put your styles, code and pictures in the file.
 - What your action returns is seen by the chat and the assistant too. Do not return secrets, and do not ask for them in a page.
 - Use names or numbers that stay with each thing. With a place in a list, a click just after the list moved can be meant for another one.

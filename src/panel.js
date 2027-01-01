@@ -51,9 +51,9 @@ async function tool(action, args, late) {
 
 // ---- What the page is told
 
-let told = { data() {}, state() {} }, started = false, ended = false;
+let told = { data() {}, state() {}, done() {} }, started = false, ended = false;
 // `prior`: what it was read with before `show`, until the app answers.
-let input = {}, prior = null, rev = null, fresh = null, known = null, outdated = false, dirty = false, reading = false, running = false, pressed = false;
+let input = {}, prior = null, rev = null, fresh = null, known = null, outdated = false, dirty = false, reading = false, running = false, pressed = false, held = false;
 // Goes up with each change that the app answered: what was being read before it is old.
 let epoch = 0;
 let problem = null, waiting = [];
@@ -64,7 +64,7 @@ function tell() {
 }
 // New data waits while the person is doing something: it would change under their finger.
 function deliver() {
-  if (!fresh || pressed || busy() || timers.size || ended) return;
+  if (!fresh || pressed || held || busy() || timers.size || ended) return;
   const a = fresh;
   fresh = null;
   known = a;
@@ -91,9 +91,13 @@ async function read() {
     }
   } catch (e) {
     every(0);
-    if (prior) { input = prior; prior = null; }
-    fresh ??= known;
-    problem ??= { code: "no_answer", action: SHOWN, message: `What you see may be old. ${e.message}`, repeat: null };
+    // Something else was asked for meanwhile, and that one is still to be tried.
+    if (before !== epoch) dirty = true;
+    else {
+      if (prior) { input = prior; prior = null; }
+      fresh ??= known;
+      problem ??= { code: "no_answer", action: SHOWN, message: `What you see may be old. ${e.message}`, repeat: null };
+    }
   }
   if (worked && problem && problem.action === SHOWN) problem = null;
   reading = false;
@@ -174,6 +178,7 @@ function settle(item, a) {
       outdated = true;
       dirty = true;
       rev = a.revision ?? null;
+      told.done({ action, args: item.args });
     }
     return { ok: true, data: a.data };
   }
@@ -298,7 +303,7 @@ function every(seconds) {
   every_timer = 0;
   if (seconds > 0) every_timer = setInterval(() => {
     // Not where nobody looks: a chat can keep many old panels.
-    if (!document.hidden && in_view && !busy() && !timers.size && !pressed) read();
+    if (!document.hidden && in_view && !busy() && !timers.size && !pressed && !held) read();
   }, Math.max(1, seconds) * 1000);
 }
 function refresh() {
@@ -367,7 +372,9 @@ const press = (yes) => () => {
   if (!yes) setTimeout(deliver, 0);
 };
 addEventListener("pointerdown", press(true), true);
-for (const e of ["pointerup", "pointercancel", "blur"]) addEventListener(e, press(false), true);
+for (const e of ["pointerup", "pointercancel", "change"]) addEventListener(e, press(false), true);
+// Only of the window: something inside loses the focus just when something else is being pressed.
+addEventListener("blur", (e) => { if (e.target === window) press(false)(); });
 
 let began = false, first = () => {};
 function start(on = {}) {
@@ -403,6 +410,7 @@ function start(on = {}) {
   });
 }
 window.iaPort = Object.freeze({ start, call, later, show, refresh, every, readOnly: setup.readOnly,
-  // For the library's own page of parts.
-  parts: { shown: SHOWN, parts: setup.parts, words: setup.words } });
+  // For the library's own page of parts, which also gives `done` to `start`. `hold` keeps new data waiting while
+  // something is open or being dragged.
+  parts: { shown: SHOWN, parts: setup.parts, words: setup.words, hold(yes) { held = yes; if (!yes) setTimeout(deliver, 0); } } });
 })();

@@ -30,9 +30,9 @@ li { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding
 li:first-child { border-top: 0; }
 li > * { min-width: 0; }
 li > .wide { flex: 1 1 180px; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-.press, select, input[type=text] { min-height: 38px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--back); }
+.press, select, input[type=text], textarea { min-height: 38px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--back); }
 .press:hover:enabled { background: var(--soft); }
 .link { min-height: 32px; padding: 4px 0; border: 0; background: none; text-decoration: underline; font-size: 13px; }
 :disabled { opacity: .5; cursor: default; }
@@ -44,8 +44,9 @@ input[type=checkbox] { width: 18px; height: 18px; margin: 2px 0 0; flex: none; a
 .slider output { text-align: right; }
 .named { display: grid; gap: 4px; font-size: 13px; }
 .named > select { font-size: 15px; max-width: 100%; }
-.write { display: flex; gap: 8px; font-size: 15px; }
-.write input { flex: 1; min-width: 0; }
+.write { display: flex; gap: 8px; align-items: end; }
+.write label { flex: 1; min-width: 0; }
+.write input, .write textarea { width: 100%; font-size: 15px; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 legend { padding: 0 0 4px; font-size: 13px; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -93,7 +94,7 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 // Draws the parts that an app describes, without the app writing any HTML. This file is the same for every language:
 // the description comes in `iaPort.parts`. What the app says is always put as text, never as HTML.
 (() => {
-const { shown, parts, words } = iaPort.parts;
+const { shown, parts, words, hold } = iaPort.parts;
 const ONCE = 100; // Rows that are drawn before the person asks for more.
 const $ = (id) => document.getElementById(id);
 
@@ -146,25 +147,43 @@ function svg(tag, about, ...inside) {
 }
 // Marks what can have the focus, so that it has it again after drawing.
 function key(e, ...of) { e.dataset.key = JSON.stringify(of); return e; }
+// Which control it is: its part and what it acts on. Not the place of its row, because rows come and go.
+const ids = new Map(), seen = new Map();
+function spot(p, args) {
+  if (!ids.has(p)) ids.set(p, ids.size);
+  const me = JSON.stringify([ids.get(p), args]), nth = seen.get(me) ?? 0;
+  seen.set(me, nth + 1);
+  return nth ? `${me}${nth}` : me;
+}
 
 // ---- What the person did that is not in the data
 
 let data = null, dragging = false;
-const sorted = new Map(), limits = new Map(), points = new Map(), drafts = new Map();
-// What was pressed and has no answer yet: pressing twice by mistake is not two calls.
-const flying = new Set();
+const sorted = new Map(), limits = new Map(), points = new Map();
+// What is being written, and what was chosen and is not in the data yet.
+const drafts = new Map(), chosen = new Map();
+// The last call of each control without an answer yet: pressing twice by mistake is not two calls.
+const flying = new Map();
+// The first of the rows that were just asked for, which gets the focus.
+let next = null;
 
 function needs(p, row) {
   const args = { ...p.with };
-  for (const n of p.needs) args[n] = get(row, n);
+  for (const n of p.needs) {
+    args[n] = get(row, n);
+    // A longer one arrives here rounded, and would be that of another row.
+    if (typeof args[n] === "number" && Math.abs(args[n]) > Number.MAX_SAFE_INTEGER) throw new Wrong(`${words.bad_data} ${n}`);
+  }
   return args;
 }
 async function send(p, args) {
   if (p.do === shown) { iaPort.show(args); return { ok: true }; }
-  const id = JSON.stringify([p.do, args]);
-  if (flying.has(id)) return { ok: false };
-  flying.add(id);
-  try { return await iaPort.call(p.do, args); } finally { flying.delete(id); }
+  const rest = { ...args };
+  if (p.arg) delete rest[p.arg];
+  const id = JSON.stringify([p.do, p.arg, rest]), now = { value: args[p.arg] };
+  if (flying.has(id) && flying.get(id).value === now.value) return { ok: false };
+  flying.set(id, now);
+  try { return await iaPort.call(p.do, args); } finally { if (flying.get(id) === now) flying.delete(id); }
 }
 const off = (p) => iaPort.readOnly && p.do !== shown;
 
@@ -174,8 +193,9 @@ const inside = (list, row, at) => list.map((p, i) => draw(p, row, `${at}.${i}`))
 function limited(list, at, one) {
   const most = limits.get(at) ?? ONCE;
   const l = list.slice(0, most).map(one);
+  if (next?.at === at && l[next.i]) { next.e = l[next.i]; next.e.tabIndex = -1; }
   const more = list.length > most
-    ? key(el("button", { type: "button", className: "link", onclick: () => { limits.set(at, most + ONCE); redraw(); } }, `${words.more} (${number.format(list.length - most)})`), at, "more")
+    ? key(el("button", { type: "button", className: "link", onclick: () => { limits.set(at, most + ONCE); next = { at, i: most }; redraw(); next.e?.focus({ preventScroll: true }); next = null; } }, `${words.more} (${number.format(list.length - most)})`), at, "more")
     : null;
   return [l, more];
 }
@@ -284,19 +304,21 @@ const KINDS = {
     const card = (r, n, s) => {
       const e = el("div", { className: "card" }, ...inside(p.parts, r, `${at}.${n}`));
       if (!can) return e;
-      const args = needs(p, r);
+      const me = spot(p, needs(p, r));
       const go = (to, arrow) => {
         const o = p.options[to];
         if (!o) return null;
         const label = `${words.move_to} ${o[1]}`;
-        return key(el("button", { type: "button", title: label, "aria-label": label, onclick: () => move(r, o[0]) }, arrow), at, args, arrow);
+        const b = key(el("button", { type: "button", title: label, "aria-label": label, onclick: () => move(r, o[0]) }, arrow), me, arrow);
+        b.dataset.card = me;
+        return b;
       };
       // From a column that has no name, to the first one.
       e.append(el("div", { className: "go" }, ...(s < known.length ? [go(s - 1, "←"), go(s + 1, "→")] : [go(0, "←")])));
       // With a mouse, also by dragging. With a finger it would stop the page from scrolling.
       e.draggable = true;
-      e.ondragstart = (d) => { dragging = { at, r }; d.dataTransfer.setData("text/plain", ""); d.dataTransfer.effectAllowed = "move"; };
-      e.ondragend = () => { dragging = false; redraw(); };
+      e.ondragstart = (d) => { dragging = { at, r }; hold(true); d.dataTransfer.setData("text/plain", ""); d.dataTransfer.effectAllowed = "move"; };
+      e.ondragend = () => { dragging = false; hold(false); };
       return e;
     };
     return el("div", { className: "board wide" }, ...stages.map((g, s) => {
@@ -314,56 +336,77 @@ const KINDS = {
 
   button(p, row, at) {
     const args = needs(p, row);
-    return key(el("button", { type: "button", className: "press", disabled: off(p), onclick: () => send(p, args) }, text(row, p.label)), at, args);
+    return key(el("button", { type: "button", className: "press", disabled: off(p), onclick: () => send(p, args) }, text(row, p.label)), spot(p, args));
   },
   check(p, row, at) {
-    const args = needs(p, row);
-    const box = key(el("input", { type: "checkbox", disabled: off(p), checked: typed(row, p.from, "boolean") === true }), at, args);
-    box.onchange = () => send(p, { ...args, [p.arg]: box.checked });
+    const args = needs(p, row), me = spot(p, args), now = typed(row, p.from, "boolean");
+    const box = key(el("input", { type: "checkbox", disabled: off(p), checked: chosen.get(me) ?? now === true }), me);
+    box.onchange = () => { chosen.set(me, box.checked); send(p, { ...args, [p.arg]: box.checked }); };
     return el("label", { className: "check wide" }, box, el("span", {}, text(row, p.label)));
   },
   choice(p, row, at) {
-    const args = needs(p, row), now = typed(row, p.from, "string"), label = text(row, p.label);
-    const pick = (value) => send(p, { ...args, [p.arg]: value });
+    const args = needs(p, row), me = spot(p, args), label = text(row, p.label);
+    const said = typed(row, p.from, "string"), now = chosen.get(me) ?? said;
+    const pick = (value) => { chosen.set(me, value); send(p, { ...args, [p.arg]: value }); };
     if (p.options.length <= 4) {
-      const one = ([value, name]) => el("label", {}, key(el("input", { type: "radio", name: `${at}`, disabled: off(p), checked: value === now, onchange: () => pick(value) }), at, args, value), name);
+      const one = ([value, name]) => el("label", {}, key(el("input", { type: "radio", name: `${at}`, disabled: off(p), checked: value === now, onchange: () => pick(value) }), me, value), name);
       return el("fieldset", {}, el("legend", { className: "dim" }, label), el("div", { className: "pills" }, ...p.options.map(one)));
     }
-    const e = key(el("select", { disabled: off(p) }, ...p.options.map(([value, name]) => el("option", { value }, name))), at, args);
+    const e = key(el("select", { disabled: off(p) }, ...p.options.map(([value, name]) => el("option", { value }, name))), me);
     // Nothing is chosen if the data has something else.
     e.selectedIndex = p.options.findIndex((o) => o[0] === now);
-    e.onchange = () => pick(e.value);
+    e.onchange = () => { hold(false); pick(e.value); };
+    // While its list is open, new data would close it.
+    e.onmousedown = () => hold(true);
+    e.onkeydown = (k) => { if (k.key === "Escape") hold(false); else if (k.key !== "Tab") hold(true); };
+    e.onblur = () => hold(false);
     return el("label", { className: "named" }, el("span", { className: "dim" }, label), e);
   },
   slider(p, row, at) {
-    const args = needs(p, row), now = typed(row, p.from, "number");
-    const e = key(el("input", { type: "range", min: p.min, max: p.max, step: p.step ?? "any", disabled: off(p) }), at, args);
+    const args = needs(p, row), me = spot(p, args), said = typed(row, p.from, "number"), now = chosen.get(me) ?? said;
+    const e = key(el("input", { type: "range", min: p.min, max: p.max, step: p.step ?? "any", disabled: off(p) }), me);
     e.value = now ?? p.min;
     const out = el("output", { className: "num" }, write(now));
     const value = () => ({ ...args, [p.arg]: e.valueAsNumber });
     e.oninput = () => {
       out.textContent = write(e.valueAsNumber);
+      chosen.set(me, e.valueAsNumber);
       if (p.do !== shown) iaPort.later(e.dataset.key, p.do, value());
     };
     if (p.do === shown) e.onchange = () => send(p, value());
     return el("label", { className: "slider wide" }, el("span", {}, text(row, p.label)), e, out);
   },
   field(p, row, at) {
-    const args = needs(p, row), id = JSON.stringify([at, args]);
-    const now = p.from === undefined ? "" : typed(row, p.from, "string") ?? "";
-    const e = key(el("input", { type: "text", value: drafts.get(id) ?? now, disabled: off(p), required: p.min > 0, autocomplete: "off" }), at, args);
-    if (p.max) e.maxLength = p.max;
-    e.oninput = () => { if (e.value === now) drafts.delete(id); else drafts.set(id, e.value); };
-    const form = el("form", { className: "named wide" }, el("label", { className: "named" }, el("span", { className: "dim" }, text(row, p.label)),
-      el("span", { className: "write" }, e, el("button", { className: "press", disabled: off(p) }, words.send))));
-    form.onsubmit = async (s) => {
-      s.preventDefault();
-      const sent = e.value;
-      const r = await send(p, { ...args, [p.arg]: sent });
-      // What was written stays until it is done. If something else was written meanwhile, that stays too.
-      if (r.ok && (drafts.get(id) ?? now) === sent) { drafts.delete(id); redraw(); }
+    const args = needs(p, row), me = spot(p, args);
+    const said = p.from === undefined ? "" : typed(row, p.from, "string") ?? "", now = chosen.get(me) ?? said;
+    if (drafts.get(me)?.text === now) drafts.delete(me);
+    const written = drafts.get(me)?.text ?? now;
+    // In a field of one line, the lines of a text would be lost.
+    const lines = written.includes("\n");
+    const e = key(el(lines ? "textarea" : "input", { type: lines ? undefined : "text", rows: lines ? 4 : undefined, disabled: off(p), autocomplete: "off" }), me);
+    e.value = written;
+    // Counted as the app does it. A field with a limit of its own would count an emoji as two.
+    const long = el("span", { className: "num", role: "status" });
+    const count = () => {
+      const n = [...e.value].length, over = p.max !== undefined && n > p.max;
+      long.textContent = over ? `${number.format(n)} / ${number.format(p.max)}` : "";
+      e.setAttribute("aria-invalid", over);
+      return !over && n >= (p.min ?? 0);
     };
-    return form;
+    count();
+    e.oninput = () => {
+      if (e.value === now) drafts.delete(me); else drafts.set(me, { p, args, text: e.value, e });
+      count();
+    };
+    if (drafts.has(me)) drafts.get(me).e = e;
+    // Not a form: a chat's program may not let a page send one, and then nothing would happen.
+    const go = () => { if (count()) send(p, { ...args, [p.arg]: e.value }); else e.focus(); };
+    e.onkeydown = (k) => { if (k.key === "Enter" && !lines && !k.isComposing) go(); };
+    // New data would cut a letter that is half written.
+    e.addEventListener("compositionstart", () => hold(true));
+    for (const over of ["compositionend", "blur"]) e.addEventListener(over, () => hold(false));
+    return el("div", { className: "write wide" }, el("label", { className: "named" }, el("span", { className: "dim" }, text(row, p.label)), e, long),
+      key(el("button", { type: "button", className: "press", disabled: off(p), onclick: go }, words.send), me, "send"));
   },
 };
 function draw(p, row, at) {
@@ -377,17 +420,27 @@ function draw(p, row, at) {
 
 // ---- The page
 
+// The app did it, now or when it was tried again or after a yes. What was written stays until then, and if something
+// else was written meanwhile, that stays too.
+function done({ action, args }) {
+  for (const [me, d] of drafts) {
+    if (d.p.do !== action || JSON.stringify({ ...d.args, [d.p.arg]: d.text }) !== JSON.stringify(args)) continue;
+    drafts.delete(me);
+    if (d.p.from === undefined) d.e.value = ""; else chosen.set(me, d.text);
+  }
+}
 function redraw() {
   if (data === null || dragging) return;
   const before = document.activeElement, mark = before?.dataset?.key;
-  const at = before?.type === "text" ? [before.selectionStart, before.selectionEnd] : null;
+  const at = before?.matches("input[type=text], textarea") ? [before.selectionStart, before.selectionEnd] : null;
+  seen.clear();
   $("parts").replaceChildren(...inside(parts, data, "p"));
   if (!mark) return;
   // Whoever uses the keyboard stays in the same place.
   const all = [...document.querySelectorAll("[data-key]")];
   const same = all.find((e) => e.dataset.key === mark);
   // A card that got to the last column has no more that arrow.
-  const other = () => all.find((e) => mark.endsWith('"]') && e.dataset.key.slice(0, -4) === mark.slice(0, -4));
+  const other = () => all.find((e) => before.dataset.card && e.dataset.card === before.dataset.card);
   const e = same ?? other();
   e?.focus({ preventScroll: true });
   if (at && e === same) e?.setSelectionRange(...at);
@@ -402,11 +455,13 @@ function called(action) {
   parts.forEach(look);
   return found ?? action;
 }
+// The problems that `words` can say in another way. The codes of the app are its own.
+const CODES = ["revision_changed", "no_answer", "window_closed", "rejected_by_person", "stale_request", "not_known"];
 function state({ busy, reading, waiting, problem }) {
   $("waits").hidden = !waiting.length;
   $("waits").textContent = waiting.length ? `${words.waits} ${[...new Set(waiting.map((w) => called(w.action)))].join(", ")}` : "";
   $("wrong").hidden = !problem;
-  $("what").textContent = problem ? words[problem.code] || problem.message : "";
+  $("what").textContent = problem ? (CODES.includes(problem.code) && words[problem.code]) || problem.message : "";
   $("again").hidden = !problem?.repeat;
   $("again").onclick = problem?.repeat ?? null;
   $("now").textContent = busy ? words.saving : reading ? words.reading : iaPort.readOnly ? words.read_only : "";
@@ -414,7 +469,7 @@ function state({ busy, reading, waiting, problem }) {
 $("again").textContent = words.again;
 $("refresh").textContent = words.refresh;
 $("refresh").onclick = () => iaPort.refresh();
-iaPort.start({ data: (d) => { data = d; redraw(); }, state });
+iaPort.start({ data: (d) => { data = d; chosen.clear(); redraw(); }, state, done });
 })();
 </script>
 </body>

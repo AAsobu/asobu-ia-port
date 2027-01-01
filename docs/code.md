@@ -16,6 +16,7 @@ Each file of `src/` starts by saying what it is for. This page follows one call 
 | What the port itself keeps | `files.rs`, `diff.rs`, and `store.rs` to keep it in another place |
 | Waiting for news | `follow.rs` |
 | A page in the chat | `panel.rs`, and `panel.js`, which goes inside the page |
+| A panel made of parts | `part.rs` describes them and `pieces.html` draws them |
 | Small pieces that the others use | `fail.rs`, `words.rs`, `util.rs` |
 
 ## The path of a call
@@ -51,4 +52,4 @@ If you change any of this, four things have to stay true:
 4. `state.rs`, and then `saved.rs`: what the port asks from the state of an app, and how it is done with a file.
 5. The rest, when you need it: `files.rs` for what is written to disk, `port/undo.rs` and `diff.rs` for undo, `mailbox.rs` and `memory.rs` for data in memory, `chat.rs` for a yes in the chat, `follow.rs` for waiting, and `console.rs` for the terminal.
 
-The tests are in `tests/`: `port.rs` for the rules, `memory.rs` for data in memory, `chat.rs` for the chat, `panel.rs` for a page in it, and `conformance.rs`, only in the repository, which runs the cases that every language has to pass.
+The tests are in `tests/`: `port.rs` for the rules, `memory.rs` for data in memory, `chat.rs` for the chat, `panel.rs` for a page in it, `parts.rs` for one made of parts, and `conformance.rs`, only in the repository, which runs the cases that every language has to pass.

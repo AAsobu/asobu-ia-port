@@ -437,17 +437,27 @@ fn rows<'a>(v: &'a Value, name: &str) -> Result<&'a [Value], String> {
     is(v, name, Value::is_array, "a list")?;
     Ok(get(v, name)?.as_array().map_or(&[], Vec::as_slice))
 }
+fn plain(v: &Value) -> bool {
+    !v.is_object() && !v.is_array()
+}
+/// Whether the data has the arguments that the action of a part needs. A page rounds a longer number, and it would
+/// be that of another row.
+fn needs(p: &Value, data: &Value) -> Result<(), String> {
+    const MOST: f64 = 9_007_199_254_740_991.0;
+    let good = |v: &Value| v.as_f64().is_none_or(|n| n.abs() <= MOST);
+    for n in p["needs"].as_array().into_iter().flatten() {
+        let n = n.as_str().unwrap_or_default();
+        is(data, n, good, "a number that a page can hold")?;
+    }
+    Ok(())
+}
 /// Whether the data has what one part shows. `p` is its description.
 fn check(p: &Value, data: &Value) -> Result<(), String> {
     let word = |k: &str| p[k].as_str();
     for k in ["text", "label"] {
         for n in names(word(k).unwrap_or_default())? {
-            let plain = |v: &Value| !v.is_object() && !v.is_array();
             is(data, n, plain, "something to write")?;
         }
-    }
-    for n in p["needs"].as_array().into_iter().flatten() {
-        get(data, n.as_str().unwrap_or_default())?;
     }
     let inside = p["parts"].as_array().into_iter().flatten();
     match word("part").unwrap_or_default() {
@@ -464,7 +474,8 @@ fn check(p: &Value, data: &Value) -> Result<(), String> {
         }
         "chart" => {
             for r in rows(data, word("of").unwrap_or_default())? {
-                get(r, word("x").unwrap_or_default())?;
+                let x = word("x").unwrap_or_default();
+                is(r, x, plain, "something to write")?;
                 is(
                     r,
                     word("y").unwrap_or_default(),
@@ -477,8 +488,10 @@ fn check(p: &Value, data: &Value) -> Result<(), String> {
             let columns = p["columns"].as_array().into_iter().flatten();
             let inside: Vec<&Value> = inside.chain(columns.map(|c| &c["part"])).collect();
             for r in rows(data, word("of").unwrap_or_default())? {
+                // What a board needs is in each card.
                 if let Some(by) = word("by") {
                     get(r, by)?;
+                    needs(p, r)?;
                 }
                 for p in &inside {
                     check(p, r)?;
@@ -491,6 +504,7 @@ fn check(p: &Value, data: &Value) -> Result<(), String> {
             }
         }
         kind => {
+            needs(p, data)?;
             if let Some(from) = word("from") {
                 let (good, what): (fn(&Value) -> bool, _) = match kind {
                     "check" => (Value::is_boolean, "true or false"),

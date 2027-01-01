@@ -1,0 +1,35 @@
+{"about": "A panel made of parts, for a language that has them: what its page gets in `parts`, and which data is refused. README.md says how to read it",
+"actions": {
+  "show": {"class": "read", "args": {"period": {"options": ["week", "month"]}}},
+  "mark": {"class": "change", "args": {"number": {"type": "integer", "required": true}, "done": {"type": "flag", "required": true}}},
+  "edit": {"class": "change", "args": {"number": {"type": "integer", "required": true}, "effort": {"type": "integer", "min": 0, "max": 10}, "name": {"type": "text", "min": 1, "max": 40}}},
+  "move": {"class": "change", "args": {"number": {"type": "integer", "required": true}, "stage": {"options": ["todo", "done"], "required": true}}},
+  "add": {"class": "change", "args": {"name": {"type": "text", "required": true}}}
+},
+"parts": [
+  {"part": "heading", "text": "{title}"},
+  {"part": "text", "text": "{note.text}", "dim": true},
+  {"part": "choice", "do": "show", "arg": "period", "from": "period", "label": "Period", "needs": [], "options": [["week", "A week"], ["month", "A month"]]},
+  {"part": "row", "parts": [{"part": "figure", "text": "{sold}", "label": "Sold"}, {"part": "bar", "of": "done", "max": 100, "max_from": "total", "label": "{done} of {total}", "low": {"under": 2, "text": "Few"}}]},
+  {"part": "chart", "of": "days", "x": "day", "y": "sold", "label": "Each day", "bars": true},
+  {"part": "section", "label": "Tasks", "parts": [{"part": "list", "of": "tasks", "parts": [{"part": "check", "do": "mark", "arg": "done", "from": "done", "label": "{name}", "needs": ["number"]}, {"part": "slider", "do": "edit", "arg": "effort", "from": "effort", "label": "Effort", "needs": ["number"], "min": 0, "max": 10, "step": 1}, {"part": "field", "do": "edit", "arg": "name", "from": "name", "label": "Name", "needs": ["number"], "min": 1, "max": 40}, {"part": "button", "do": "mark", "label": "Done", "needs": ["number"], "with": {"done": true}}]}]},
+  {"part": "table", "of": "tasks", "columns": [{"title": "Name", "part": {"part": "text", "text": "{name}"}}]},
+  {"part": "board", "of": "tasks", "by": "stage", "do": "move", "arg": "stage", "needs": ["number"], "options": [["todo", "todo"], ["done", "done"]], "parts": [{"part": "text", "text": "{name}"}]},
+  {"part": "field", "do": "add", "arg": "name", "label": "New", "needs": []},
+  {"part": "button", "do": "undo", "label": "Undo", "needs": []}
+],
+"data": [
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"number": 1, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": null},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": null, "tasks": []}, "missing": null},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "done": 1, "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"number": 1, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "sold"},
+  {"data": {"title": "T", "note": null, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"number": 1, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "note.text"},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": "1", "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"number": 1, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "done"},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": {}, "tasks": [{"number": 1, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "days"},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": "Monday"}], "tasks": [{"number": 1, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "sold"},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "number"},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"number": 1, "name": "a", "done": "no", "effort": 3, "stage": "todo"}]}, "missing": "done"},
+  {"data": {"title": ["T"], "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"number": 1, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "title"},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"number": 9007199254740993, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "number"},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": ["Monday"], "sold": 1}], "tasks": [{"number": 1, "name": "a", "done": false, "effort": 3, "stage": "todo"}]}, "missing": "day"},
+  {"data": {"title": "T", "note": {"text": null}, "period": "week", "sold": 3, "done": 1, "total": 2, "days": [{"day": "Monday", "sold": 1.5}, {"day": "Tuesday", "sold": null}], "tasks": [{"name": "a", "done": false, "effort": 3, "stage": "todo"}], "number": 1}, "missing": "number"}
+]}

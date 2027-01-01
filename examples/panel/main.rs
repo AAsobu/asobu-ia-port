@@ -1,5 +1,6 @@
-//! A task list that some chats show as a small panel, with boxes to tick. The page is `panel.html`, and in
-//! here it takes one line, `.panel(...)`. For a bigger one, see the example `editor`.
+//! A task list that some chats show as a small panel, with boxes to tick. The panel is the three lines of
+//! `.panel(...)`, without HTML. For bigger ones, see the examples `sales` and `cards`, and `editor`, with a page of
+//! its own.
 //!
 //! Build it with `cargo build --example panel`. In the MCP settings of the chat's program, the command is the
 //! full path of `target/debug/examples/panel`, with `.exe` on Windows, and the only argument is `mcp`. In the
@@ -15,7 +16,7 @@
 //! console, as without a panel. `docs/panel.md` says what to know before making one.
 
 use asobu_ia_port::{
-    Arg, Fail, Options, Panel, Port, Request, Saved, ask, change, read, serde_json::json,
+    Arg, Fail, Options, Panel, Part, Port, Request, Saved, ask, change, read, serde_json::json,
 };
 use serde::{Deserialize, Serialize};
 use std::process::ExitCode;
@@ -69,7 +70,10 @@ fn port() -> Result<Port<App>, Fail> {
                     Ok(json!({"removed": before - app.tasks.len()}))
                 }),
         )
-        .panel(Panel::new("list", include_str!("panel.html")).can("mark"))
+        .panel(Panel::parts("list", [
+            Part::heading("Tasks"),
+            Part::list("tasks", [Part::check("mark", "done").label("{title}")]),
+        ]))
         .build()
 }
 

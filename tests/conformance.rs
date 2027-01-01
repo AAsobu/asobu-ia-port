@@ -2,8 +2,8 @@
 
 use asobu_ia_port::serde_json::{self, Map, Value, json};
 use asobu_ia_port::{
-    Answer, Arg, Call, Desk, Fail, Options, Port, Request, RevisionCheck, Saved, Session, State,
-    Status, ask, change, person_only, read,
+    Answer, Arg, Call, Desk, Fail, Options, Panel, Part, Port, Request, RevisionCheck, Saved,
+    Session, State, Status, ask, change, person_only, read,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -555,6 +555,130 @@ fn chat() {
 fn optional() {
     file("optional");
 }
+/// The same number can be written in two ways.
+fn alike(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| alike(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| alike(v, w)))
+        }
+        _ => a == b,
+    }
+}
+#[test]
+fn panel() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/panel.json");
+    let file: Value = serde_json::from_str(&fs::read_to_string(here).unwrap()).unwrap();
+    let parts = || {
+        [
+            Part::heading("{title}"),
+            Part::text("{note.text}").dim(),
+            Part::choice("show", "period")
+                .label("Period")
+                .option("week", "A week")
+                .option("month", "A month"),
+            Part::row([
+                Part::figure("{sold}", "Sold"),
+                Part::bar("done")
+                    .max_from("total")
+                    .label("{done} of {total}")
+                    .low(2, "Few"),
+            ]),
+            Part::chart("days", "day", "sold").label("Each day").bars(),
+            Part::section(
+                "Tasks",
+                [Part::list(
+                    "tasks",
+                    [
+                        Part::check("mark", "done").label("{name}"),
+                        Part::slider("edit", "effort").label("Effort"),
+                        Part::field("edit", "name").value_from("name").label("Name"),
+                        Part::button("mark", "Done").with("done", true),
+                    ],
+                )],
+            ),
+            Part::table("tasks").column("Name", Part::text("{name}")),
+            Part::board("tasks", "stage", [Part::text("{name}")]).moves("move"),
+            Part::field("add", "name").label("New"),
+            Part::button("undo", "Undo"),
+        ]
+    };
+    let number = || Arg::integer("number").required();
+    let nothing = |_: &mut Saved<Value>, _: &Call| Ok(json!({}));
+    for (i, case) in file["data"].as_array().unwrap().iter().enumerate() {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("conformance_panel_{i}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut app = Saved::open(dir.join("data.json"), case["data"].clone()).unwrap();
+        let port = Port::new("app", "1", dir.join("port"))
+            .action(
+                read("show", "")
+                    .arg(Arg::choice("period", &["week", "month"]))
+                    .run(|a: &Saved<Value>, _| Ok((**a).clone())),
+            )
+            .action(
+                change("mark", "")
+                    .arg(number())
+                    .arg(Arg::flag("done").required())
+                    .run(nothing),
+            )
+            .action(
+                change("edit", "")
+                    .arg(number())
+                    .arg(Arg::integer("effort").min(0).max(10))
+                    .arg(Arg::text("name").min(1).max(40))
+                    .run(nothing),
+            )
+            .action(
+                change("move", "")
+                    .arg(number())
+                    .arg(Arg::choice("stage", &["todo", "done"]).required())
+                    .run(nothing),
+            )
+            .action(
+                change("add", "")
+                    .arg(Arg::text("name").required())
+                    .run(nothing),
+            )
+            .panel(Panel::parts("show", parts()))
+            .build()
+            .unwrap();
+        match (port.check_panels(&app), case["missing"].as_str()) {
+            (Ok(()), None) => {}
+            (Err(e), Some(name)) => assert!(
+                e.message.contains(&format!("`{name}`")),
+                "{i}: {}",
+                e.message
+            ),
+            (r, _) => panic!("{i}: {r:?}"),
+        }
+        let m = json!({"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "ui://app/show.html", "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": {"name": "chat", "version": "1"}}}});
+        let a = port
+            .session(false)
+            .handle(&mut app, &m.to_string())
+            .unwrap();
+        let a: Value = serde_json::from_str(&a).unwrap();
+        let html = a["result"]["contents"][0]["text"].as_str().unwrap();
+        let setup = html
+            .split_once("const setup = ")
+            .unwrap()
+            .1
+            .split_once(";\n")
+            .unwrap()
+            .0;
+        let setup: Value = serde_json::from_str(setup).unwrap();
+        assert!(
+            alike(&setup["parts"], &file["parts"]),
+            "{:#}",
+            setup["parts"]
+        );
+    }
+}
 #[test]
 fn every_file_is_here() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance");
@@ -571,6 +695,7 @@ fn every_file_is_here() {
             "chat.json",
             "mcp.json",
             "optional.json",
+            "panel.json",
             "permissions.json"
         ]
     );

@@ -3,6 +3,7 @@
 ## Not released
 
 - Experimental: [`Panel`](docs/panel.md), a page of your app that some chats show. You write the page, and the library announces it, gives it the data, uses your actions and says what waits for a yes. A click that was not answered is told, and trying again does nothing twice. A new example, `editor`.
+- Experimental: [`Part`](docs/panel.md), to make a panel without writing HTML: lists, tables, charts, boards, buttons and other controls. New examples, `sales` and `cards`.
 - With a panel, `wait` waits, and clicks are answered meanwhile. `changes` and `wait` tell the assistant what came through the page.
 - A no in the chat that comes late counts also if something else was called in between.
 
