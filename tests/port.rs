@@ -3585,7 +3585,11 @@ fn a_console_ready_to_use() {
     assert_eq!(s.matches("Say which one").count(), 5, "{s}");
     assert_eq!(s.matches("no such command").count(), 1);
     assert_eq!(s.matches("not there any more").count(), 3);
-    assert_eq!(s.matches("[2] WAITING FOR YOU").count(), 2);
+    // It is shown after each Enter. If it came while the console waited for a line, also at that moment.
+    let told = |t: &&str| t.contains("An assistant asks") && t.contains("[2] WAITING FOR YOU");
+    let told = s.split("\n> ").filter(told).count();
+    assert!(told <= 1, "{s}");
+    assert_eq!(s.matches("[2] WAITING FOR YOU").count(), 2 + told, "{s}");
     assert!(s.contains("[3] never asked again: wipe"));
     assert!(s.contains("You said that you do not want to be asked"));
     assert!(s.contains("nothing goes after it"));
