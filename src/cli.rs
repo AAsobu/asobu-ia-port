@@ -65,12 +65,8 @@ impl<S: State + 'static> Port<S> {
             a if a == *mcp => {
                 let rest: Vec<String> = args.collect();
                 match rest.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-                    [] => self
-                        .mcp(app, false, io::stdin().lock(), io::stdout().lock())
-                        .map(|()| true),
-                    ["--read-only"] => self
-                        .mcp(app, true, io::stdin().lock(), io::stdout().lock())
-                        .map(|()| true),
+                    [] => self.mcp_here(app, false).map(|()| true),
+                    ["--read-only"] => self.mcp_here(app, true).map(|()| true),
                     _ => {
                         eprintln!("Use: {mcp} [--read-only]");
                         Ok(false)

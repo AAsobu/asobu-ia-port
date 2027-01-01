@@ -2,7 +2,8 @@
 
 use super::{Inner, Port};
 use crate::{
-    Action, Arg, Fail, Options, RevisionCheck, State, Store, action::Builtin, files::Files,
+    Action, Arg, Fail, Options, Panel, RevisionCheck, State, Store, action::Builtin, files::Files,
+    panel,
 };
 use std::{
     path::PathBuf,
@@ -17,6 +18,7 @@ pub struct Builder<S> {
     pub(super) guide: String,
     pub(super) actions: Vec<Action<S>>,
     pub(super) options: Options,
+    pub(super) panels: Vec<Panel>,
     pub(super) store: Option<Box<dyn Store>>,
 }
 impl<S: State + 'static> Builder<S> {
@@ -36,6 +38,11 @@ impl<S: State + 'static> Builder<S> {
         self.options = o;
         self
     }
+    /// Adds a page that some chats show when an assistant uses one of your actions. See [`Panel`].
+    pub fn panel(mut self, p: Panel) -> Self {
+        self.panels.push(p);
+        self
+    }
     /// Keeps the port's lists somewhere else. Default: files in the port's folder. See [`Store`].
     pub fn store(mut self, s: impl Store + 'static) -> Self {
         self.store = Some(Box::new(s));
@@ -50,6 +57,7 @@ impl<S: State + 'static> Builder<S> {
             guide,
             mut actions,
             options,
+            panels,
             store,
         } = self;
         check::<S>(&actions, &options).map_err(|m| Fail::new("invalid_setup", m))?;
@@ -78,6 +86,9 @@ impl<S: State + 'static> Builder<S> {
                     "Why, in one sentence. The person reads it if they have to accept this.",
                 ));
         }
+        if let Some(m) = panel::mistake(&panels, &actions) {
+            return Err(Fail::new("invalid_setup", m));
+        }
         let files = Files::open(folder, S::in_memory(), store)?;
         Ok(Port {
             inner: Arc::new(Inner {
@@ -86,6 +97,7 @@ impl<S: State + 'static> Builder<S> {
                 guide,
                 actions,
                 options,
+                panels,
                 files,
                 here: Mutex::default(),
             }),

@@ -10,7 +10,7 @@ pub use builder::Builder;
 pub(crate) use change::{Job, Outcome};
 
 use crate::{
-    Access, Action, Call, Desk, Fail, Options, RevisionCheck, Session, State,
+    Access, Action, Call, Desk, Fail, Options, Panel, RevisionCheck, Session, State,
     action::{Builtin, NEEDS_PERSON, Run},
     chat::Asking,
     desk::Activity,
@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 /// Who is calling. The name is only what they say.
@@ -113,6 +114,12 @@ impl Done {
     }
 }
 
+pub(crate) const NOT_ALLOWED: &str = "This app does not let you do this.";
+
+/// What `wait` does between one look and the next, instead of sleeping for that long. It returns whether
+/// anybody is still there to get the answer.
+pub(crate) type Pause<'a, S> = &'a mut dyn FnMut(&mut S, Duration) -> bool;
+
 /// Your app, as assistants see it. Cloning it is cheap and gives the same port.
 pub struct Port<S> {
     pub(crate) inner: Arc<Inner<S>>,
@@ -130,6 +137,7 @@ pub(crate) struct Inner<S> {
     pub guide: String,
     pub actions: Vec<Action<S>>,
     pub options: Options,
+    pub panels: Vec<Panel>,
     pub files: Files,
     /// If the data is in memory and the window is in this process: which state it is.
     pub here: Mutex<Option<u64>>,
@@ -151,6 +159,7 @@ impl<S: State + 'static> Port<S> {
             guide: String::new(),
             actions: Vec::new(),
             options: Options::default(),
+            panels: Vec::new(),
             store: None,
         }
     }
@@ -173,7 +182,7 @@ impl<S: State + 'static> Port<S> {
         action: &str,
         args: Map<String, Value>,
     ) -> Result<Done, Fail> {
-        self.call_from(app, who, action, args, None)
+        self.call_from(app, who, action, args, None, None)
     }
     /// What came out of [`call`](Port::call), as the command line and MCP write it, to carry it to an
     /// assistant in a way of your own. It runs nothing.
@@ -188,17 +197,18 @@ impl<S: State + 'static> Port<S> {
         action: &str,
         args: Map<String, Value>,
         chat: Option<&Asking>,
+        pause: Option<Pause<S>>,
     ) -> Result<Done, Fail> {
         let i = &*self.inner;
         let found = i.actions.iter().find(|a| a.base.name == action);
         let mut told = false;
         let r = match found {
             Some(a) if i.away(app) => {
-                let (r, arrived) = i.relay(app, who, a, args);
+                let (r, arrived) = i.relay(app, who, a, args, pause);
                 told = arrived;
                 r
             }
-            Some(a) => i.dispatch(app, who, a, args, chat),
+            Some(a) => i.dispatch(app, who, a, args, chat, pause),
             None => Err(Fail::new(
                 "unknown_action",
                 format!(
@@ -254,7 +264,7 @@ impl<S: State + 'static> Inner<S> {
         )
     }
     /// Whether the limits of the app for this name let it use this.
-    fn allowed(&self, who: &Caller, a: &Action<S>) -> bool {
+    pub fn allowed(&self, who: &Caller, a: &Action<S>) -> bool {
         let name = a.base.name.as_str();
         let read_only = who.read_only || self.options.read_only;
         match (self.options.access)(&who.clone().read_only(read_only)) {
@@ -296,10 +306,7 @@ impl<S: State + 'static> Inner<S> {
             return Err(Fail::new("person_only", PERSON_ONLY));
         }
         if !self.allowed(who, a) {
-            return Err(Fail::new(
-                "not_allowed",
-                "This app does not let you do this.",
-            ));
+            return Err(Fail::new("not_allowed", NOT_ALLOWED));
         }
         if a.changes() {
             self.writable(who)?;
@@ -314,6 +321,7 @@ impl<S: State + 'static> Inner<S> {
         a: &Action<S>,
         args: Map<String, Value>,
         chat: Option<&Asking>,
+        pause: Option<Pause<S>>,
     ) -> Result<Done, Fail> {
         let name = a.base.name.as_str();
         let mut args = self.admit(who, a, args)?;
@@ -325,7 +333,7 @@ impl<S: State + 'static> Inner<S> {
             Run::Builtin(Builtin::Help) => return Ok(Done::read(self.options.said(self.help()))),
             Run::Builtin(Builtin::Requests) => return self.list_requests(),
             Run::Builtin(Builtin::Changes) => return self.list_changes(),
-            Run::Builtin(Builtin::Wait) => return self.wait(app, who, &args),
+            Run::Builtin(Builtin::Wait) => return self.wait(app, who, &args, pause),
             Run::Builtin(Builtin::Result) => {
                 return self.result(
                     args.get(word("id"))

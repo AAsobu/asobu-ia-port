@@ -7,10 +7,21 @@ use crate::{
     action::{ASKED, Builtin, Run},
     chat::{self, Chat},
     files::Presence,
+    panel::Clicks,
+    port::Inner,
     util,
 };
 use serde_json::{Map, Value, json};
-use std::io::{self, BufRead, Read, Write};
+use std::{
+    collections::VecDeque,
+    io::{self, BufRead, BufReader, Read, Write},
+    sync::{
+        Mutex, PoisonError,
+        mpsc::{Receiver, RecvTimeoutError, sync_channel},
+    },
+    thread::{self, sleep},
+    time::{Duration, Instant},
+};
 
 /// No greeting: every message says its version and what the client can do.
 const MODERN: &str = "2026-07-28";
@@ -36,6 +47,10 @@ pub struct Session<S> {
     chat: Chat,
     /// How things were when the last change was refused, until the next `wait`.
     refused: Option<String>,
+    clicks: Clicks,
+    /// Only where clicks can be answered while the assistant waits. In a `Mutex` only so that a session can
+    /// still be shared between threads.
+    inbox: Option<Mutex<Inbox>>,
 }
 struct Wrong(i64, String, Option<Value>);
 fn wrong(code: i64, message: impl Into<String>) -> Wrong {
@@ -54,6 +69,8 @@ impl<S: State + 'static> Session<S> {
             presence: None,
             chat: Chat::default(),
             refused: None,
+            clicks: Clicks::default(),
+            inbox: None,
         };
         // Being on the list is only for show.
         s.presence = s.port.inner.files.connect(s.info(None)).ok();
@@ -147,7 +164,7 @@ impl<S: State + 'static> Session<S> {
         let mut result = match method {
             "server/discover" if modern => json!({
                 "supportedVersions": [MODERN],
-                "capabilities": {"tools": {}},
+                "capabilities": self.port.inner.capabilities(),
                 "instructions": self.instructions(),
                 "_meta": {META_SERVER: self.about()},
             }),
@@ -160,7 +177,14 @@ impl<S: State + 'static> Session<S> {
                 let able = meta.and_then(|m| m.get(META_CAPABILITIES));
                 self.tool(app, p, name.as_deref(), modern && chat::able(able))?
             }
-            _ => return Err(wrong(-32601, "Unknown method.")),
+            _ => {
+                let uri = p.get("uri").and_then(Value::as_str);
+                match self.port.inner.resources(method, uri, self.read_only) {
+                    Some(Some(v)) => v,
+                    Some(None) => return Err(wrong(-32602, "There is no such page.")),
+                    None => return Err(wrong(-32601, "Unknown method.")),
+                }
+            }
         };
         if modern {
             if result.get("resultType").is_none() {
@@ -190,7 +214,7 @@ impl<S: State + 'static> Session<S> {
             .into_iter()
             .find(|v| Some(*v) == asked)
             .unwrap_or(LEGACY[0]);
-        json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": self.about(), "instructions": self.instructions()})
+        json!({"protocolVersion": version, "capabilities": self.port.inner.capabilities(), "serverInfo": self.about(), "instructions": self.instructions()})
     }
     fn about(&self) -> Value {
         json!({"name": self.port.inner.name, "version": self.port.inner.version})
@@ -224,7 +248,9 @@ impl<S: State + 'static> Session<S> {
             };
             json!({"name": a.base.name, "description": help, "inputSchema": a.schema(&i.options), "annotations": hints})
         };
-        i.actions.iter().filter(offered).map(one).collect()
+        let mut l = i.actions.iter().filter(offered).map(one).collect();
+        i.announce(&mut l, self.read_only);
+        l
     }
 
     fn tool(
@@ -243,6 +269,12 @@ impl<S: State + 'static> Session<S> {
             Some(Value::Object(a)) => a.clone(),
             Some(_) => return Err(wrong(-32602, "`arguments` has to be an object.")),
         };
+        let call = (name, args);
+        let clicks = &mut self.clicks;
+        if let Some(v) = Inner::from_page(&self.port, app, client, self.read_only, clicks, &call) {
+            return Ok(told(&v, v["ok"] != true));
+        }
+        let (_, args) = call;
         let mut who = Caller::new(client, "mcp")
             .read_only(self.read_only)
             .can_wait(self.can_wait);
@@ -266,15 +298,13 @@ impl<S: State + 'static> Session<S> {
         let r = if o.yes_in_chat && !self.read_only {
             let lasts = o.permission_lasts;
             let asking = self.chat.call(able, lasts, name, &args, p);
-            let r = self
-                .port
-                .call_from(app, &who, name, args.clone(), Some(&asking));
+            let r = self.call(app, &who, name, args.clone(), Some(&asking));
             if let Some(question) = self.chat.ask(asking, name, args, r.as_ref().err()) {
                 return Ok(question);
             }
             r
         } else {
-            self.port.call(app, &who, name, args)
+            self.call(app, &who, name, args, None)
         };
         match &r {
             // It asked for it wrongly, and did not wait.
@@ -300,10 +330,98 @@ impl<S: State + 'static> Session<S> {
             return Err(wrong(-32602, e.message.clone()));
         }
         let v = self.port.inner.options.answer(&r);
-        Ok(
-            json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": r.is_err()}),
-        )
+        Ok(told(&v, r.is_err()))
     }
+
+    /// While `wait` waits, what comes from the page is answered.
+    fn call(
+        &mut self,
+        app: &mut S,
+        who: &Caller,
+        name: &str,
+        args: Map<String, Value>,
+        chat: Option<&chat::Asking>,
+    ) -> Result<crate::Done, Fail> {
+        let port = self.port.clone();
+        let mut pause = |app: &mut S, time| self.meanwhile(app, time);
+        port.call_from(app, who, name, args, chat, Some(&mut pause))
+    }
+    /// Lets `time` go by, or less if a page asked for something: that may be what the assistant waits for.
+    /// Returns whether the client is still there.
+    fn meanwhile(&mut self, app: &mut S, time: Duration) -> bool {
+        // Taken out, so that what is answered here cannot come here again.
+        let Some(mut inbox) = self.inbox.take() else {
+            sleep(time);
+            return true;
+        };
+        let there = self.attend(app, time, &mut inbox);
+        self.inbox = Some(inbox);
+        there
+    }
+    fn attend(&mut self, app: &mut S, time: Duration, inbox: &mut Mutex<Inbox>) -> bool {
+        let inbox = inbox.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let end = Instant::now() + time;
+        while inbox.held.len() < HELD {
+            let left = end.saturating_duration_since(Instant::now());
+            match inbox.lines.recv_timeout(left) {
+                Ok(Ok(Ok(text))) if self.for_page(&text) => {
+                    let answer = self.handle(app, &text);
+                    return match inbox.write(answer) {
+                        Ok(()) => true,
+                        Err(e) => {
+                            inbox.held.push_back(Err(e));
+                            false
+                        }
+                    };
+                }
+                // The assistant's turn comes when `wait` is over.
+                Ok(l) => inbox.held.push_back(l),
+                Err(RecvTimeoutError::Timeout) => return true,
+                Err(RecvTimeoutError::Disconnected) => return false,
+            }
+        }
+        sleep(end.saturating_duration_since(Instant::now()));
+        true
+    }
+    fn inbox(&mut self) -> Option<&mut Inbox> {
+        let i = self.inbox.as_mut()?;
+        Some(i.get_mut().unwrap_or_else(PoisonError::into_inner))
+    }
+    fn for_page(&self, text: &str) -> bool {
+        serde_json::from_str(text).is_ok_and(|v| self.port.inner.for_page(&v))
+    }
+    fn take(&mut self, app: &mut S, l: Line) -> Option<String> {
+        match l {
+            Ok(t) if t.trim().is_empty() => None,
+            Ok(t) => self.handle(app, &t),
+            Err(w) => Some(util::ascii(&reply(&Value::Null, Err(w)))),
+        }
+    }
+}
+
+/// One message as it came, or what is wrong with it.
+type Line = Result<String, Wrong>;
+/// How many messages are kept for after a `wait`. With more, it stops reading.
+const HELD: usize = 64;
+/// What another thread reads, so that a click does not have to wait until `wait` is over.
+struct Inbox {
+    lines: Receiver<io::Result<Line>>,
+    /// Came while the assistant waited, and is not from a page.
+    held: VecDeque<io::Result<Line>>,
+    output: Box<dyn Write + Send>,
+}
+impl Inbox {
+    fn next(&mut self) -> Option<io::Result<Line>> {
+        self.held.pop_front().or_else(|| self.lines.recv().ok())
+    }
+    fn write(&mut self, answer: Option<String>) -> io::Result<()> {
+        send(&mut self.output, answer)
+    }
+}
+
+/// The answer of a tool.
+fn told(v: &Value, error: bool) -> Value {
+    json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": error})
 }
 
 /// Refused before the app's own code could ask the person, or by a window that would be busy again.
@@ -368,7 +486,8 @@ fn reply(id: &Value, r: Result<Value, Wrong>) -> Value {
 
 impl<S: State + 'static> Port<S> {
     /// Serves MCP, one message for each line, until the input ends. Nothing else may be written to
-    /// that output.
+    /// that output. With a [`Panel`](crate::Panel), `wait` answers at once here, because a click could not be
+    /// answered meanwhile; [`run_from_args`](Port::run_from_args) does both.
     pub fn mcp(
         &self,
         app: &mut S,
@@ -376,44 +495,77 @@ impl<S: State + 'static> Port<S> {
         mut input: impl BufRead,
         mut output: impl Write,
     ) -> io::Result<()> {
-        let mut session = self.session(read_only).can_wait(true);
-        let max = self.inner.options.max_message as u64;
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            if input
-                .by_ref()
-                .take(max.saturating_add(1))
-                .read_until(b'\n', &mut line)?
-                == 0
-            {
-                return Ok(());
-            }
-            let answer = if line.len() as u64 > max && !line.ends_with(b"\n") {
-                skip_line(&mut input)?;
-                Some(util::ascii(&reply(
-                    &Value::Null,
-                    Err(wrong(
-                        -32600,
-                        format!("A message takes at most {max} bytes."),
-                    )),
-                )))
-            } else {
-                match std::str::from_utf8(&line) {
-                    Ok(t) if t.trim().is_empty() => None,
-                    Ok(t) => session.handle(app, t),
-                    Err(_) => Some(util::ascii(&reply(
-                        &Value::Null,
-                        Err(wrong(-32700, "This is not UTF-8.")),
-                    ))),
+        let alone = self.inner.panels.is_empty();
+        let mut session = self.session(read_only).can_wait(alone);
+        while let Some(l) = next_line(&mut input, self.inner.options.max_message)? {
+            send(&mut output, session.take(app, l))?;
+        }
+        Ok(())
+    }
+    /// Over the standard input and output of this process.
+    pub(crate) fn mcp_here(&self, app: &mut S, read_only: bool) -> io::Result<()> {
+        if self.inner.panels.is_empty() {
+            return self.mcp(app, read_only, io::stdin().lock(), io::stdout().lock());
+        }
+        self.mcp_with_clicks(app, read_only, BufReader::new(io::stdin()), io::stdout())
+    }
+    /// Like [`mcp`](Port::mcp), but another thread reads. It ends with the input, or with the process.
+    fn mcp_with_clicks(
+        &self,
+        app: &mut S,
+        read_only: bool,
+        mut input: impl BufRead + Send + 'static,
+        output: impl Write + Send + 'static,
+    ) -> io::Result<()> {
+        let max = self.inner.options.max_message;
+        let (to, lines) = sync_channel(HELD);
+        thread::Builder::new().spawn(move || {
+            while let Some(l) = next_line(&mut input, max).transpose() {
+                let over = l.is_err();
+                if to.send(l).is_err() || over {
+                    return;
                 }
+            }
+        })?;
+        let mut session = self.session(read_only).can_wait(true);
+        session.inbox = Some(Mutex::new(Inbox {
+            lines,
+            held: VecDeque::new(),
+            output: Box::new(output),
+        }));
+        loop {
+            let Some(l) = session.inbox().and_then(Inbox::next) else {
+                return Ok(());
             };
-            if let Some(a) = answer {
-                writeln!(output, "{a}")?;
-                output.flush()?;
+            let answer = session.take(app, l?);
+            if let Some(i) = session.inbox() {
+                i.write(answer)?;
             }
         }
     }
+}
+fn send(output: &mut impl Write, answer: Option<String>) -> io::Result<()> {
+    if let Some(a) = answer {
+        writeln!(output, "{a}")?;
+        output.flush()?;
+    }
+    Ok(())
+}
+/// `None` when the input ends.
+fn next_line(input: &mut impl BufRead, max: usize) -> io::Result<Option<Line>> {
+    let (max, mut line) = (max as u64, Vec::new());
+    let limit = max.saturating_add(1);
+    if input.by_ref().take(limit).read_until(b'\n', &mut line)? == 0 {
+        return Ok(None);
+    }
+    if line.len() as u64 > max && !line.ends_with(b"\n") {
+        skip_line(input)?;
+        let text = format!("A message takes at most {max} bytes.");
+        return Ok(Some(Err(wrong(-32600, text))));
+    }
+    Ok(Some(
+        String::from_utf8(line).map_err(|_| wrong(-32700, "This is not UTF-8.")),
+    ))
 }
 fn skip_line(input: &mut impl BufRead) -> io::Result<()> {
     loop {
@@ -426,5 +578,192 @@ fn skip_line(input: &mut impl BufRead) -> io::Result<()> {
         if end {
             return Ok(());
         }
+    }
+}
+
+/// A page and an assistant that use the same conversation at once.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Options, Panel, Saved, change, read};
+    use std::sync::{Arc, mpsc};
+
+    type App = Saved<Vec<String>>;
+    fn port(name: &str, o: Options) -> (Port<App>, App) {
+        let here = std::env::current_exe().unwrap();
+        let dir = here.with_file_name(format!("clicks-{name}-{}", util::random_id()));
+        std::fs::create_dir(&dir).unwrap();
+        let app = Saved::open(dir.join("data.json"), Vec::new()).unwrap();
+        let port = Port::new("test", "1", dir.join("port"))
+            .options(o)
+            .action(read("show", "").run(|a: &App, _| Ok(json!(**a))))
+            .action(change("add", "").run(|a: &mut App, _| {
+                a.push("x".into());
+                Ok(json!({}))
+            }))
+            .panel(Panel::new("show", "").can("add"))
+            .build()
+            .unwrap();
+        (port, app)
+    }
+    /// What the client writes, as it comes. The end of the channel is the end of the input.
+    struct Typed(mpsc::Receiver<String>, Vec<u8>);
+    impl Read for Typed {
+        fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+            if self.1.is_empty() {
+                self.1 = self.0.recv().unwrap_or_default().into_bytes();
+            }
+            let n = self.1.len().min(to.len());
+            to[..n].copy_from_slice(&self.1[..n]);
+            self.1.drain(..n);
+            Ok(n)
+        }
+    }
+    struct Written(mpsc::Sender<String>);
+    impl Write for Written {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            let _ = self.0.send(String::from_utf8(b.to_vec()).unwrap());
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    struct Client {
+        say: Option<mpsc::Sender<String>>,
+        hear: mpsc::Receiver<String>,
+        text: String,
+        over: mpsc::Receiver<bool>,
+    }
+    impl Client {
+        fn new(name: &str, o: Options) -> Self {
+            let (say, typed) = mpsc::channel();
+            let (written, hear) = mpsc::channel();
+            let (end, over) = mpsc::channel();
+            let name = name.to_owned();
+            thread::spawn(move || {
+                let (port, mut app) = port(&name, o);
+                let input = BufReader::new(Typed(typed, Vec::new()));
+                let r = port.mcp_with_clicks(&mut app, false, input, Written(written));
+                let _ = end.send(r.is_ok());
+            });
+            let mut c = Self {
+                say: Some(say),
+                hear,
+                text: String::new(),
+                over,
+            };
+            c.send(0, "initialize", json!({"protocolVersion": "2025-11-25"}));
+            assert_eq!(c.next()["id"], 0);
+            c
+        }
+        fn raw(&self, text: String) {
+            self.say.as_ref().unwrap().send(text + "\n").unwrap();
+        }
+        fn send(&self, id: u64, method: &str, params: Value) {
+            let m = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+            self.raw(m.to_string());
+        }
+        fn call(&self, id: u64, name: &str, args: Value) {
+            self.send(id, "tools/call", json!({"name": name, "arguments": args}));
+        }
+        fn next(&mut self) -> Value {
+            loop {
+                if let Some((line, rest)) = self.text.split_once('\n') {
+                    let v = serde_json::from_str(line).unwrap();
+                    self.text = rest.to_owned();
+                    return v;
+                }
+                let more = self.hear.recv_timeout(Duration::from_secs(20));
+                self.text += &more.expect("no answer");
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_is_answered_while_the_assistant_waits() {
+        let mut c = Client::new("click", Options::new());
+        let start = Instant::now();
+        c.call(1, "wait", json!({"seconds": 50}));
+        c.call(2, "panel_show", json!({}));
+        let read = c.next();
+        assert_eq!(read["id"], 2, "{read}");
+        // What the assistant asks for keeps its order, and comes after `wait`.
+        c.call(3, "show", json!({}));
+        c.raw("{broken".into());
+        c.call(4, "panel_add", json!({"click_id": "a"}));
+        let click = c.next();
+        assert_eq!(click["id"], 4, "{click}");
+        assert_eq!(click["result"]["structuredContent"]["ok"], true);
+        // The change is what the assistant was waiting for.
+        let wait = c.next();
+        assert_eq!(wait["id"], 1, "{wait}");
+        assert_eq!(wait["result"]["structuredContent"]["data"]["changed"], true);
+        let show = c.next();
+        assert_eq!(show["id"], 3, "{show}");
+        assert_eq!(show["result"]["structuredContent"]["data"], json!(["x"]));
+        assert_eq!(c.next()["error"]["code"], -32700);
+        assert!(start.elapsed() < Duration::from_secs(40));
+    }
+
+    #[test]
+    fn many_messages_while_it_waits_lose_nothing() {
+        let mut c = Client::new("many", Options::new());
+        c.call(1, "wait", json!({"seconds": 1}));
+        let all = 3 * HELD as u64;
+        for id in 2..all {
+            c.call(id, "show", json!({}));
+        }
+        for id in 1..all {
+            assert_eq!(c.next()["id"], id);
+        }
+    }
+
+    #[test]
+    fn the_end_of_the_input_ends_the_wait() {
+        let mut c = Client::new("end", Options::new());
+        c.call(1, "wait", json!({"seconds": 50}));
+        c.call(2, "panel_show", json!({}));
+        assert_eq!(c.next()["id"], 2);
+        c.say = None;
+        assert!(c.over.recv_timeout(Duration::from_secs(20)).unwrap());
+    }
+
+    #[test]
+    fn the_same_limit_for_a_message() {
+        let mut c = Client::new("limit", Options::new().max_message(400));
+        c.call(1, "show", json!({"x": "a".repeat(500)}));
+        assert_eq!(c.next()["error"]["code"], -32600);
+        c.call(2, "panel_show", json!({}));
+        assert_eq!(c.next()["id"], 2);
+    }
+
+    /// A window can carry a session to another thread, or share it.
+    #[test]
+    fn a_session_can_still_be_shared() {
+        fn shared<T: Send + Sync>(_: &T) {}
+        let (port, _) = port("shared", Options::new());
+        shared(&Arc::new(port.session(false)));
+    }
+
+    /// Without the other thread, `wait` does not keep a click waiting.
+    #[test]
+    fn with_another_way_in_wait_answers_at_once() {
+        let (port, mut app) = port("once", Options::new());
+        let m = |id: u64, method: &str, params: Value| {
+            json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
+                + "\n"
+        };
+        let text = m(0, "initialize", json!({}))
+            + &m(
+                1,
+                "tools/call",
+                json!({"name": "wait", "arguments": {"seconds": 50}}),
+            );
+        let (start, mut out) = (Instant::now(), Vec::new());
+        port.mcp(&mut app, false, text.as_bytes(), &mut out)
+            .unwrap();
+        assert!(start.elapsed() < Duration::from_secs(20));
+        assert!(String::from_utf8(out).unwrap().contains("did not wait"));
     }
 }

@@ -7,7 +7,7 @@ use crate::{
     action::{Action, Builtin, Run},
     files::{Files, Lock, held},
     follow::Look,
-    port::{Done, Inner},
+    port::{Done, Inner, Pause},
     util,
 };
 use serde::{Deserialize, Serialize};
@@ -459,6 +459,7 @@ impl<S: State + 'static> Inner<S> {
         who: &Caller,
         a: &Action<S>,
         args: Map<String, Value>,
+        pause: Option<Pause<S>>,
     ) -> (Result<Done, Fail>, bool) {
         // Checked here too, so that what would be refused does not go through the disk.
         let args = match self.admit(who, a, args) {
@@ -467,7 +468,7 @@ impl<S: State + 'static> Inner<S> {
         };
         // These run here, so the window never has to wait. `wait` only asks it how things are, each time it looks.
         if let Run::Builtin(Builtin::Help | Builtin::Result | Builtin::Wait) = a.run {
-            return (self.dispatch(app, who, a, args, None), false);
+            return (self.dispatch(app, who, a, args, None, pause), false);
         }
         let secret = |x: &&Arg| x.secret && args.contains_key(&x.name);
         if let Some(x) = a.base.args.iter().find(secret)

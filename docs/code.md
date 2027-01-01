@@ -15,11 +15,12 @@ Each file of `src/` starts by saying what it is for. This page follows one call 
 | Keeping the state of an app | `saved.rs`, `memory.rs` |
 | What the port itself keeps | `files.rs`, `diff.rs`, and `store.rs` to keep it in another place |
 | Waiting for news | `follow.rs` |
+| A page in the chat | `panel.rs`, and `panel.js`, which goes inside the page |
 | Small pieces that the others use | `fail.rs`, `words.rs`, `util.rs` |
 
 ## The path of a call
 
-1. **It comes in.** An assistant starts the app's program, and `Port::run_from_args` in `cli.rs` looks at how it was started. With `ai`, the same file reads one call from the command line. With `mcp`, `mcp.rs` reads messages, and `Session::tool` takes the call out of each one. Both end in `Port::call_from`.
+1. **It comes in.** An assistant starts the app's program, and `Port::run_from_args` in `cli.rs` looks at how it was started. With `ai`, the same file reads one call from the command line. With `mcp`, `mcp.rs` reads messages, and `Session::tool` takes the call out of each one. Both end in `Port::call_from`. What comes from a page of the app goes first through `Inner::from_page`, in `panel.rs`, which never gives it a way to answer in the chat.
 2. **It finds its action** (`Port::call_from`, in `port.rs`). If the data is only in the memory of a window, and this process is not that window, `Inner::relay` in `mailbox.rs` hands the call over through a file. In the window, `Desk::serve` picks it up and starts step 2 again, now with the data at hand.
 3. **It is let in or refused** (`Inner::dispatch`, which first calls `Inner::admit`). Here are the refusals that do not depend on the state: an action that is only for the person, the limits for each assistant, a connection that can only read, and wrong arguments. Actions of the kind `read` run right here and go on to step 6.
 4. **It takes its turn** (`Inner::change`, in `port/change.rs`). It takes a lock, so that two changes never run at once, reads the state again, and compares the `revision`. An `ask` action needs the person's yes now. Without it, the call ends here, and the assistant has to repeat it once the person has answered.
@@ -50,4 +51,4 @@ If you change any of this, four things have to stay true:
 4. `state.rs`, and then `saved.rs`: what the port asks from the state of an app, and how it is done with a file.
 5. The rest, when you need it: `files.rs` for what is written to disk, `port/undo.rs` and `diff.rs` for undo, `mailbox.rs` and `memory.rs` for data in memory, `chat.rs` for a yes in the chat, `follow.rs` for waiting, and `console.rs` for the terminal.
 
-The tests are in `tests/`: `port.rs` for the rules, `memory.rs` for data in memory, `chat.rs` for the chat, and `conformance.rs`, only in the repository, which runs the cases that every language has to pass.
+The tests are in `tests/`: `port.rs` for the rules, `memory.rs` for data in memory, `chat.rs` for the chat, `panel.rs` for a page in it, and `conformance.rs`, only in the repository, which runs the cases that every language has to pass.
