@@ -68,7 +68,8 @@ pub trait State: Sized {
     fn undo_details(&self, _now: &Self::Before) -> Value {
         Value::Null
     }
-    /// Fields whose values must never be written by the port: `token`, `accounts.*.password`.
+    /// Fields whose values the port keeps out of its own files: `token`, `accounts.*.password`. Not out of
+    /// what an action answers: with the data in memory, an answer stays in a file until it is collected.
     fn secret_fields(&self) -> Vec<String> {
         Vec::new()
     }

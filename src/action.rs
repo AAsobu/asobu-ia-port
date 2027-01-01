@@ -90,10 +90,10 @@ impl Arg {
         self.required = true;
         self
     }
-    /// Its value is not shown in requests, and the port keeps it out of its own files. If your state
-    /// stores it, mark that field too, with [`Saved::secret`](crate::Saved::secret): this only covers
-    /// the call that sends it. On the command line, other
-    /// programs of the same user can see it: use MCP for secrets.
+    /// Its value is not shown in requests, and the port keeps it out of its own files, unless you
+    /// set [`Options::secrets_in_calls`]. If your state stores it, mark that field too, with
+    /// [`Saved::secret`](crate::Saved::secret): this only covers the call that sends it. On the command
+    /// line, other programs of the same user can see it: use MCP for secrets.
     pub fn secret(mut self) -> Self {
         self.secret = true;
         self
