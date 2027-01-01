@@ -24,7 +24,7 @@ You decide how strict to be. All of this is in `Options`:
 
 | | |
 |---|---|
-| `.secret("token")` | A field whose values the port never writes in its own files. Inside others: `accounts.*.password`, where `*` is any key. A wrong name does nothing |
+| `.secret("token")` | A field whose values the port never writes in its own files. With `Memory`, what an action returns does go through a file until the assistant collects it, so do not return it. Inside others: `accounts.*.password`, where `*` is any key. A wrong name does nothing |
 | `.can_change(\|s\| ...)` | Return `Err(Fail::new(...))` to refuse changes by assistants for now, for example while a job runs |
 | `.unwatched("percent")` | A field that moves by itself. It does not make another revision |
 | `.keep(\|old, new\| new.draft = old.draft.clone())` | Only for fields with `#[serde(skip)]`. Undo and reading the file make your type again from JSON, and without this those fields come out empty |
