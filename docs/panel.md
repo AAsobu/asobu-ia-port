@@ -18,21 +18,19 @@ type App = Saved<Notes>;
 
 fn port() -> Result<Port<App>, Fail> {
     Port::new("notes", env!("CARGO_PKG_VERSION"), "notes.ia-port")
-        .guide("Short notes, numbered from 1. Read `list` before using a number.")
+        .guide("Short notes, in order.")
         .action(read("list", "All the notes.").run(|app: &App, _| {
-            let rows = app.notes.iter().enumerate().map(|(i, text)| json!({ "number": i + 1, "text": text }));
-            Ok(json!({ "notes": rows.collect::<Vec<_>>() }))
+            let rows: Vec<_> = app.notes.iter().map(|text| json!({ "text": text })).collect();
+            Ok(json!({ "notes": rows }))
         }))
         .action(change("add", "Adds a note.").arg(Arg::text("text").required().max(500)).run(|app: &mut App, call| {
             app.notes.push(call.text("text")?.to_owned());
             Ok(json!({}))
         }))
-        .action(change("remove", "Removes a note.").arg(Arg::integer("number").required().min(1)).run(|app: &mut App, call| {
-            let n = call.integer("number")? as usize;
-            if n > app.notes.len() {
-                return Err(Fail::new("no_such_note", format!("There is no note {n}.")));
-            }
-            app.notes.remove(n - 1);
+        .action(change("remove", "Removes the note with this text.").arg(Arg::text("text").required()).run(|app: &mut App, call| {
+            let text = call.text("text")?;
+            let at = app.notes.iter().position(|n| n == text);
+            app.notes.remove(at.ok_or_else(|| Fail::new("no_such_note", "There is no note with that text."))?);
             Ok(json!({}))
         }))
         .panel(Panel::parts("list", [
@@ -70,7 +68,8 @@ If there is only text:
 ### The parts
 
 - **A text with braces shows data:** `"{done} of {total}"`. With a dot, what is inside something: `"{owner.name}"`. In a list, a table or a board, the names are those of each row.
-- **A control is an action and one of its arguments.** Its limits and options are those of the argument, so you do not write them twice. The other required arguments, here the `number` of `remove`, come from the data with the same name, or from `.with("number", 1)`.
+- **A control is an action and one of its arguments.** Its limits and options are those of the argument, so you do not write them twice. The other required arguments, here the `text` of `remove`, come from the data with the same name, or from `.with("number", 1)`.
+- **Say which row by something that stays with it,** such as a number of its own, and never by its place in the list. After one is removed, the places change, and a second click that was already on its way would be for another row. In the example it is the text: two notes with the same one are the same.
 - **The panel can use the actions that its parts name, and no others.** An argument marked as secret cannot be in one.
 
 | To show | |
@@ -177,9 +176,9 @@ What comes from a page goes the same way as any call: limits, `revision`, permis
 
 ## Good to know
 
-- **These are for a page of your own.** The parts already do them.
+- **These are for a page of your own.** The parts already do them, except choosing what [says which row it is](#the-parts).
+- Use names or numbers that stay with each thing, never their place in a list.
 - The page can load nothing from the internet. Put your styles, code and pictures in the file.
 - What your action returns is seen by the chat and the assistant too. Do not return secrets, and do not ask for them in a page.
-- Use names or numbers that stay with each thing. With a place in a list, a click just after the list moved can be meant for another one.
 - `iaPort.call` sends first what `iaPort.later` still had.
 - While the assistant waits with `wait`, clicks are answered. If you carry the messages yourself, with `Port::mcp` or `Port::session`, `wait` answers at once instead. A click on an action that takes long makes `wait` last longer too.
