@@ -1,5 +1,7 @@
 # The guide of your app: the quick one
 
+[Español](app-guide-es.md) · [简体中文](app-guide-zh.md)
+
 An assistant understands what the person says, but it does not know your app. The guide is a text of yours that tells it. `help` returns it, together with your actions.
 
 If your app is simple, one sentence is enough, such as "Short notes, in order." Then only [the five checks](#3-check-five-things) matter.
@@ -33,8 +35,10 @@ IF THE REQUEST IS NOT CLEAR
 - If they do not say [value], use [default] and tell them.
 
 NOT FROM HERE
-- [what this app cannot do at all]. What only the person can do is a `person_only` action.
+- [what this app cannot do at all]
 ```
+
+What only the person can do is not written here: declare it as a `person_only` action.
 
 ## 2. Put it in your app
 
