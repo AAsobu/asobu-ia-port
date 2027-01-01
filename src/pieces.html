@@ -234,7 +234,7 @@ const KINDS = {
         redraw();
       };
       return el("th", { scope: "col", className, "aria-sort": here ? (how.down ? "descending" : "ascending") : undefined },
-        key(el("button", { type: "button", onclick: press }, title, here ? (how.down ? " ▼" : " ▲") : ""), at, "sort", i));
+        key(el("button", { type: "button", onclick: press }, title, el("span", { "aria-hidden": "true", className: here ? "" : "dim" }, here ? (how.down ? " ▼" : " ▲") : " ↕")), at, "sort", i));
     });
     const [l, more] = limited(order, at, ([r, n]) => el("tr", {}, ...p.columns.map(({ part: c }, i) => el("td", { className: numbers[i] ? "num" : "" }, draw(c, r, `${at}.${n}.${i}`)))));
     return el("div", { className: "wide" }, el("div", { className: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, ...head)), el("tbody", {}, ...l))), more);
@@ -245,7 +245,9 @@ const KINDS = {
     if (!all.length) return nothing();
     const n = all.length, values = all.map((r) => r[1]);
     const top = values.reduce((a, b) => Math.max(a, b), 0), low = values.reduce((a, b) => Math.min(a, b), 0);
-    const wide = 600 / n, X = (i) => wide * (i + 0.5), Y = (v) => 160 - ((v - low) / (top - low || 1)) * 145;
+    const wide = 600 / n, Y = (v) => 160 - ((v - low) / (top - low || 1)) * 145;
+    // A line goes from side to side; the bars, each one in its own place.
+    const X = (i) => (p.bars || n === 1 ? wide * (i + 0.5) : 8 + (584 * i) / (n - 1));
     // At first, the last one.
     const now = Math.min(points.get(at) ?? n - 1, n - 1);
     const to = (i) => { points.set(at, Math.max(0, Math.min(n - 1, i))); redraw(); };
@@ -262,7 +264,7 @@ const KINDS = {
       drawn.append(line(`M${X(now)} ${Y(values[now])}h0`, { stroke: "var(--main)", "stroke-width": 14, "stroke-linecap": "round" }));
     }
     drawn.append(line(`M${X(now)} 8V160`, { stroke: "var(--dim)", "stroke-dasharray": "4 4" }));
-    drawn.onclick = (e) => { const r = drawn.getBoundingClientRect(); to(Math.floor(((e.clientX - r.left) / r.width) * n)); };
+    drawn.onclick = (e) => { const r = drawn.getBoundingClientRect(); to(Math.round((((e.clientX - r.left) / r.width) * 600 - X(0)) / (n > 1 ? X(1) - X(0) : 1))); };
     const says = `${all[now][0]}: ${write(values[now])}`, label = p.label === undefined ? "" : text(row, p.label);
     const keys = { ArrowLeft: now - 1, ArrowDown: now - 1, ArrowRight: now + 1, ArrowUp: now + 1, Home: 0, End: n - 1 };
     const touch = key(el("div", { tabIndex: 0, role: "slider", "aria-label": label || p.y, "aria-valuemin": 1, "aria-valuemax": n, "aria-valuenow": now + 1, "aria-valuetext": says,
