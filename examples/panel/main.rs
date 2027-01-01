@@ -1,4 +1,4 @@
-//! A task list that some chats show as a small panel, with boxes to tick. The panel is the three lines of
+//! A task list that some chats show as a small panel, with boxes to tick. The panel is only what is in
 //! `.panel(...)`, without HTML. For bigger ones, see the examples `sales` and `cards`, and `editor`, with a page of
 //! its own.
 //!

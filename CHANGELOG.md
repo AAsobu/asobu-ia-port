@@ -2,8 +2,10 @@
 
 ## Not released
 
-- Experimental: [`Panel`](docs/panel.md), a page of your app that some chats show. You write the page, and the library announces it, gives it the data, uses your actions and says what waits for a yes. A click that was not answered is told, and trying again does nothing twice. A new example, `editor`.
-- Experimental: [`Part`](docs/panel.md), to make a panel without writing HTML: lists, tables, charts, boards, buttons and other controls. New examples, `sales` and `cards`.
+- Experimental: a panel, [a page of your app](docs/panel.md) that some chats show. Make it of parts, without HTML, with `Part`: lists, tables, charts, boards, buttons and other controls. Or write the page yourself, with `Panel`. The library announces it, gives it the data, uses your actions and says what waits for a yes.
+- If a click on a panel gets no answer, the page says so, and trying again does nothing twice.
+- `Port::check_panels`, for a test of your app, says whether the data has what the parts show.
+- New examples: `sales` and `cards`, made of parts, and `editor`, with a page of its own. The example `panel` is now made of parts too.
 - With a panel, `wait` waits, and clicks are answered meanwhile. `changes` and `wait` tell the assistant what came through the page.
 - A no in the chat that comes late counts also if something else was called in between.
 
