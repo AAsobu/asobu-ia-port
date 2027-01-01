@@ -40,16 +40,29 @@ fn port() -> Result<Port<App>, Fail> {
     Port::new("panel-example", env!("CARGO_PKG_VERSION"), "panel.ia-port")
         .options(Options::new().yes_in_chat(true))
         .guide("A list of tasks. A task keeps its number.")
-        .action(read("list", "All the tasks. Some programs also show them as a panel.").run(|app: &App, _| {
-            Ok(json!({ "tasks": app.tasks }))
-        }))
-        .action(change("add", "Adds a task at the end.").arg(Arg::text("title").required().min(1).max(200)).destructive(false).run(|app: &mut App, call| {
-            let title = call.text("title")?.to_owned();
-            app.last += 1;
-            let number = app.last;
-            app.tasks.push(Task { number, title, done: false });
-            Ok(json!({ "number": number }))
-        }))
+        .action(
+            read(
+                "list",
+                "All the tasks. Some programs also show them as a panel.",
+            )
+            .run(|app: &App, _| Ok(json!({ "tasks": app.tasks }))),
+        )
+        .action(
+            change("add", "Adds a task at the end.")
+                .arg(Arg::text("title").required().min(1).max(200))
+                .destructive(false)
+                .run(|app: &mut App, call| {
+                    let title = call.text("title")?.to_owned();
+                    app.last += 1;
+                    let number = app.last;
+                    app.tasks.push(Task {
+                        number,
+                        title,
+                        done: false,
+                    });
+                    Ok(json!({ "number": number }))
+                }),
+        )
         .action(
             change("mark", "Marks a task as done, or not done.")
                 .arg(Arg::integer("number").required().min(1))
@@ -58,7 +71,9 @@ fn port() -> Result<Port<App>, Fail> {
                 .run(|app: &mut App, call| {
                     let n = call.integer("number")?;
                     let task = app.tasks.iter_mut().find(|t| t.number == n);
-                    let task = task.ok_or_else(|| Fail::new("no_such_task", format!("There is no task {n}.")))?;
+                    let task = task.ok_or_else(|| {
+                        Fail::new("no_such_task", format!("There is no task {n}."))
+                    })?;
                     task.done = call.flag("done");
                     Ok(json!({}))
                 }),
@@ -66,8 +81,14 @@ fn port() -> Result<Port<App>, Fail> {
         .action(
             ask("clear_done", "Removes the finished tasks.")
                 .request(|app: &App, _| {
-                    let titles: Vec<&str> = app.tasks.iter().filter(|t| t.done).map(|t| t.title.as_str()).collect();
-                    Request::new(format!("Remove {} finished tasks", titles.len())).details(json!(titles))
+                    let titles: Vec<&str> = app
+                        .tasks
+                        .iter()
+                        .filter(|t| t.done)
+                        .map(|t| t.title.as_str())
+                        .collect();
+                    Request::new(format!("Remove {} finished tasks", titles.len()))
+                        .details(json!(titles))
                 })
                 .run(|app: &mut App, _| {
                     let before = app.tasks.len();
@@ -75,10 +96,13 @@ fn port() -> Result<Port<App>, Fail> {
                     Ok(json!({"removed": before - app.tasks.len()}))
                 }),
         )
-        .panel(Panel::parts("list", [
-            Part::heading("Tasks"),
-            Part::list("tasks", [Part::check("mark", "done").label("{title}")]),
-        ]))
+        .panel(Panel::parts(
+            "list",
+            [
+                Part::heading("Tasks"),
+                Part::list("tasks", [Part::check("mark", "done").label("{title}")]),
+            ],
+        ))
         .build()
 }
 
