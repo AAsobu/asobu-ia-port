@@ -51,20 +51,24 @@ async function tool(action, args, late) {
 
 // ---- What the page is told
 
-let told = { data() {}, state() {}, done() {} }, started = false, ended = false;
+let told = { data() {}, state() {}, done() {}, undone() {} }, started = false, ended = false;
 // `prior`: what it was read with before `show`, until the app answers.
 let input = {}, prior = null, rev = null, fresh = null, known = null, outdated = false, dirty = false, reading = false, running = false, pressed = false, held = false;
 // Goes up with each change that the app answered: what was being read before it is old.
 let epoch = 0;
 let problem = null, waiting = [];
 const queue = [], timers = new Map();
+// Calls that were not done, or nobody knows, and that the page still shows as done.
+const undone = [];
 const busy = () => running || queue.length > 0;
 function tell() {
   if (!ended) told.state({ busy: busy() || timers.size > 0, reading, waiting: waiting.map((w) => ({ ...w })), problem });
 }
 // New data waits while the person is doing something: it would change under their finger.
 function deliver() {
-  if (!fresh || pressed || held || busy() || timers.size || ended) return;
+  if (pressed || held || busy() || timers.size || ended) return;
+  if (undone.length) told.undone(undone.splice(0));
+  if (!fresh) return;
   const a = fresh;
   fresh = null;
   known = a;
@@ -83,7 +87,7 @@ async function read() {
   try {
     const a = await tool(SHOWN, input);
     if (before !== epoch) dirty = true;
-    else if (a.ok) { fresh = a; prior = null; worked = true; }
+    else if (a.ok) { fresh = a; prior = null; worked = true; told.done({ action: SHOWN, args: input }); }
     else {
       problem = { code: a.error.code, action: SHOWN, message: a.error.message, repeat: null };
       // What is seen goes on being what was read before.
@@ -116,8 +120,12 @@ const no = (code, message) => ({ ok: false, code, message });
 function back() { if (!outdated) fresh ??= known; }
 // What was still to be sent was for what the person was seeing, and that is no longer so.
 function drop() {
-  for (const t of timers.values()) clearTimeout(t.timer);
+  for (const t of timers.values()) {
+    clearTimeout(t.timer);
+    undone.push(t);
+  }
   timers.clear();
+  undone.push(...queue);
   for (const i of queue.splice(0)) i.done(no("not_sent", "It was not sent, because the one before it did not work."));
 }
 async function run() {
@@ -126,7 +134,9 @@ async function run() {
   tell();
   while (queue.length && !ended) {
     const item = queue.shift();
-    item.done(await one(item));
+    const r = await one(item);
+    if (!r.ok) undone.push(item);
+    item.done(r);
   }
   running = false;
   deliver();
@@ -228,7 +238,7 @@ function later(key, action, args = {}, ms = 300) {
     if (old) Object.assign(old, { action, args: { ...args } });
     else put(action, args, key, () => {});
   };
-  timers.set(key, { send, timer: setTimeout(send, ms) });
+  timers.set(key, { action, args, send, timer: setTimeout(send, ms) });
   tell();
 }
 
@@ -372,7 +382,9 @@ const press = (yes) => () => {
   if (!yes) setTimeout(deliver, 0);
 };
 addEventListener("pointerdown", press(true), true);
-for (const e of ["pointerup", "pointercancel", "change"]) addEventListener(e, press(false), true);
+for (const e of ["pointerup", "pointercancel"]) addEventListener(e, press(false), true);
+// The list of a select can take the end of the press with it.
+addEventListener("change", (e) => { if (e.target instanceof HTMLSelectElement) press(false)(); }, true);
 // Only of the window: something inside loses the focus just when something else is being pressed.
 addEventListener("blur", (e) => { if (e.target === window) press(false)(); });
 
@@ -410,7 +422,7 @@ function start(on = {}) {
   });
 }
 window.iaPort = Object.freeze({ start, call, later, show, refresh, every, readOnly: setup.readOnly,
-  // For the library's own page of parts, which also gives `done` to `start`. `hold` keeps new data waiting while
+  // For the library's own page of parts, which also gives `done` and `undone` to `start`. `hold` keeps new data waiting while
   // something is open or being dragged.
   parts: { shown: SHOWN, parts: setup.parts, words: setup.words, hold(yes) { held = yes; if (!yes) setTimeout(deliver, 0); } } });
 })();

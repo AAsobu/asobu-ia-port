@@ -162,6 +162,8 @@ let data = null, dragging = false;
 const sorted = new Map(), limits = new Map(), points = new Map();
 // What is being written, and what was chosen and is not in the data yet.
 const drafts = new Map(), chosen = new Map();
+const choose = (me, p, args, value) => chosen.set(me, { p, args, value });
+const SEES_OPEN = CSS.supports("selector(:open)");
 // The last call of each control without an answer yet: pressing twice by mistake is not two calls.
 const flying = new Map();
 // The first of the rows that were just asked for, which gets the focus.
@@ -176,11 +178,15 @@ function needs(p, row) {
   }
   return args;
 }
-async function send(p, args) {
-  if (p.do === shown) { iaPort.show(args); return { ok: true }; }
+// Which control a call is from: the same, whatever its value.
+function control(p, args) {
   const rest = { ...args };
   if (p.arg) delete rest[p.arg];
-  const id = JSON.stringify([p.do, p.arg, rest]), now = { value: args[p.arg] };
+  return JSON.stringify([p.do, p.arg, rest]);
+}
+async function send(p, args) {
+  if (p.do === shown) { iaPort.show(args); return { ok: true }; }
+  const id = control(p, args), now = { value: args[p.arg] };
   if (flying.has(id) && flying.get(id).value === now.value) return { ok: false };
   flying.set(id, now);
   try { return await iaPort.call(p.do, args); } finally { if (flying.get(id) === now) flying.delete(id); }
@@ -340,14 +346,14 @@ const KINDS = {
   },
   check(p, row, at) {
     const args = needs(p, row), me = spot(p, args), now = typed(row, p.from, "boolean");
-    const box = key(el("input", { type: "checkbox", disabled: off(p), checked: chosen.get(me) ?? now === true }), me);
-    box.onchange = () => { chosen.set(me, box.checked); send(p, { ...args, [p.arg]: box.checked }); };
+    const box = key(el("input", { type: "checkbox", disabled: off(p), checked: chosen.get(me)?.value ?? now === true }), me);
+    box.onchange = () => { choose(me, p, args, box.checked); send(p, { ...args, [p.arg]: box.checked }); };
     return el("label", { className: "check wide" }, box, el("span", {}, text(row, p.label)));
   },
   choice(p, row, at) {
     const args = needs(p, row), me = spot(p, args), label = text(row, p.label);
-    const said = typed(row, p.from, "string"), now = chosen.get(me) ?? said;
-    const pick = (value) => { chosen.set(me, value); send(p, { ...args, [p.arg]: value }); };
+    const said = typed(row, p.from, "string"), now = chosen.get(me)?.value ?? said;
+    const pick = (value) => { choose(me, p, args, value); send(p, { ...args, [p.arg]: value }); };
     if (p.options.length <= 4) {
       const one = ([value, name]) => el("label", {}, key(el("input", { type: "radio", name: `${at}`, disabled: off(p), checked: value === now, onchange: () => pick(value) }), me, value), name);
       return el("fieldset", {}, el("legend", { className: "dim" }, label), el("div", { className: "pills" }, ...p.options.map(one)));
@@ -355,22 +361,31 @@ const KINDS = {
     const e = key(el("select", { disabled: off(p) }, ...p.options.map(([value, name]) => el("option", { value }, name))), me);
     // Nothing is chosen if the data has something else.
     e.selectedIndex = p.options.findIndex((o) => o[0] === now);
-    e.onchange = () => { hold(false); pick(e.value); };
-    // While its list is open, new data would close it.
-    e.onmousedown = () => hold(true);
-    e.onkeydown = (k) => { if (k.key === "Escape") hold(false); else if (k.key !== "Tab") hold(true); };
-    e.onblur = () => hold(false);
+    e.onchange = () => { close(); pick(e.value); };
+    // While its list is open, new data would close it. Nothing tells when it closes with the same one chosen, so it
+    // looks. Where that cannot be seen, it waits ten seconds at most.
+    let watch = 0;
+    const open = () => {
+      let left = 20;
+      clearInterval(watch);
+      hold(true);
+      watch = setInterval(() => { if (SEES_OPEN ? !e.matches(":open") : !--left) close(); }, 500);
+    };
+    const close = () => { if (watch) { clearInterval(watch); watch = 0; hold(false); } };
+    e.onmousedown = open;
+    e.onkeydown = (k) => { if ([" ", "Enter", "F4"].includes(k.key) || (k.altKey && k.key.startsWith("Arrow"))) open(); };
+    e.onblur = close;
     return el("label", { className: "named" }, el("span", { className: "dim" }, label), e);
   },
   slider(p, row, at) {
-    const args = needs(p, row), me = spot(p, args), said = typed(row, p.from, "number"), now = chosen.get(me) ?? said;
+    const args = needs(p, row), me = spot(p, args), said = typed(row, p.from, "number"), now = chosen.get(me)?.value ?? said;
     const e = key(el("input", { type: "range", min: p.min, max: p.max, step: p.step ?? "any", disabled: off(p) }), me);
     e.value = now ?? p.min;
     const out = el("output", { className: "num" }, write(now));
     const value = () => ({ ...args, [p.arg]: e.valueAsNumber });
     e.oninput = () => {
       out.textContent = write(e.valueAsNumber);
-      chosen.set(me, e.valueAsNumber);
+      choose(me, p, args, e.valueAsNumber);
       if (p.do !== shown) iaPort.later(e.dataset.key, p.do, value());
     };
     if (p.do === shown) e.onchange = () => send(p, value());
@@ -378,8 +393,10 @@ const KINDS = {
   },
   field(p, row, at) {
     const args = needs(p, row), me = spot(p, args);
-    const said = p.from === undefined ? "" : typed(row, p.from, "string") ?? "", now = chosen.get(me) ?? said;
-    if (drafts.get(me)?.text === now) drafts.delete(me);
+    const said = p.from === undefined ? "" : typed(row, p.from, "string") ?? "", now = chosen.get(me)?.value ?? said;
+    // Going back to what there was is also a change, if something else is on its way.
+    const quiet = () => !flying.has(control(p, args));
+    if (drafts.get(me)?.text === now && quiet()) drafts.delete(me);
     const written = drafts.get(me)?.text ?? now;
     // In a field of one line, the lines of a text would be lost.
     const lines = written.includes("\n");
@@ -387,20 +404,21 @@ const KINDS = {
     e.value = written;
     // Counted as the app does it. A field with a limit of its own would count an emoji as two.
     const long = el("span", { className: "num", role: "status" });
-    const count = () => {
-      const n = [...e.value].length, over = p.max !== undefined && n > p.max;
-      long.textContent = over ? `${number.format(n)} / ${number.format(p.max)}` : "";
-      e.setAttribute("aria-invalid", over);
-      return !over && n >= (p.min ?? 0);
+    const count = (sending = false) => {
+      const n = [...e.value].length, over = p.max !== undefined && n > p.max, under = n < (p.min ?? 0);
+      // Too short is only told when it is sent: before, it is still being written.
+      long.textContent = over ? `${number.format(n)} (≤ ${number.format(p.max)})` : under && sending ? `${number.format(n)} (≥ ${number.format(p.min)})` : "";
+      e.setAttribute("aria-invalid", over || (under && sending));
+      return !over && !under;
     };
     count();
     e.oninput = () => {
-      if (e.value === now) drafts.delete(me); else drafts.set(me, { p, args, text: e.value, e });
+      if (e.value === now && quiet() && !(chosen.has(me) && now === said)) drafts.delete(me); else drafts.set(me, { p, args, text: e.value, e });
       count();
     };
     if (drafts.has(me)) drafts.get(me).e = e;
     // Not a form: a chat's program may not let a page send one, and then nothing would happen.
-    const go = () => { if (count()) send(p, { ...args, [p.arg]: e.value }); else e.focus(); };
+    const go = () => { if (count(true)) send(p, { ...args, [p.arg]: e.value }); else e.focus(); };
     e.onkeydown = (k) => { if (k.key === "Enter" && !lines && !k.isComposing) go(); };
     // New data would cut a letter that is half written.
     e.addEventListener("compositionstart", () => hold(true));
@@ -422,12 +440,19 @@ function draw(p, row, at) {
 
 // The app did it, now or when it was tried again or after a yes. What was written stays until then, and if something
 // else was written meanwhile, that stays too.
-function done({ action, args }) {
+function done(call) {
   for (const [me, d] of drafts) {
-    if (d.p.do !== action || JSON.stringify({ ...d.args, [d.p.arg]: d.text }) !== JSON.stringify(args)) continue;
+    if (!made(call, d.p, d.args, d.text)) continue;
     drafts.delete(me);
-    if (d.p.from === undefined) d.e.value = ""; else chosen.set(me, d.text);
+    if (d.p.from === undefined) d.e.value = ""; else choose(me, d.p, d.args, d.text);
   }
+}
+// Whether a call is the one that a control makes with a value.
+const made = (call, p, args, value) => p.do === call.action && Object.entries({ ...args, [p.arg]: value }).every(([k, v]) => JSON.stringify(v) === JSON.stringify(call.args[k]));
+// Those were not done: what was chosen goes back to what the app says.
+function undone(calls) {
+  for (const [me, c] of chosen) if (calls.some((call) => made(call, c.p, c.args, c.value))) chosen.delete(me);
+  redraw();
 }
 function redraw() {
   if (data === null || dragging) return;
@@ -469,7 +494,7 @@ function state({ busy, reading, waiting, problem }) {
 $("again").textContent = words.again;
 $("refresh").textContent = words.refresh;
 $("refresh").onclick = () => iaPort.refresh();
-iaPort.start({ data: (d) => { data = d; chosen.clear(); redraw(); }, state, done });
+iaPort.start({ data: (d) => { data = d; chosen.clear(); redraw(); }, state, done, undone });
 })();
 </script>
 </body>
