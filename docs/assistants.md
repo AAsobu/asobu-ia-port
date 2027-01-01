@@ -10,7 +10,7 @@ The port should work with any assistant that can run a command or speak MCP. Thi
 | A yes in the console | Works | Works | Works |
 | Waits by itself for that yes | Works | Not tried | Works with the command line |
 | [A yes in the chat](chat.md) | Works | Not tried | It cannot ask |
-| The [panel](chat.md#a-panel-experimental) | Works on the computer | Works | Not shown |
+| The [panel](chat.md#a-panel-experimental) | Works on the computer | Works, an earlier one | Not shown |
 
 Other assistants were not tried enough to say.
 
@@ -30,5 +30,5 @@ The port sends its answers. What the program does with them is not in its hands:
 
 ## Not known yet
 
-- **Now and then a click on the panel did not reach the app** in the Claude desktop app: 4 of 18. The page sent them and the chat took them, but did not pass them on, and did not say why. Every reading arrived. The chats were in automatic mode, which looks at what changes something before letting it through, so that may be the reason. Now the page says that it was not answered, and [trying again is safe](panel.md#when-a-click-does-not-arrive).
-- **The panel of the library** has not been tried yet in a real chat, only in a browser. What is in the table was seen with an earlier example that did it by itself.
+- **Why some clicks on a panel did not reach the app** in the Claude desktop app. With an earlier example, 4 of 18 were lost: the page sent them and the chat took them, but did not pass them on, and did not say why. Every reading arrived. With the panel of the library, in January 2027, 11 of 11 arrived. Both times the chat was in automatic mode, so that mode alone does not explain it. If it happens, the page says that it was not answered, and [trying again is safe](panel.md#when-a-click-does-not-arrive).
+- **The panel of the library in other chats.** It was tried in Claude Code, in the Claude desktop app, with the `editor` example: the sliders, moving clips, an export with its yes in the console, and a click while the assistant waited. Undo from the page was only tried in a browser. Copilot was tried with the earlier example.
