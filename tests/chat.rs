@@ -410,6 +410,8 @@ fn a_yes_that_comes_late() {
     // A no counts also late, but it does not last for ever.
     let q = c.call("clear", json!({}));
     sleep(Duration::from_millis(200));
+    // Also if something else was called in between.
+    c.call("show", json!({}));
     let no = c.back("clear", json!({}), &q, json!({"action": "decline"}));
     assert_eq!(code(&no), "rejected_by_person");
     assert_eq!(code(&c.call("clear", json!({}))), "rejected_by_person");
