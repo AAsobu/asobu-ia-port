@@ -161,7 +161,7 @@ impl<S: State + 'static> Inner<S> {
     }
 
     /// From the action's own code until it is saved. If it fails after `noted` is set, the list for undo
-    /// was already written and has to go back to that.
+    /// may be written already, and has to go back to that.
     #[allow(clippy::too_many_arguments)]
     fn apply<R>(
         &self,

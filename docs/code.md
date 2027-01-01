@@ -12,8 +12,8 @@ Each file of `src/` starts by saying what it is for. This page follows one call 
 | How calls come in | `cli.rs`, `mcp.rs`, and `mailbox.rs` from another process to a window |
 | The path of a call | `port.rs`, `port/change.rs`, `port/undo.rs`, and `port/included.rs` for the actions that every port has |
 | Asking the person | `requests.rs`, `chat.rs`, `desk.rs`, `console.rs` |
-| Keeping the state of an app | `saved.rs`, `store.rs`, `memory.rs` |
-| What the port itself keeps | `files.rs`, `diff.rs` |
+| Keeping the state of an app | `saved.rs`, `memory.rs` |
+| What the port itself keeps | `files.rs`, `diff.rs`, and `store.rs` to keep it in another place |
 | Waiting for news | `follow.rs` |
 | Small pieces that the others use | `fail.rs`, `words.rs`, `util.rs` |
 

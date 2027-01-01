@@ -681,8 +681,8 @@ impl Ask {
     ) -> Asked<S> {
         Asked(self.0, Box::new(move |s, c| f(s, c).into_request()))
     }
-    /// Your code. A yes lets one change through. If this fails, a yes given in the window is not used up,
-    /// except with `outside_state`.
+    /// Your code. A yes lets one change through. If this returns a failure, a yes given in the window is
+    /// not used up, except with `outside_state`.
     pub fn run<S>(
         self,
         f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
@@ -693,8 +693,8 @@ impl Ask {
     }
 }
 impl<S> Asked<S> {
-    /// Your code. A yes lets one change through. If this fails, a yes given in the window is not used up,
-    /// except with `outside_state`.
+    /// Your code. A yes lets one change through. If this returns a failure, a yes given in the window is
+    /// not used up, except with `outside_state`.
     pub fn run(
         self,
         f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,

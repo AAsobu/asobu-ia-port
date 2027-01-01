@@ -76,7 +76,8 @@ pub(crate) fn able(capabilities: Option<&Value>) -> bool {
 
 impl Chat {
     /// Starts a call. An answer counts only if this conversation asked, the call is the same one and
-    /// it is still in time; a no counts also later. Each question is good for one answer, whatever it is.
+    /// it is still in time; a no counts also later, if no other call came in between. Each
+    /// question is good for one answer, whatever it is.
     pub fn call(
         &mut self,
         able: bool,
