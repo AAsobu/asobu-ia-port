@@ -37,7 +37,7 @@ const ENDINGS: [&str; 6] = ["call", "taken", "gone", "answer", "lock", "tmp"];
 #[derive(Serialize, Deserialize)]
 struct Letter {
     version: u64,
-    /// The window it is for. Another one does not touch it.
+    /// The window it is for. Another one does not do it: it answers `window_closed`.
     window: String,
     /// `call`, or `look` for what `wait` and `follow` need.
     kind: String,
@@ -465,7 +465,7 @@ impl<S: State + 'static> Inner<S> {
             Ok(x) => x,
             Err(e) => return (Err(e), false),
         };
-        // These wait or read here, and leave the window alone.
+        // These run here, so the window never has to wait. `wait` only asks it how things are, each time it looks.
         if let Run::Builtin(Builtin::Help | Builtin::Result | Builtin::Wait) = a.run {
             return (self.dispatch(app, who, a, args, None), false);
         }
@@ -602,7 +602,7 @@ impl<S: State + 'static> Inner<S> {
                     .window_id()
                     .is_ok_and(|w| w.as_deref() != Some(window))
                 {
-                    // Another window does not touch it.
+                    // Another window would only refuse it, so while it is still there nothing was done.
                     if files.take_back(id)
                         || matches!(files.letter(id, "call").try_exists(), Ok(true))
                     {

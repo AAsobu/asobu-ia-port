@@ -31,7 +31,7 @@ pub(crate) struct Job<'j> {
     pub shown: &'j Map<String, Value>,
     pub reason: &'j str,
     pub revision: Option<&'j Value>,
-    /// This is an undo: the entry with this id goes away once it is saved.
+    /// This is an undo: `Inner::undo` leaves here the entry it chose, and that one goes away once it is saved.
     pub undoing: Option<&'j RefCell<Option<Undo>>>,
     pub chat: Option<&'j Asking>,
 }

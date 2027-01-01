@@ -201,7 +201,7 @@ impl RequestInfo {
     }
     /// Everything the person has to see before saying yes, ready to print or draw: the summary, the
     /// details and the arguments. Characters that could hide or reorder the text are written out,
-    /// like `\\u{202e}`.
+    /// like `\u{202e}`.
     pub fn text(&self) -> String {
         text(&self.summary, &self.details, &self.says, &self.args)
     }

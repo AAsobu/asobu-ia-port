@@ -157,7 +157,8 @@ impl Options {
         self.revision = check;
         self
     }
-    /// How many changes can be undone. They are kept on disk with their values, except secrets.
+    /// How many changes can be undone. They are kept with their values, except secrets: on disk, or in the
+    /// window's memory if your data is there.
     /// Zero turns undo off. Default: 30.
     pub fn undo(mut self, keep: usize) -> Self {
         self.undo = keep;

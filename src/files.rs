@@ -199,7 +199,8 @@ impl Files {
             };
         }
     }
-    /// The window shows another state. What it never wants to be asked is not about one of them.
+    /// The window shows another state. The blocks stay: what the person never wants to be asked is not about
+    /// one state.
     pub fn forget_state(&self) {
         let blocks = self.lists().map(|mut l| {
             l.requests.retain(RequestInfo::is_block);
@@ -343,7 +344,7 @@ impl Files {
         if self.store.is_some() && self.memory.is_none() && old.try_exists()? {
             util::write_whole(&old, b"[]", true)?;
         }
-        // Only to see whose it is: if it cannot be read, an old yes could be there.
+        // Only to see whose it is. After any other failure it is emptied all the same: an old yes could be there.
         if self.memory.is_none()
             && let Err(e) = self.find::<RequestInfo>(REQUESTS)
             && e.code == "other_version"
@@ -597,7 +598,7 @@ impl Files {
         out.sort_by(|a, b| (a.since, &a.name).cmp(&(b.since, &b.name)));
         Ok(out)
     }
-    /// Requests waiting for an answer, as far as an assistant needs to know.
+    /// How many of these requests wait for an answer.
     pub fn waiting(list: &[RequestInfo]) -> usize {
         list.iter().filter(|r| r.answer == Answer::Pending).count()
     }

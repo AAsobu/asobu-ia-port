@@ -60,11 +60,12 @@ const WORDS: &[(&str, &str)] = &[
     ("cannot_undo", ""),
     ("busy", ""),
 ];
+/// The first ones of [`WORDS`] are the commands, and the first four of those take a number: keep that order.
 const COMMANDS: usize = 6;
 /// After a new request made the person lose an answer, the next ones wait this long to show themselves. If
 /// not, an assistant that asks all the time would not let them answer.
 const QUIET: Duration = Duration::from_secs(20);
-/// What an assistant says of itself. The quotes inside are written `\\"`.
+/// Text that an assistant could have chosen, in quotes. The quotes inside are written `\"`.
 fn quoted(text: &str) -> String {
     serde_json::Value::from(text).to_string()
 }

@@ -901,7 +901,7 @@ fn code_or_ok(p: &Port<App>, a: &mut App, action: &str, v: Value) -> String {
     }
 }
 
-/// The way round: undoing brings back what was refused.
+/// An undo asks with the action that it undoes as its topic, so the person can refuse only that.
 #[test]
 fn a_no_to_undoing_is_only_about_that() {
     let r = Rig::new("blocked_undo");
@@ -2170,7 +2170,7 @@ fn every_word_can_be_another() {
     assert!(!quoted(&hello) && !quoted(&tools), "{tools}");
     for t in parsed(Some(tools))["result"]["tools"].as_array().unwrap() {
         let args = t["inputSchema"]["properties"].as_object().unwrap();
-        // `name` and `reason` are not the port's in an action of the app.
+        // `name` is not the port's in an action of the app.
         let theirs = |k: &String| !t["name"].as_str().unwrap().starts_with("x_") && k == "name";
         let old = args.keys().find(|k| all.contains(k) && !theirs(k));
         assert_eq!(old, None, "{t}");
@@ -2945,7 +2945,7 @@ fn wait_tells_an_answer_to_a_request_of_the_app_given_before() {
         answer("rejected");
         assert!(waits(&mut one, &mut a), "{action} {v}");
     }
-    // But what comes after reading is.
+    // An answer that comes after reading `status` is news.
     go(&mut one, &mut a, "set", json!({}));
     go(&mut one, &mut a, "status", json!({}));
     answer("rejected");
@@ -3110,7 +3110,7 @@ fn wait_brings_the_answers_of_who_is_waiting() {
         (&other[0]["action"], &other[0]["answer"]),
         (&json!("wipe"), &json!("rejected"))
     );
-    // Two that ask for the same are told the same, and a list from before has no way in it.
+    // Two that ask for the same are told the same. A list from an older version does not say how each one called.
     let bump = |a: &mut App, who| go(a, who, "maybe", json!({"n": 70})).unwrap_err();
     bump(&mut a, "ann");
     bump(&mut a, "bob");
@@ -4525,10 +4525,10 @@ fn what_dead_connections_left_is_cleaned_without_a_window() {
     s.handle(&mut a, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}"#);
     assert!(!there(&format!("{dead}.json")) && !there(&format!("{dead}.lock")));
     assert!(!there(&format!("{alone}.lock")));
-    // What was cut on the way goes too, but not what is of others, new, or beside a live connection.
+    // What was cut on the way goes too, but not what is of others or new.
     assert!(!there(&format!("{alone}.json.tmp")));
     assert!(there(&format!("{new}.json.tmp")) && there(&format!("{alone}.txt")));
-    // Somebody may be about to use it.
+    // Somebody may be about to use the new one, and the other is not the port's.
     assert!(there(&format!("{new}.lock")) && there("mine.lock"));
 }
 
@@ -4540,7 +4540,7 @@ fn a_connection_that_cannot_be_looked_at_is_not_removed() {
     let desk = p.desk().unwrap();
     let id = "d".repeat(32);
     let dir = r.dir.join("port/connections");
-    // A folder cannot be opened as a file, in any system.
+    // A folder cannot be opened for writing, in any system.
     fs::create_dir(dir.join(format!("{id}.lock"))).unwrap();
     let data = dir.join(format!("{id}.json"));
     fs::write(

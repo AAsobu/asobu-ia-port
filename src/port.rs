@@ -180,7 +180,7 @@ impl<S: State + 'static> Port<S> {
     pub fn answer(&self, result: &Result<Done, Fail>) -> Value {
         self.inner.options.answer(result)
     }
-    /// The same, for a call that can ask in the chat.
+    /// Like [`call`](Port::call), for one that can also ask in the chat.
     pub(crate) fn call_from(
         &self,
         app: &mut S,
@@ -319,7 +319,8 @@ impl<S: State + 'static> Inner<S> {
         let mut args = self.admit(who, a, args)?;
         let word = |w| self.options.word(w);
 
-        // These do not need the state, so they work even if it cannot be read.
+        // These do not need the state, so they work even if it cannot be read. Only `wait` does, and it
+        // reads it by itself each time it looks.
         match a.run {
             Run::Builtin(Builtin::Help) => return Ok(Done::read(self.options.said(self.help()))),
             Run::Builtin(Builtin::Requests) => return self.list_requests(),

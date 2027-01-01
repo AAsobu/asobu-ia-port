@@ -298,7 +298,8 @@ impl Call<'_> {
         }
     }
 }
-/// How the port starts to say it, here and in `Inner::to_wait`.
+/// How both texts of the port for `needs_person` start: the next one and the one of `Inner::to_wait`. `mcp.rs`
+/// tells the port's requests from those of an app by it, so keep it in both.
 pub(crate) const ASKED: &str = "Nothing was done. The person has to answer in the app's own window";
 /// Where `wait` can wait, `Inner::to_wait` says it in another way.
 pub(crate) const NEEDS_PERSON: &str = "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and call again with the same arguments once they have accepted.";
@@ -680,7 +681,8 @@ impl Ask {
     ) -> Asked<S> {
         Asked(self.0, Box::new(move |s, c| f(s, c).into_request()))
     }
-    /// Your code. It runs once for each time the person accepts.
+    /// Your code. A yes lets one change through. If this fails, a yes given in the window is not used up,
+    /// except with `outside_state`.
     pub fn run<S>(
         self,
         f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
@@ -691,7 +693,8 @@ impl Ask {
     }
 }
 impl<S> Asked<S> {
-    /// Your code. It runs once for each time the person accepts.
+    /// Your code. A yes lets one change through. If this fails, a yes given in the window is not used up,
+    /// except with `outside_state`.
     pub fn run(
         self,
         f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,

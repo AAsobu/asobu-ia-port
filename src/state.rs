@@ -15,7 +15,8 @@ pub trait State: Sized {
     fn before(&self) -> Self::Before;
     /// Goes back to it. It cannot fail.
     fn rollback(&mut self, before: Self::Before);
-    /// Reads the saved state again. Called with the lock held.
+    /// Reads the saved state again. Before a change it is called with the lock held; from
+    /// [`refresh`](State::refresh) and [`Desk::reload`](crate::Desk::reload), without it.
     fn reload(&mut self) -> Result<(), Fail>;
     /// Saves all of it or nothing. Called with the lock held.
     fn save(&mut self) -> Result<(), Fail>;

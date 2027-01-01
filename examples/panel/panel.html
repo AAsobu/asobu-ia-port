@@ -43,6 +43,7 @@ let last = 0, shown = null, fresh = false, busy = false;
 // nothing: it was meant for the one that was there.
 let moved = -Infinity;
 const SETTLE = 800;
+// To `*`, because the page does not know the address of the program that shows it. Nothing secret goes out.
 const post = (m) => window.parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
 function request(method, params) {
   return new Promise((ok, fail) => {
