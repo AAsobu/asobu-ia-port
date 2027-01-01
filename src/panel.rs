@@ -25,7 +25,7 @@ const CLICK: &str = "click_id";
 pub(crate) const PANEL: &str = "panel";
 /// For the assistant. It says what is known and no more: `via` depends on the chat's program.
 pub(crate) const BY_PAGE: &str = "A change with `via`: `panel` came through the app's page in a chat, where the person can click. `by` is then the name of that chat's program. It was probably the person, but this is not proof: if it matters, ask them.";
-pub(crate) const LAST_BY_PAGE: &str = "The last change came through the app's page in a chat, where the person can click. It was probably the person, but this is not proof: if it matters, ask them.";
+pub(crate) const LAST_BY_PAGE: &str = "The last change in the history came through the app's page in a chat, where the person can click. It may not be what changed just now. It was probably the person, but this is not proof: if it matters, ask them.";
 /// How many clicks are remembered, so that one that is repeated is not done twice.
 const CLICKS: usize = 50;
 
@@ -130,12 +130,15 @@ pub(crate) fn mistake<S>(panels: &[Panel], actions: &[Action<S>]) -> Option<Stri
 pub(crate) struct Clicks(VecDeque<(String, Value, Value)>);
 
 impl<S: State + 'static> Inner<S> {
-    /// Whether the last change that was done came from a page. Without a history, nobody knows.
-    pub(crate) fn last_by_page(&self) -> bool {
-        // The failed ones are there too.
-        let done = |l: Vec<HistoryEntry>| l.into_iter().rev().find(|h| h.error.is_none());
-        let last = || self.files.history(100).ok().and_then(done);
-        !self.panels.is_empty() && last().is_some_and(|h| !h.person && h.via == PANEL)
+    /// The changes that were done, for `wait` to tell which came from a page. Empty without a panel or a
+    /// history. What the app saves by itself is not here, nor what the person answers.
+    pub(crate) fn done(&self) -> Vec<HistoryEntry> {
+        if self.panels.is_empty() {
+            return Vec::new();
+        }
+        let mut l = self.files.history(usize::MAX).unwrap_or_default();
+        l.retain(|h| h.error.is_none());
+        l
     }
     /// The actions that some page can use, each one once.
     fn page_actions(&self) -> Vec<&Action<S>> {

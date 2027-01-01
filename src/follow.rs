@@ -6,7 +6,7 @@ use crate::{
     action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
-    panel::LAST_BY_PAGE,
+    panel::{LAST_BY_PAGE, PANEL},
     port::{Done, Inner, Pause},
     requests, util,
 };
@@ -155,6 +155,8 @@ impl<S: State + 'static> Inner<S> {
             0
         };
         let mut end = Instant::now() + Duration::from_secs(seconds);
+        // With a mark from before, nobody knows what was done since, and the text says so.
+        let before = args.get(word("since")).is_none().then(|| self.done());
         let mut now = self.look(app, who)?;
         // The person may have been quicker than the assistant. That yes has not been used, so it is told now;
         // but not if another request waits: it can be an old one, for something that has changed since.
@@ -169,6 +171,7 @@ impl<S: State + 'static> Inner<S> {
             None if ready => now.mark.clone(),
             None => who.refused.clone().unwrap_or_else(|| now.mark.clone()),
         };
+        let see = format!("See `{}`.", word("changes"));
         loop {
             let left = end.saturating_duration_since(Instant::now());
             if now.mark != since || ready || left.is_zero() {
@@ -177,8 +180,15 @@ impl<S: State + 'static> Inner<S> {
                 if now.pending {
                     said.push("The person has not answered yet. They do it in the app's own window or console, not in this chat: tell them.");
                 }
-                if now.mark != since && self.last_by_page() {
-                    said.push(LAST_BY_PAGE);
+                if now.mark != since {
+                    let l = self.done();
+                    let by_page = l.last().is_some_and(|h| !h.person && h.via == PANEL);
+                    if by_page && before.as_ref() != Some(&l) {
+                        said.push(LAST_BY_PAGE);
+                        if self.options.undo > 0 {
+                            said.push(&see);
+                        }
+                    }
                 }
                 // It asked for some seconds and gets nothing at once: that looks like a failure.
                 if !waits && now.mark == since && !ready {

@@ -585,11 +585,15 @@ fn skip_line(input: &mut impl BufRead) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Options, Panel, Saved, change, read};
+    use crate::{Options, Panel, Request, Saved, ask, change, read};
     use std::sync::{Arc, mpsc};
 
     type App = Saved<Vec<String>>;
     fn port(name: &str, o: Options) -> (Port<App>, App) {
+        let (port, app, _) = port_in(name, o);
+        (port, app)
+    }
+    fn port_in(name: &str, o: Options) -> (Port<App>, App, std::path::PathBuf) {
         let here = std::env::current_exe().unwrap();
         let dir = here.with_file_name(format!("clicks-{name}-{}", util::random_id()));
         std::fs::create_dir(&dir).unwrap();
@@ -601,10 +605,18 @@ mod tests {
                 a.push("x".into());
                 Ok(json!({}))
             }))
+            .action(
+                ask("clear", "")
+                    .request(|_: &App, _| Request::new("Remove all"))
+                    .run(|a: &mut App, _| {
+                        a.clear();
+                        Ok(json!({}))
+                    }),
+            )
             .panel(Panel::new("show", "").can("add"))
             .build()
             .unwrap();
-        (port, app)
+        (port, app, dir)
     }
     /// What the client writes, as it comes. The end of the channel is the end of the input.
     struct Typed(mpsc::Receiver<String>, Vec<u8>);
@@ -700,12 +712,64 @@ mod tests {
         assert_eq!(wait["id"], 1, "{wait}");
         let wait = &wait["result"]["structuredContent"]["data"];
         assert_eq!(wait["changed"], true);
-        assert_eq!(wait["message"], crate::panel::LAST_BY_PAGE);
+        let told = wait["message"].as_str().unwrap();
+        assert!(told.starts_with(crate::panel::LAST_BY_PAGE), "{told}");
         let show = c.next();
         assert_eq!(show["id"], 3, "{show}");
         assert_eq!(show["result"]["structuredContent"]["data"], json!(["x"]));
         assert_eq!(c.next()["error"]["code"], -32700);
         assert!(start.elapsed() < Duration::from_secs(40));
+    }
+
+    /// What ends the wait may be something else than the last click.
+    #[test]
+    fn an_old_click_is_not_taken_for_what_changed_now() {
+        let (port, mut app, dir) = port_in("old", Options::new());
+        let who = Caller::new(Some("chat"), "mcp").can_wait(true);
+        let page = Caller::new(Some("chat"), "panel");
+        let wait = |app: &mut App, args: Value, meanwhile: &mut dyn FnMut(&mut App)| {
+            let mut once = Some(meanwhile);
+            let mut pause = |app: &mut App, _: Duration| {
+                if let Some(f) = once.take() {
+                    f(app);
+                }
+                true
+            };
+            let args = args.as_object().unwrap();
+            let v = port.inner.wait(app, &who, args, Some(&mut pause));
+            let v = v.unwrap().data;
+            assert_eq!(v["changed"], true, "{v}");
+            v
+        };
+        let mark = port.inner.mark(&mut app, &who).unwrap();
+        let add = |app: &mut App| {
+            port.call(app, &page, "add", Map::new()).unwrap();
+        };
+        let v = wait(&mut app, json!({}), &mut |app| add(app));
+        assert!(v["message"].as_str().unwrap().ends_with("See `changes`."));
+
+        // The app saves by itself.
+        let v = wait(&mut app, json!({}), &mut |_| {
+            let mut own = Saved::open(dir.join("data.json"), Vec::new()).unwrap();
+            own.push("its own".to_owned());
+            own.save().unwrap();
+        });
+        assert!(v.get("message").is_none(), "{v}");
+
+        // The person answers.
+        let desk = port.desk().unwrap();
+        let asked = port.call(&mut app, &who, "clear", Map::new());
+        assert_eq!(asked.unwrap_err().code, "needs_person");
+        let id = desk.requests().unwrap()[0].id.clone();
+        thread::sleep(Duration::from_secs(1));
+        let v = wait(&mut app, json!({}), &mut |_| desk.accept(&id).unwrap());
+        assert_eq!(v["answered"][0]["answer"], "accepted", "{v}");
+        assert!(v.get("message").is_none(), "{v}");
+
+        // With a mark from before all of it, it cannot tell them apart, and says so.
+        let v = wait(&mut app, json!({"since": mark}), &mut |_| {});
+        let told = v["message"].as_str().unwrap();
+        assert!(told.contains("may not be what changed just now"), "{told}");
     }
 
     #[test]
