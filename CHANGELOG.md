@@ -1,6 +1,6 @@
 # Changes
 
-## Not released
+## 1.1.0 - 2027-01-01
 
 - Experimental: a panel, [a page of your app](docs/panel.md) that some chats show. Make it of parts, without HTML, with `Part`: lists, tables, charts, boards, buttons and other controls. Or write the page yourself, with `Panel`. The library announces it, gives it the data, uses your actions and says what waits for a yes.
 - The page about panels is also in [Spanish](docs/panel-es.md) and [Chinese](docs/panel-zh.md).
