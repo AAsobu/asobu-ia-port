@@ -48,7 +48,7 @@ function from_app(r) {
 function unanswered(e, so) {
   const chat = e.from === "chat";
   const message = chat
-    ? `The chat answered in place of the app, so ${so}. If it asks for permission, answer it there. If it does not let this through, ask the assistant for it in writing. ${e.message}`
+    ? `The chat answered, not the app, so ${so}. You can ask the assistant for it in writing. ${e.message}`
     : `The app did not answer, so ${so}. ${e.message}`;
   return { code: "no_answer", message, ...(chat && { from: "chat", says: e.says }) };
 }

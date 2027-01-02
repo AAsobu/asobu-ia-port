@@ -188,10 +188,10 @@ Mientras sigue abierto el proceso de la conversación, se recuerdan los números
 
 Algunos chats preguntan a la persona antes de que la página use una acción de tu app. Se vio en la app de escritorio de Claude, en enero de 2027:
 
-- **Puede preguntar por cada cosa que hace la página, leer incluido.** Un panel lee al abrirse y después de cada cambio, así que puede haber varias preguntas por un solo clic.
+- **En el modo manual, puede preguntar por cada cosa que hace la página, leer incluido.** Un panel lee al abrirse y después de cada cambio, así que puede haber varias preguntas por un solo clic. También puede volver a preguntar por lo mismo: en una conversación preguntó en cada cambio.
 - **En modo automático no preguntó, y algunos clics no llegaron a la app.** La misma acción podía pasar una vez y la siguiente no.
 
-Si ocurre, la persona puede contestar a lo que pregunta el chat, pedírselo a la IA por escrito o usar un modo del chat que pregunte. Lo elige ella: no le digas que quite protecciones.
+Si un clic no pasa, la persona puede pedírselo a la IA por escrito o usar el modo manual. Qué permitir lo elige ella: no le digas que quite protecciones.
 
 **Ese permiso es del chat.** Deja que el clic llegue a tu app, y nada más. No sustituye al sí de una acción `ask`, que tu app sigue pidiendo.
 

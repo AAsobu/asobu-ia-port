@@ -184,10 +184,10 @@ The numbers are remembered while the conversation's process lives, for the last 
 
 Some chats ask the person before the page uses an action of your app. It was seen in the Claude desktop app, in January 2027:
 
-- **It can ask for each thing that the page does, reading included.** A panel reads when it opens and after each change, so there can be several questions for one click.
+- **In the mode that asks, it can ask for each thing that the page does, reading included.** A panel reads when it opens and after each change, so there can be several questions for one click. It can also ask again for the same thing: in one conversation, it asked for every change.
 - **In automatic mode it did not ask, and some clicks did not reach the app.** The same action could go through once and not the next time.
 
-If that happens, the person can answer what the chat asks, ask the assistant for it in writing, or use a mode of the chat that asks. Which one is up to them: do not tell them to take protection away.
+If a click does not get through, the person can ask the assistant for it in writing, or use the mode that asks. What to allow is up to them: do not tell them to take protection away.
 
 **That permission is the chat's.** It lets the click reach your app, and nothing more. It does not replace the yes of an `ask`, which your app still asks for.
 
