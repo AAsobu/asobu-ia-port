@@ -225,7 +225,12 @@ def from_page(port: "Port[Any]", client: str, read_only: bool, clicks: Clicks, n
         return port._answer(Caller(client, PANEL, read_only), a.name, args)
 
     if name == ASKED and asks(port, read_only):
-        return call(port._included["requests"], {})
+        out = call(port._included["requests"], {})
+        if out["ok"]:
+            for r in out["data"]["requests"]:
+                # Only what the page needs.
+                del r["asked_at"]
+        return out
     a = next((a for a in actions(port) if a.name == name), None)
     if a is None:
         return None

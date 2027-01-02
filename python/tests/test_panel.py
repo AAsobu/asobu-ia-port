@@ -175,6 +175,7 @@ class Clicks(WithPanel):
                 self.assertEqual(code(chat.call("panel_clear", click_id=n)), "needs_person")
             waits = chat.call("panel_asked")["data"]["requests"]
             self.assertEqual([(r["action"], r["answer"]) for r in waits], [("clear", "pending")])
+            self.assertEqual(set(waits[0]), {"id", "action", "answer"})
             self.yes(desk, "clear")
             self.assertEqual(chat.call("panel_asked")["data"]["requests"][0]["answer"], "accepted")
             # The call that was refused is not done by repeating that click, but by a new one.
@@ -296,6 +297,18 @@ class WhileItWaits(Case):
         writer.start()
         self.assertEqual([self.next()["id"] for _ in range(1, 200)], list(range(1, 200)))
         writer.join()
+
+    def test_a_client_that_only_stops_reading(self):
+        """The other thread is still waiting for what it writes."""
+        self.p.stdout.close()
+        self.call(1, "list")
+        self.assertEqual(self.p.wait(20), 1)
+        errors = self.p.stderr.read()
+        # Windows says it in another way. What matters is that it did not end badly.
+        self.assertNotIn(b"Fatal", errors)
+        self.assertNotIn(b"Traceback", errors)
+        self.p.stdout = None
+        self.assertEqual(os.listdir(self.folder / "port/connections"), [])
 
     def test_the_end_of_the_input_ends_it(self):
         self.call(1, "wait", seconds=50)
