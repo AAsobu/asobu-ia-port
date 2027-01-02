@@ -4,7 +4,7 @@ An assistant can use your app without any window: its program starts your execut
 
 ## Only text
 
-What the [guide](../README.md) says is enough. `todo mcp`, from the example, is already such an app. Some things to keep in mind:
+What the [guide](start.md) says is enough. `todo mcp`, from the example, is already such an app. Some things to keep in mind:
 
 - Keep the data with `Saved`. With `Memory`, the data lives in a window.
 - Use full paths, because each program starts your app in another folder.

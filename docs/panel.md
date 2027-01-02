@@ -12,7 +12,7 @@ The code on this page is in Rust. In Python the panel is the same and is written
 
 ## With parts, without HTML
 
-It needs version 1.1 of this library, or a later one: `cargo add asobu-ia-port@1.1`. The panel is one more thing that you say of your `Port`, after the actions and before `.build()`. This is a whole `src/main.rs`, a Notes with fewer actions than [the one of the first page](../README.md#your-app-in-15-minutes):
+It needs version 1.1 of this library, or a later one: `cargo add asobu-ia-port@1.1`. The panel is one more thing that you say of your `Port`, after the actions and before `.build()`. This is a whole `src/main.rs`, a Notes with fewer actions than [the one of the guide](start.md):
 
 ```rust,no_run
 use asobu_ia_port::{Arg, Fail, Panel, Part, Port, Saved, change, read, serde_json::json};
@@ -63,7 +63,7 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 
 ### See it in the chat
 
-1. **Build it, and connect it** as [any app](../README.md#your-app-in-15-minutes), in its step 4. If it was already connected, close what is using it before building, and then connect it again or start the chat's program again: it asks what your app has only when it connects.
+1. **Build it, and connect it** as [any app](start.md), in step 4 of the guide. If it was already connected, close what is using it before building, and then connect it again or start the chat's program again: it asks what your app has only when it connects.
 2. **Write in a new conversation:** "Show me my notes." The assistant uses `list`, and the panel comes out in its answer: your notes, each with Remove, and a box to write another one, with Send. Without notes, it says "Nothing here."
 3. **Add a note there.** It has to appear in the list.
 

@@ -14,7 +14,7 @@ El código de esta página está en Rust. En Python el panel es el mismo y se es
 
 ## Con partes, sin HTML
 
-Necesita la versión 1.1 de esta biblioteca, o una posterior: `cargo add asobu-ia-port@1.1`. El panel también se declara en tu `Port`, después de las acciones y antes de `.build()`. Esto es un `src/main.rs` completo, una app Notes con menos acciones que [la de la primera página](es.md#tu-app-en-15-minutos):
+Necesita la versión 1.1 de esta biblioteca, o una posterior: `cargo add asobu-ia-port@1.1`. El panel también se declara en tu `Port`, después de las acciones y antes de `.build()`. Esto es un `src/main.rs` completo, una app Notes con menos acciones que [la de la guía](start-es.md):
 
 ```rust,no_run
 use asobu_ia_port::{Arg, Fail, Panel, Part, Port, Saved, change, read, serde_json::json};
@@ -67,7 +67,7 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 
 Los textos del ejemplo están en inglés, y así salen en pantalla.
 
-1. **Compílala y conéctala** como [cualquier app](es.md#tu-app-en-15-minutos), en su paso 4. Si ya estaba conectada, cierra lo que la esté usando antes de compilar, y después vuelve a conectarla o reinicia el programa del chat: solo pregunta qué tiene tu app cuando se conecta.
+1. **Compílala y conéctala** como [cualquier app](start-es.md), en el paso 4 de la guía. Si ya estaba conectada, cierra lo que la esté usando antes de compilar, y después vuelve a conectarla o reinicia el programa del chat: solo pregunta qué tiene tu app cuando se conecta.
 2. **Escribe en una conversación nueva:** "Muéstrame mis notas." La IA usa `list`, y el panel sale en su respuesta: tus notas, cada una con `Remove` (quitar), y un cuadro de texto para escribir otra, `New note` (nota nueva), con `Send` (enviar). Si no hay notas, dice `Nothing here.` (aquí no hay nada).
 3. **Añade una nota ahí.** Tiene que aparecer en la lista.
 
@@ -217,4 +217,4 @@ Lo que viene de una página sigue el mismo camino que cualquier llamada: límite
 - `iaPort.call` envía primero lo que `iaPort.later` aún tenía.
 - Mientras la IA espera con `wait`, los clics reciben respuesta. Si llevas tú los mensajes, con `Port::mcp` o `Port::session`, `wait` contesta enseguida, sin esperar. Un clic en una acción que tarda mucho hace que `wait` también dure más.
 
-Para seguir en español: [la guía de tu app](app-guide-es.md) y [la primera página](es.md). Las demás páginas enlazadas están en inglés.
+Para seguir en español: [la primera página](es.md), [tu app en 15 minutos](start-es.md), [la guía de tu app](app-guide-es.md) y [la guía para Python](python-es.md). Las demás páginas enlazadas están en inglés.

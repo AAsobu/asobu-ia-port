@@ -70,3 +70,6 @@ struct GuideOwnRules;
 #[cfg(doctest)]
 #[doc = include_str!("../docs/panel.md")]
 struct GuidePanel;
+#[cfg(doctest)]
+#[doc = include_str!("../docs/start.md")]
+struct GuideStart;

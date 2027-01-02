@@ -1,6 +1,6 @@
 # Apps that keep data only in memory
 
-The assistant starts a second process, and that one cannot see the memory of your window. So it hands each call to the window, which does it under the same rules, and waits for the answer. There is no network: calls and answers are small files in the port's folder. What changes in [the guide](../README.md):
+The assistant starts a second process, and that one cannot see the memory of your window. So it hands each call to the window, which does it under the same rules, and waits for the answer. There is no network: calls and answers are small files in the port's folder. What changes in [the guide](start.md):
 
 **1. Use `Memory` instead of `Saved`.** It has the same settings and no file. A value that assistants must never see, such as a password, can simply stay out of it.
 

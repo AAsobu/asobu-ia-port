@@ -14,7 +14,7 @@
 
 ## 使用组件，无需 HTML
 
-需要本库的 1.1 或更高版本：`cargo add asobu-ia-port@1.1`。面板也是在 `Port` 上声明的，写在各个操作之后、`.build()` 之前。以下是一个完整的 `src/main.rs`，这个 Notes 的操作比[首页中的版本](zh.md#15-分钟接入你的应用)少：
+需要本库的 1.1 或更高版本：`cargo add asobu-ia-port@1.1`。面板也是在 `Port` 上声明的，写在各个操作之后、`.build()` 之前。以下是一个完整的 `src/main.rs`，这个 Notes 的操作比[入门指南中的版本](start-zh.md)少：
 
 ```rust,no_run
 use asobu_ia_port::{Arg, Fail, Panel, Part, Port, Saved, change, read, serde_json::json};
@@ -67,7 +67,7 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 
 示例中的文字是英文，屏幕上也会显示英文。
 
-1. **构建并连接应用**，方法与[其他应用](zh.md#15-分钟接入你的应用)相同，见其中的第 4 步。如果之前已经连接，请先关闭正在使用它的程序再构建，然后重新连接，或重新启动聊天程序：它只在连接时查询你的应用有什么。
+1. **构建并连接应用**，方法与[其他应用](start-zh.md)相同，见入门指南的第 4 步。如果之前已经连接，请先关闭正在使用它的程序再构建，然后重新连接，或重新启动聊天程序：它只在连接时查询你的应用有什么。
 2. **在新对话中输入：** “显示我的笔记。”助手会使用 `list`，面板会出现在它的回答中：你的各条笔记，每条都带有 `Remove`（删除）按钮；还有一个用来写新笔记的输入框 `New note`（新笔记），旁边是 `Send`（发送）。没有笔记时，会显示 `Nothing here.`（这里什么都没有）。
 3. **在那里添加一条笔记。** 它应当出现在列表中。
 
@@ -217,4 +217,4 @@ iaPort.start({
 - `iaPort.call` 会先发送 `iaPort.later` 中尚未发送的内容。
 - 助手用 `wait` 等待期间，点击仍会得到回答。如果由你自己用 `Port::mcp` 或 `Port::session` 传递消息，`wait` 则会立即返回。点击一个耗时较长的操作，也会使 `wait` 持续得更久。
 
-继续阅读中文页面：[应用指南](app-guide-zh.md)和[首页](zh.md)。链接到的其他页面均为英文。
+继续阅读中文页面：[首页](zh.md)、[15 分钟接入你的应用](start-zh.md)、[应用指南](app-guide-zh.md)和 [Python 指南](python-zh.md)。链接到的其他页面均为英文。

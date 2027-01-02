@@ -1,35 +1,62 @@
-# Asobu IA-Port
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/banner-dark.png"><img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/banner-light.png" alt="Asobu IA-Port. AI assistants use your app. Your app sets the rules. A drawing of a plug and a socket with four holes: read and change are open, ask has a cover, and person only is closed."></picture></h1>
 
-Let a person's AI assistant use your app, under rules your app enforces. ("IA" is "AI" in Spanish.)
+A library that lets a person's AI assistant use your app, under rules your app enforces. ("IA" is "AI" in Spanish.) Free, MIT, for Windows, Linux and macOS.
 
-![A drawing: an assistant adds a note to an app by itself. To remove all the notes, it has to wait until the person accepts in the app.](https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/demo.gif)
+**Rust:** [crates.io](https://crates.io/crates/asobu-ia-port), [guide](docs/start.md), [API](https://docs.rs/asobu-ia-port), [Español](docs/es.md), [简体中文](docs/zh.md)<br>
+**Python:** [PyPI](https://pypi.org/project/asobu-ia-port/), [guide](python/README.md), [Español](docs/python-es.md), [简体中文](docs/python-zh.md)
 
-| Language | Guide | Get it |
-|---|---|---|
-| Rust | This page. Short ones: [Español](docs/es.md) · [简体中文](docs/zh.md) | [crates.io](https://crates.io/crates/asobu-ia-port) · [API](https://docs.rs/asobu-ia-port) |
-| Python, younger | [`python/README.md`](python/README.md). Short ones: [Español](docs/python-es.md) · [简体中文](docs/python-zh.md) | [PyPI](https://pypi.org/project/asobu-ia-port/) |
+## It asks before what matters
 
-You say what an assistant may do. The port adds a command line and a local MCP server, and takes care of:
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-dark.webp"><img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-light.webp" alt="A drawing: an assistant adds a note to an app by itself. To remove all the notes, it has to wait until the person accepts in the app."></picture>
 
-- **Permissions**: each action is free to use, needs the person's yes, or is only for the person.
-- **Not overwriting** what the person changed meanwhile.
-- **Undo**, field by field, without touching anything newer.
-- **History** and an **activity list**, for your window to show.
+You say what an assistant may do, and each action is of one of four kinds:
 
-![A drawing: in a video editor, an assistant makes a trailer in many steps from one request. The person changes the title meanwhile, so the next step is refused until the assistant reads the project again, and the new title stays. To export the video, it waits until the person accepts.](https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/demo-editor.gif)
+| | What happens |
+|---|---|
+| `read` | Runs. Your code cannot change the state by accident |
+| `change` | Runs, is saved, and can be undone |
+| `ask` | Does nothing until the person accepts. Then the assistant calls again and it runs once, and only that |
+| `person_only` | Never runs. The assistant is told to tell the person |
 
-There is no network code and no helper program: the assistant starts your own executable a second time. It works with any assistant that can run a command or speak MCP. This page is all that a simple app needs. The pages in `docs/` are for programmers who want more. If your data exists only while your window is open, read [this](docs/memory.md) too. If your app already saves, checks and undoes by itself, [this](docs/own-rules.md) says what to turn off.
+## Both can work at the same time
 
-## Your app in 15 minutes
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-editor-dark.webp"><img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-editor-light.webp" alt="A drawing: in a video editor, an assistant makes a trailer in many steps from one request. The person changes the title meanwhile, so the next step is refused until the assistant reads the project again, and the new title stays. To export the video, it waits until the person accepts."></picture>
 
-**1. Add it.** On Windows, Rust also needs the C++ build tools of Microsoft: without them, building can stop with `link: extra operand`. For a new app, run `cargo new notes` in a terminal and go into its folder with `cd notes`. Then, in the folder of the app:
+If the person changed something meanwhile, the assistant has to look again before it goes on. This is checked when the assistant says which version it saw, as `help` asks it to; [a setting](docs/settings.md) can make it required.
+
+## Your app, inside the chat
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/panels-dark.webp"><img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/panels-light.webp" alt="Three real panels in a chat. In the sales of a shop, the person chooses 30 days and the chart changes. In a board, they move a card to Done, and the assistant adds another one. In a video editor, they drag a clip to another place and turn up the volume."></picture>
+
+Say what the panel has, such as a list, a table, a chart or a board, and the library makes the page. It is experimental, and not every chat shows panels: there, the assistant gets the same data as text. [How to make one](docs/panel.md).
+
+## What it takes care of
+
+<p>
+<a href="docs/window.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-ask-dark.png"><img width="270" src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-ask-light.png" alt="The person's yes. It waits until they accept, and then it runs once."></picture></a>
+<a href="docs/actions.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-undo-dark.png"><img width="270" src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-undo-light.png" alt="Undo, field by field. Only what it changed goes back. Anything newer stays."></picture></a>
+<a href="docs/settings.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-keep-dark.png"><img width="270" src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-keep-light.png" alt="No overwriting. If something changed meanwhile, it has to look again first."></picture></a>
+<a href="docs/panel.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-panel-dark.png"><img width="270" src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-panel-light.png" alt="Panels in the chat. A small page of your app. Experimental."></picture></a>
+<a href="docs/window.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-history-dark.png"><img width="270" src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-history-light.png" alt="History and activity. Who did what, and when, ready for your window."></picture></a>
+<a href="docs/app-guide.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-guide-dark.png"><img width="270" src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/card-guide-light.png" alt="A guide of your app. What an assistant should know to use it well."></picture></a>
+</p>
+
+Also [a yes in the chat](docs/chat.md), [limits for each assistant](docs/settings.md), and [apps with data only in memory](docs/memory.md).
+
+## How it works
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/how-dark.png"><img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/how-light.png" alt="A drawing: the assistant starts your app a second time, and the port in it checks every call before it gets to your data. Your window, open at the same time, is where the person says yes. Nothing to host and no account."></picture>
+
+The library adds a command line and a local MCP server to your app. There is no network code and no helper program: the assistant starts your own executable. It works with any assistant that can run a command or speak MCP. If your app already saves, checks and undoes by itself, [this](docs/own-rules.md) says what to turn off.
+
+## Start
 
 ```sh
 cargo add asobu-ia-port
 cargo add serde --features derive
 ```
 
-**2. Hand over your state and declare your actions.** Your type needs serde and `Clone`. `Saved` reads it, saves it safely, goes back when something fails, and makes undo and revisions work. `.guide(...)` is what an assistant should know: one sentence is enough for a simple app, and [this](docs/app-guide.md) helps with the rest. This is all of `notes/src/main.rs`, instead of what it has:
+For Python, run `python -m pip install asobu-ia-port` and follow [its guide](python/README.md). This is a whole app in Rust, with one action of each kind:
 
 ```rust,no_run
 use asobu_ia_port::{Arg, Fail, Port, Saved, ask, change, person_only, read, serde_json::json};
@@ -70,60 +97,14 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 }
 ```
 
-- **Your file.** `notes.json` is created at the first change, as indented JSON. If it exists but cannot be understood, `open` fails and the file is left alone.
-- **The port's folder.** `notes.ia-port` has the port's own files. The port creates it, and the folders above it.
-- **Use full paths for both.** An assistant may start your app from any folder, and a relative path would give it another, empty state. On Windows, write them with an `r` in front: `r"C:\Users\you\Documents\notes.json"`. **There, do not keep data in `AppData`**: some assistants' programs get another one from Windows, so the person and the assistant would see different data, and requests would never reach the person.
-
-**3. Try it**, from the `notes` folder:
+Try it in a terminal:
 
 ```sh
-cargo run -- ai
-cargo run -- ai --name me add text="Buy milk"
+cargo run -- ai add text="Buy milk"
 cargo run -- ai list
 ```
 
-To see a permission, run `cargo run` in another terminal: that is the person's side. Call `cargo run -- ai clear`, answer `yes` there, and call it again.
-
-`--text "Buy milk"` also works. Apart from what cargo says, every answer is one line of JSON: `{"ok":true,"data":...,"revision":...}` or `{"ok":false,"error":{"code":...,"message":...}}`. If your app fails before `run_from_args`, there is only whatever your app prints. `help` tells assistants all this, and what follows. Windows PowerShell 5 takes away the quotes inside an argument, so text with quotes goes through the standard input, with accents written as `\u00e9`:
-
-```powershell
-'{"text": "Read \"Dune\""}' | cargo run -- ai add --json -
-```
-
-**4. Connect an assistant.** In its MCP settings, the command is the full path of your executable and the only argument is `mcp`. Cargo leaves it in `target/debug/notes`, with `.exe` on Windows, where you have to close what is using it before building again. The GitHub Copilot desktop app does not load the `.mcp.json` of a folder until you trust that folder. Add `--read-only` for a connection that can never change anything. If your app already uses `ai` or `mcp` for something else, see `start_words` in [the settings](docs/settings.md).
-
-**5. Give the person their side.** Call `port.desk()` once and keep it while your window is open. It has to be open when the assistant asks and when it calls again: a program that opens it, answers and ends is no use, because the requests and the yes end with it, and the assistant gets `window_closed`. Without it, `ask` actions can never run, unless you let the person [answer in the chat](docs/chat.md). That is weaker: it does not protect from the program that shows the chat.
-
-- **Without a window**, the console of Notes is enough. [`examples/todo.rs`](examples/todo.rs) also shows its state and has its own commands: in a copy of this repository, `cargo run --example todo`.
-- **With a window:** show `desk.requests()`, asking for it only as you draw it, with a button for `desk.accept(&r.id)` and another for `desk.reject(&r.id)`. Accepting runs nothing: the assistant has to call again. Show the whole `r.text()` with the buttons under it, and `r.reason` and the names in quotes, because the assistant chooses them. A yes counts only after 0.8 seconds on the screen, so that a second click cannot accept something unread. [The person's side](docs/window.md) has the rest.
-
-Two rules keep your window and an assistant from overwriting each other:
-
-- **Save only through `desk.change(&mut app, "add", |app| { ...; Ok(()) })`**, and make the changes inside: whatever `app` had and was not saved is lost.
-- **Call `desk.reload(&mut app)?` before showing the state.** An assistant may have changed it.
-
-## The four kinds of action
-
-| | What happens |
-|---|---|
-| `read` | Runs. Your code cannot change the state by accident |
-| `change` | Runs, is saved, and can be undone |
-| `ask` | Does nothing until the person accepts. Then the assistant calls again and it runs once. The yes is only for that action, those arguments and what was shown |
-| `person_only` | Never runs, so it takes no arguments. The assistant is told to tell the person, so say in its description where it is and what to choose |
-
-What the person will see can be made exact with [`.request(...)`](docs/actions.md#asking). Leave secrets out of its text and details: they are shown and kept in a file. Mark secret arguments with `.secret()`. For what does not live in your state, such as opening a program, add `.outside_state()`: there is no undo for it, so consider `ask`. The port adds `help`, `status`, `requests`, `changes`, `undo` and `wait`.
-
-## Writing actions
-
-| Argument | In your code |
-|---|---|
-| `Arg::text("a")`, `Arg::choice("a", &["x", "y"])` | `call.text("a")?` gives `&str` |
-| `Arg::integer("a")`, `Arg::number("a")` | `call.integer("a")?` gives `i64`, and `call.number("a")?` gives `f64` |
-| `Arg::flag("a")`, `Arg::texts("a")` | `call.flag("a")` and `call.texts("a")`: false and empty if they were not sent |
-
-- Add `.required()`, `.secret()`, `.help("...")`, `.min(1)` and `.max(200)`. Limits are included, and count letters or items where it is not a number. They take whole numbers of up to 32 bits, or `f64`.
-- For an optional argument, `call.get("a")` gives `None` when it is missing. `text`, `integer` and `number` fail with `missing_argument`.
-- To refuse, return `Err(Fail::new("no_such_note", "There is no note 7."))`. The assistant sees both; choose any code. Nothing is saved.
+Before you connect an assistant, write full paths for `notes.json` and `notes.ia-port`, and on Windows not in `AppData`: otherwise it may see other data than the person. Its MCP settings need the full path of your program and one argument, `mcp`. **[Your app in 15 minutes](docs/start.md)** goes step by step: the files, the window where the person says yes, and how to write actions.
 
 ## What it does not protect from
 
@@ -138,22 +119,17 @@ What the person will see can be made exact with [`.request(...)`](docs/actions.m
 
 - **Does it see my account or my API key?** No. The assistant's program opens the app on your computer, and the port asks for neither. What the app answers does reach the company of that assistant.
 - **Does it cost tokens?** The port, no. The assistant spends them reading the actions and their answers, so keep both short.
-- **What stops an assistant that goes too far?** It has only the actions you declare, each of [its kind](#the-four-kinds-of-action). Read also [what the port does not protect from](#what-it-does-not-protect-from).
+- **What stops an assistant that goes too far?** It has only the actions you declare, each of [its kind](#it-asks-before-what-matters). Read also [what the port does not protect from](#what-it-does-not-protect-from).
 
-## If you need more
+## More
 
-| | |
-|---|---|
-| [The person's side](docs/window.md) | Your window or a terminal: requests, double clicks, saying no for good |
-| [The guide of your app](docs/app-guide.md) · [More about actions](docs/actions.md) | What to tell assistants, with a template. Asking only sometimes and saying exactly what for, undo, following the app |
-| [Settings](docs/settings.md) | How strict to be, secrets, limits for each assistant, other words, where things are kept |
-| [Data only in memory](docs/memory.md) | Apps without a file. An example: [`examples/board.rs`](examples/board.rs) |
-| [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program. An experimental [page of your app](docs/panel.md) in there |
-| [How the code is arranged](docs/code.md) · [Another language](docs/other-languages/README.md) | Changing this library, or writing the port in a language that is not here |
+- **Making your app:** [the person's side](docs/window.md), [more about actions](docs/actions.md), [settings](docs/settings.md), [the guide of your app](docs/app-guide.md).
+- **Assistants:** [which ones were tried, and how each one behaves](docs/assistants.md).
+- **This library:** [how the code is arranged](docs/code.md), [writing the port in another language](docs/other-languages/README.md).
 
 ## State of this
 
-Version 1.0: until a 2.0, names and codes keep their meaning. Later versions can add more, and change the wording of messages. The panel is experimental. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools, and the page of a panel: no other resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [three assistants](docs/assistants.md).
+For Rust, from version 1.0 until a 2.0, names and codes keep their meaning. The one for Python is younger: while it is 0.x, names can change, and [some things are missing](python/README.md#what-it-does-not-have-yet). Later versions can add more, and change the wording of messages. The panel is experimental. Needs Rust 1.89, or Python 3.11. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools, and the page of a panel: no other resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [three assistants](docs/assistants.md); the one for Python, with one of them.
 
 ## License and support
 
