@@ -11,7 +11,7 @@
 
 ## 重要的事，先征得同意
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="img/demo-dark.webp"><img src="img/demo-light.webp" alt="示意图：助手自行在应用中添加了一条笔记。要删除所有笔记，它必须等用户在应用中接受。"></picture>
+<img src="img/demo.webp" alt="示意图：助手自行在应用中添加了一条笔记。要删除所有笔记，它必须等用户在应用中接受。">
 
 你来决定助手可以做什么，每个操作都属于以下四种之一：
 
@@ -24,13 +24,13 @@
 
 ## 双方可以同时工作
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="img/demo-editor-dark.webp"><img src="img/demo-editor-light.webp" alt="示意图：在视频编辑器中，助手根据一个请求分多步制作预告片。用户在此期间修改了标题，因此下一步被拒绝，直到助手重新读取项目；新标题得以保留。导出视频之前，助手会等待用户接受。"></picture>
+<img src="img/demo-editor.webp" alt="示意图：在视频编辑器中，助手根据一个请求分多步制作预告片。用户在此期间修改了标题，因此下一步被拒绝，直到助手重新读取项目；新标题得以保留。导出视频之前，助手会等待用户接受。">
 
 如果用户在此期间做了修改，助手必须重新查看，才能继续。助手按照 `help` 的要求说明自己看到的是哪个版本时，才会进行这项检查；可以通过[一项设置](settings.md)（英文）把它设为必需。
 
 ## 你的应用，就在聊天中
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="img/panels-dark.webp"><img src="img/panels-light.webp" alt="聊天中的三个真实面板。在商店销售面板中，用户选择 30 天，图表随之变化。在看板中，用户把一张卡片移到 Done，助手又添加了一张。在视频编辑器中，用户把一个片段拖到别处，并调高音量。"></picture>
+<img src="img/panels.webp" alt="聊天中的三个真实面板。在商店销售面板中，用户选择 30 天，图表随之变化。在看板中，用户把一张卡片移到 Done，助手又添加了一张。在视频编辑器中，用户把一个片段拖到别处，并调高音量。">
 
 说明面板包含什么，例如列表、表格、图表或看板，页面由本库生成。此功能是实验性的，并非所有聊天程序都能显示面板；在不能显示的程序中，助手会以文本形式收到同样的数据。[如何制作面板](panel-zh.md)。
 

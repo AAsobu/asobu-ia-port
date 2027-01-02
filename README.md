@@ -7,7 +7,7 @@ A library that lets a person's AI assistant use your app, under rules your app e
 
 ## It asks before what matters
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-dark.webp"><img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-light.webp" alt="A drawing: an assistant adds a note to an app by itself. To remove all the notes, it has to wait until the person accepts in the app."></picture>
+<img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo.webp" alt="A drawing: an assistant adds a note to an app by itself. To remove all the notes, it has to wait until the person accepts in the app.">
 
 You say what an assistant may do, and each action is of one of four kinds:
 
@@ -20,13 +20,13 @@ You say what an assistant may do, and each action is of one of four kinds:
 
 ## Both can work at the same time
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-editor-dark.webp"><img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-editor-light.webp" alt="A drawing: in a video editor, an assistant makes a trailer in many steps from one request. The person changes the title meanwhile, so the next step is refused until the assistant reads the project again, and the new title stays. To export the video, it waits until the person accepts."></picture>
+<img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/demo-editor.webp" alt="A drawing: in a video editor, an assistant makes a trailer in many steps from one request. The person changes the title meanwhile, so the next step is refused until the assistant reads the project again, and the new title stays. To export the video, it waits until the person accepts.">
 
 If the person changed something meanwhile, the assistant has to look again before it goes on. This is checked when the assistant says which version it saw, as `help` asks it to; [a setting](docs/settings.md) can make it required.
 
 ## Your app, inside the chat
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/panels-dark.webp"><img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/panels-light.webp" alt="Three real panels in a chat. In the sales of a shop, the person chooses 30 days and the chart changes. In a board, they move a card to Done, and the assistant adds another one. In a video editor, they drag a clip to another place and turn up the volume."></picture>
+<img src="https://raw.githubusercontent.com/AAsobu/asobu-ia-port/main/docs/img/panels.webp" alt="Three real panels in a chat. In the sales of a shop, the person chooses 30 days and the chart changes. In a board, they move a card to Done, and the assistant adds another one. In a video editor, they drag a clip to another place and turn up the volume.">
 
 Say what the panel has, such as a list, a table, a chart or a board, and the library makes the page. It is experimental, and not every chat shows panels: there, the assistant gets the same data as text. [How to make one](docs/panel.md).
 

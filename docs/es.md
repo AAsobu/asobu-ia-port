@@ -11,7 +11,7 @@ Las imágenes tienen el texto en inglés. También están en inglés la API y la
 
 ## Pregunta antes de lo importante
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="img/demo-dark.webp"><img src="img/demo-light.webp" alt="Un dibujo: una IA añade una nota a una app por su cuenta. Para quitar todas las notas, tiene que esperar a que la persona acepte en la app."></picture>
+<img src="img/demo.webp" alt="Un dibujo: una IA añade una nota a una app por su cuenta. Para quitar todas las notas, tiene que esperar a que la persona acepte en la app.">
 
 Tú dices qué puede hacer la IA, y cada acción es de una de estas cuatro clases:
 
@@ -24,13 +24,13 @@ Tú dices qué puede hacer la IA, y cada acción es de una de estas cuatro clase
 
 ## La persona y la IA pueden trabajar a la vez
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="img/demo-editor-dark.webp"><img src="img/demo-editor-light.webp" alt="Un dibujo: en un editor de vídeo, una IA hace un tráiler en muchos pasos a partir de una sola petición. Mientras tanto, la persona cambia el título, así que el paso siguiente se rechaza hasta que la IA vuelve a leer el proyecto, y el título nuevo se queda. Para exportar el vídeo, espera a que la persona acepte."></picture>
+<img src="img/demo-editor.webp" alt="Un dibujo: en un editor de vídeo, una IA hace un tráiler en muchos pasos a partir de una sola petición. Mientras tanto, la persona cambia el título, así que el paso siguiente se rechaza hasta que la IA vuelve a leer el proyecto, y el título nuevo se queda. Para exportar el vídeo, espera a que la persona acepte.">
 
 Si la persona cambió algo mientras tanto, la IA tiene que volver a mirar antes de seguir. Se comprueba cuando la IA dice qué versión vio, como le pide `help`; [un ajuste](settings.md) (en inglés) puede hacerlo obligatorio.
 
 ## Tu app, dentro del chat
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="img/panels-dark.webp"><img src="img/panels-light.webp" alt="Tres paneles reales en un chat. En las ventas de una tienda, la persona elige 30 días y el gráfico cambia. En un tablero, pasa una tarjeta a Done y la IA añade otra. En un editor de vídeo, arrastra un clip a otro lugar y sube el volumen."></picture>
+<img src="img/panels.webp" alt="Tres paneles reales en un chat. En las ventas de una tienda, la persona elige 30 días y el gráfico cambia. En un tablero, pasa una tarjeta a Done y la IA añade otra. En un editor de vídeo, arrastra un clip a otro lugar y sube el volumen.">
 
 Di qué tiene el panel, como una lista, una tabla, un gráfico o un tablero, y la biblioteca hace la página. Es experimental, y no todos los chats muestran paneles: en esos, la IA recibe los mismos datos como texto. [Cómo hacer uno](panel-es.md).
 
