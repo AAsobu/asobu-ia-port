@@ -4,6 +4,10 @@
 
 Algunos chats pueden mostrar una página pequeña de tu app, como una lista para marcar o un editor. [Dónde se probó](assistants.md), en inglés. Dices qué tiene, o escribes tú la página, y la biblioteca hace el resto. Es opcional: una app sin ella no cambia, y un chat que no puede mostrar páginas da los mismos datos como texto. Todavía puede cambiar en una versión posterior.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-sales-dark.png"><img src="panel-sales-light.png" width="480" alt="Un panel llamado Shop sales (ventas de la tienda). Permite elegir 7 o 30 días, y muestra tres números grandes, un gráfico con los pedidos de cada día y una tabla de productos con una barra para las existencias de cada uno. La barra de la taza es naranja y dice Low (bajo)."></picture>
+
+El ejemplo [`sales`](../examples/sales.rs), hecho solo con partes. Los datos son inventados.
+
 Si algo no coincide, vale [la versión en inglés](panel.md).
 
 ## Con partes, sin HTML
@@ -101,6 +105,10 @@ Cada uno admite `.label(text)`, y muestra el dato que se llama como su argumento
 
 El aviso de lo que espera un sí, el de un clic que no llegó y `Refresh` (actualizar) vienen incluidos. Ejemplos: [`panel`](../examples/panel/main.rs), una lista de tareas; [`sales`](../examples/sales.rs), cifras, un gráfico y una tabla; y [`cards`](../examples/cards.rs), un tablero.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-cards-dark.png"><img src="panel-cards-light.png" width="600" alt="Un tablero llamado Launch (lanzamiento), con 1 de 6 tarjetas hechas y tres columnas: To do (por hacer), In progress (en curso) y Done (hecho). Cada tarjeta dice de quién es y tiene flechas. Debajo, un cuadro para una tarjeta nueva, con los botones Send (enviar) y Undo (deshacer)."></picture>
+
+El tablero de `cards`. Las flechas mueven una tarjeta a otra columna.
+
 **Si un nombre está mal.** Si es el de una acción o un argumento, `build` falla y dice cuál. Si es el de un dato, solo se puede ver cuando hay datos: pon `port.check_panels(&app)?` en una prueba de tu app. En el panel, esa parte dice qué falta y el resto funciona. Un `null` o una lista vacía no son un error.
 
 **Conviene saber**
@@ -139,6 +147,10 @@ iaPort.start({
 ```
 
 Un ejemplo: [`editor`](../examples/editor/main.rs), con deslizadores, clips para arrastrar y una exportación que necesita un sí.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-editor-dark.png"><img src="panel-editor-light.png" width="520" alt="Un editor de vídeo, con un vídeo llamado A trip to the coast (un viaje a la costa). Arriba, la imagen del clip Sunrise (amanecer). Debajo, los cuatro clips en fila, deslizadores para la duración y el volumen, y los botones Move earlier (antes), Move later (después), Undo (deshacer) y Export (exportar)."></picture>
+
+Los deslizadores cambian el clip que tiene el borde.
 
 ## Qué tiene la página
 

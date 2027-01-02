@@ -4,6 +4,10 @@
 
 有些聊天程序可以显示你应用的一个小页面，例如编辑器，或可以勾选的列表。在哪些聊天程序中测试过，见[测试过的助手](assistants.md)（英文）。你只需说明页面包含什么，或者自己编写页面，其余由本库完成。这是可选功能：没有页面的应用不受影响；不能显示页面的聊天程序会以文本形式给出同样的数据。这项功能在以后的版本中仍可能改变。
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-sales-dark.png"><img src="panel-sales-light.png" width="480" alt="名为 Shop sales（商店销售）的面板。可以选择 7 天或 30 天；有三个大号数字、一张显示每天订单数的折线图，以及一个商品表格，用条形显示每种商品的库存。Mug（马克杯）的条形为橙色，并标有 Low（偏低）。"></picture>
+
+示例 [`sales`](../examples/sales.rs)，完全由组件构成。数据是虚构的。
+
 如有出入，以[英文版](panel.md)为准。
 
 ## 使用组件，无需 HTML
@@ -101,6 +105,10 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 
 等待同意的提示、点击未送达的提示以及 `Refresh`（刷新）都已内置。示例：[`panel`](../examples/panel/main.rs)，任务列表；[`sales`](../examples/sales.rs)，数字、图表和表格；[`cards`](../examples/cards.rs)，看板。
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-cards-dark.png"><img src="panel-cards-light.png" width="600" alt="名为 Launch（发布）的看板，6 张卡片中已完成 1 张，分为三列：To do（待办）、In progress（进行中）和 Done（已完成）。每张卡片都写有负责人，并带有箭头。下方是用来添加新卡片的输入框，以及 Send（发送）和 Undo（撤销）按钮。"></picture>
+
+`cards` 的看板。箭头可以把卡片移到另一列。
+
 **如果名称写错了。** 操作或参数的名称有误时，`build` 会失败并指出是哪一个。数据的名称有误，则只有在有数据时才能发现：请在应用的测试中加入 `port.check_panels(&app)?`。在面板中，出错的组件会说明缺少什么，其余部分照常工作。`null` 或空列表不算错误。
 
 **须知**
@@ -139,6 +147,10 @@ iaPort.start({
 ```
 
 示例：[`editor`](../examples/editor/main.rs)，包含滑块、可拖动的片段，以及需要用户同意的导出。
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-editor-dark.png"><img src="panel-editor-light.png" width="520" alt="视频编辑面板，视频名为 A trip to the coast（海岸之旅）。上方是片段 Sunrise（日出）的预览画面。下方是排成一行的四个片段、调整时长和音量的滑块，以及 Move earlier（前移）、Move later（后移）、Undo（撤销）和 Export（导出）按钮。"></picture>
+
+滑块调整的是带边框的片段。
 
 ## 页面可以使用什么
 

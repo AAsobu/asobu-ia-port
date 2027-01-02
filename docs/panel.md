@@ -4,6 +4,10 @@
 
 Some chats can show a small page of your app, such as a list to tick or an editor. [Where it was tried](assistants.md). You say what it has, or write the page yourself, and the library does the rest. It is optional: an app without one does not change, and a chat that cannot show pages gives the same data as text. It may still change in a later version.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-sales-dark.png"><img src="panel-sales-light.png" width="480" alt="A panel called Shop sales. It has a choice of 7 or 30 days, three big numbers, a chart with the orders of each day, and a table of products with a bar for the stock of each one. The bar of the mug is orange and says Low."></picture>
+
+The example [`sales`](../examples/sales.rs), made only of parts. The data is invented.
+
 ## With parts, without HTML
 
 It needs version 1.1 of this library, or a later one: `cargo add asobu-ia-port@1.1`. The panel is one more thing that you say of your `Port`, after the actions and before `.build()`. This is a whole `src/main.rs`, a Notes with fewer actions than [the one of the first page](../README.md#your-app-in-15-minutes):
@@ -97,6 +101,10 @@ Each one takes `.label(text)`, and shows the data called like its argument, or t
 
 The notice of what waits for a yes, the one of a click that did not arrive, and Refresh come with it. Examples: [`panel`](../examples/panel/main.rs), a list of tasks; [`sales`](../examples/sales.rs), figures, a chart and a table; and [`cards`](../examples/cards.rs), a board.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-cards-dark.png"><img src="panel-cards-light.png" width="600" alt="A board called Launch, with 1 of 6 done and three columns of cards: To do, In progress and Done. Each card says whose it is and has arrows. Below, a box for a new card, with the buttons Send and Undo."></picture>
+
+The board of `cards`. The arrows move a card to another column.
+
 **If a name is wrong.** One of an action or an argument stops `build`, which says which. One of the data can only be seen when there is data: put `port.check_panels(&app)?` in a test of your app. In the panel, that part says what is missing and the rest works. A `null` or an empty list is not a mistake.
 
 **Good to know**
@@ -135,6 +143,10 @@ iaPort.start({
 ```
 
 An example: [`editor`](../examples/editor/main.rs), with sliders, clips to drag and an export that needs a yes.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="panel-editor-dark.png"><img src="panel-editor-light.png" width="520" alt="A video editor, with a video called A trip to the coast. Above, the picture of the clip Sunrise. Below, the four clips in a row, sliders for length and volume, and the buttons Move earlier, Move later, Undo and Export."></picture>
+
+The sliders change the clip that has the border.
 
 ## What the page has
 
