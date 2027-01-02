@@ -13,7 +13,7 @@ Tú dices qué puede hacer la IA. El puerto añade una línea de comandos y un s
 
 No tiene código de red ni programas auxiliares: la IA abre tu propio ejecutable una segunda vez. Sirve para cualquier IA que pueda ejecutar un comando o hablar MCP.
 
-Esta guía alcanza para empezar. El resto de la documentación está en inglés, y si algo no coincide, vale [la versión en inglés](../README.md).
+Esta guía alcanza para empezar. Casi todo el resto de la documentación está en inglés, y si algo no coincide, vale [la versión en inglés](../README.md).
 
 ## Tu app en 15 minutos
 
@@ -68,6 +68,7 @@ fn main() -> Result<std::process::ExitCode, Fail> {
 - **Tu archivo.** `notes.json` se crea con el primer cambio. Si ya existe y no se entiende, `open` falla y el archivo no se toca.
 - **La carpeta del puerto.** `notes.ia-port` guarda los archivos del propio puerto, que la crea solo.
 - **Usa rutas completas para los dos.** La IA puede abrir tu app desde cualquier carpeta, y con una ruta relativa vería otros datos, vacíos. En Windows, escríbelas con una `r` delante: `r"C:\Users\you\Documents\notes.json"`.
+- **La guía de tu app.** `.guide(...)` es lo que la IA debería saber de tu app. En una app simple basta una frase. Para las demás, [así se escribe](app-guide-es.md).
 
 **3. Pruébalo**, desde la carpeta `notes`:
 
@@ -125,6 +126,8 @@ Para lo que no está en tus datos, como abrir un programa, añade `.outside_stat
 - **¿Qué frena a una IA que se pasa?** Solo tiene las acciones que declaras, cada una con su clase.
 
 ## Para seguir
+
+En español: [la guía de tu app](app-guide-es.md) y [una página de tu app en el chat](panel-es.md), experimental.
 
 En inglés: [el lado de la persona](window.md), [más sobre las acciones](actions.md), [ajustes](settings.md), [datos solo en memoria](memory.md), [un sí en el chat](chat.md), [apps que ya tienen sus propias reglas](own-rules.md) y [las IA que se probaron](assistants.md).
 

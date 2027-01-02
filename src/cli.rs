@@ -2,7 +2,7 @@
 //! JSON. [`Port::run_from_args`] is also what starts the MCP server. Errors here must not repeat the value of
 //! an argument, because it could be a secret.
 
-use crate::{Caller, Fail, Port, State};
+use crate::{Arg, Caller, Fail, Port, State};
 use serde_json::{Map, Value};
 use std::{
     io::{self, IsTerminal, Read, Write},
@@ -65,12 +65,8 @@ impl<S: State + 'static> Port<S> {
             a if a == *mcp => {
                 let rest: Vec<String> = args.collect();
                 match rest.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-                    [] => self
-                        .mcp(app, false, io::stdin().lock(), io::stdout().lock())
-                        .map(|()| true),
-                    ["--read-only"] => self
-                        .mcp(app, true, io::stdin().lock(), io::stdout().lock())
-                        .map(|()| true),
+                    [] => self.mcp_here(app, false).map(|()| true),
+                    ["--read-only"] => self.mcp_here(app, true).map(|()| true),
                     _ => {
                         eprintln!("Use: {mcp} [--read-only]");
                         Ok(false)
@@ -163,55 +159,12 @@ impl<S: State + 'static> Port<S> {
         let mut first = true;
         while let Some(a) = args.next() {
             if a == "--json" && first {
-                let (text, more) = (args.next(), args.next().is_some());
-                let m = match text.as_deref() {
-                    Some("-") if !more => {
-                        let input = io::stdin();
-                        // Somebody would have to type it, and an assistant would wait for ever.
-                        if input.is_terminal() {
-                            return Err(bad("`--json -` needs the object piped into it.".into()));
-                        }
-                        read_object(input.lock(), self.inner.options.max_message).map_err(bad)?
-                    }
-                    t => match t.map(serde_json::from_str) {
-                        Some(Ok(Value::Object(m))) if !more => m,
-                        _ => {
-                            return Err(bad("`--json` takes one object, and nothing after it. If your shell takes the quotes away, pipe the object into `--json -`.".into()));
-                        }
-                    },
-                };
+                let m = json_argument(args, self.inner.options.max_message).map_err(bad)?;
                 return Ok((who, action, m));
             }
             first = false;
+            let a = without_dashes(a, &mut args, known).map_err(bad)?;
             // The value is not repeated back: it could be a secret.
-            let declared = |k: &str| known.iter().any(|x| x.name == k);
-            let before = |a: &str| a.split_once('=').map(|(k, _)| k.to_owned());
-            let a = match a.strip_prefix("--") {
-                None => a,
-                // These say who is calling and how: after the action they could be taken for an argument.
-                Some(k)
-                    if ["name", "read-only", "json"].contains(&&*before(k).unwrap_or(k.into())) =>
-                {
-                    return Err(bad(
-                        "`--name` and `--read-only` go before the action, and `--json` alone after it. An argument with that name is written name=value, without `--`.".into(),
-                    ));
-                }
-                Some(k) if k.contains('=') => k.to_owned(),
-                // Some shells drop an empty value, and then what comes next is another argument.
-                Some(k) => match args.next() {
-                    Some(v)
-                        if !v.starts_with("--") && !before(&v).is_some_and(|k| declared(&k)) =>
-                    {
-                        format!("{k}={v}")
-                    }
-                    _ => {
-                        return Err(bad(
-                            "An argument has no value. Write name=value, or name= if it is empty."
-                                .into(),
-                        ));
-                    }
-                },
-            };
             let (k, v) = a
                 .split_once('=')
                 .ok_or_else(|| bad("Every argument is written name=value.".into()))?;
@@ -229,6 +182,53 @@ impl<S: State + 'static> Port<S> {
             );
         }
         Ok((who, action, out))
+    }
+}
+
+/// What comes after `--json`: an object, or `-` to read it from the standard input.
+fn json_argument(
+    mut args: impl Iterator<Item = String>,
+    max: usize,
+) -> Result<Map<String, Value>, String> {
+    let (text, more) = (args.next(), args.next().is_some());
+    match text.as_deref() {
+        Some("-") if !more => {
+            let input = io::stdin();
+            // Somebody would have to type it, and an assistant would wait for ever.
+            if input.is_terminal() {
+                return Err("`--json -` needs the object piped into it.".into());
+            }
+            read_object(input.lock(), max)
+        }
+        t => match t.map(serde_json::from_str) {
+            Some(Ok(Value::Object(m))) if !more => Ok(m),
+            _ => Err("`--json` takes one object, and nothing after it. If your shell takes the quotes away, pipe the object into `--json -`.".into()),
+        },
+    }
+}
+
+/// Turns `--name=value`, or `--name value`, which takes one more of `args`, into `name=value`.
+fn without_dashes(
+    a: String,
+    args: &mut impl Iterator<Item = String>,
+    known: &[Arg],
+) -> Result<String, String> {
+    let declared = |k: &str| known.iter().any(|x| x.name == k);
+    let before = |a: &str| a.split_once('=').map(|(k, _)| k.to_owned());
+    match a.strip_prefix("--") {
+        None => Ok(a),
+        // These say who is calling and how: after the action they could be taken for an argument.
+        Some(k) if ["name", "read-only", "json"].contains(&&*before(k).unwrap_or(k.into())) => {
+            Err("`--name` and `--read-only` go before the action, and `--json` alone after it. An argument with that name is written name=value, without `--`.".into())
+        }
+        Some(k) if k.contains('=') => Ok(k.to_owned()),
+        // Some shells drop an empty value, and then what comes next is another argument.
+        Some(k) => match args.next() {
+            Some(v) if !v.starts_with("--") && !before(&v).is_some_and(|k| declared(&k)) => {
+                Ok(format!("{k}={v}"))
+            }
+            _ => Err("An argument has no value. Write name=value, or name= if it is empty.".into()),
+        },
     }
 }
 

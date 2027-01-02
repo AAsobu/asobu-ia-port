@@ -1364,7 +1364,8 @@ fn a_console_counts_the_pause_from_when_it_was_typed() {
     );
 }
 
-/// While it is not known which window is open, nothing is called done, not done, or still running.
+/// While it is not known which window is open, a call that was taken is not said to be done, not done, or
+/// still running.
 #[test]
 fn a_damaged_window_file() {
     let r = Rig::new("window_file");

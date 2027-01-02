@@ -217,7 +217,8 @@ class Conformance(Case):
 
     def test_every_file_is_here(self):
         names = {f.stem for f in CASES.glob("*.json")}
-        self.assertEqual(names, {"answers", "chat", "mcp", "optional", "permissions"})
+        # `panel` is for a language whose panels can be made of parts. This one has no panels.
+        self.assertEqual(names, {"answers", "chat", "mcp", "optional", "panel", "permissions"})
 
 
 class Comparison(unittest.TestCase):

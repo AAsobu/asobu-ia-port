@@ -50,8 +50,9 @@ macro_rules! rules {
     ($t:ident) => {
         impl<T: Serialize + DeserializeOwned + Clone> $t<T> {
             /// A field whose value the port never writes in its own files: `token`, `accounts.*.password`.
-            /// Your own file, if there is one, still holds it, and your actions decide what they answer. A wrong name does
-            /// nothing, so check the spelling.
+            /// Your own file, if there is one, still holds it, and your actions decide what they answer: with
+            /// [`Memory`](crate::Memory), an answer stays in a file until it is collected. A wrong name does nothing,
+            /// so check the spelling.
             pub fn secret(mut self, field: impl Into<String>) -> Self {
                 self.rules.secrets.push(field.into());
                 self

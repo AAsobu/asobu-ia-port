@@ -10,7 +10,7 @@ The port should work with any assistant that can run a command or speak MCP. Thi
 | A yes in the console | Works | Works | Works |
 | Waits by itself for that yes | Works | Not tried | Works with the command line |
 | [A yes in the chat](chat.md) | Works | Not tried | It cannot ask |
-| The [panel](chat.md#a-panel-experimental) | Works on the computer | Works | Not shown |
+| The [panel](chat.md#a-panel-experimental) | Works on the computer | Works, an earlier one | Not shown |
 
 Other assistants were not tried enough to say.
 
@@ -27,8 +27,8 @@ The port sends its answers. What the program does with them is not in its hands:
 
 - **A yes typed as a message in the chat is not a yes.** This is on purpose: only an answer in the app counts, or one to the question that the port itself asks in the chat. With Copilot it was tried: the port asked again, until the person answered in the console.
 - **Finding the command line.** With the console open, Claude Code tried `--help`, was only told that another window was open, and took a while to find `ai`. Now that message says how an assistant starts the program, but it has not been tried again with one.
-- **An app with a panel like the one of the example cannot wait for the person.** It could not answer a click meanwhile. ChatGPT asked it to wait 50 seconds, got an answer at once, and took it for a fault. Now the answer says that it is not one, but it has not been tried again with ChatGPT.
 
 ## Not known yet
 
-- **Now and then a click on the panel did not reach the app** in the Claude desktop app, and why is not known. A click that does not arrive changes nothing: click again. The panel is only an experiment.
+- **Why some clicks on a panel did not reach the app** in the Claude desktop app. With an earlier example, 4 of 18 were lost: the page sent them and the chat took them, but did not pass them on, and did not say why. Every reading arrived. With the panel of the library, in January 2027, 11 of 11 arrived. Both times the chat was in automatic mode, so that mode alone does not explain it. If it happens, the page says that it was not answered, and [trying again is safe](panel.md#when-a-click-does-not-arrive).
+- **The panel of the library in other chats.** It was tried in Claude Code, in the Claude desktop app. With the `editor` example: the sliders, moving clips, an export with its yes in the console, and a click while the assistant waited. With `sales` and `cards`, made of parts: reading, moving cards, adding one and undo. Copilot was tried with the earlier example.

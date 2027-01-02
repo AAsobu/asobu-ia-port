@@ -29,7 +29,7 @@ cargo add asobu-ia-port
 cargo add serde --features derive
 ```
 
-**2. Hand over your state and declare your actions.** Your type needs serde and `Clone`. `Saved` reads it, saves it safely, goes back when something fails, and makes undo and revisions work. This is all of `notes/src/main.rs`, instead of what it has:
+**2. Hand over your state and declare your actions.** Your type needs serde and `Clone`. `Saved` reads it, saves it safely, goes back when something fails, and makes undo and revisions work. `.guide(...)` is what an assistant should know: one sentence is enough for a simple app, and [this](docs/app-guide.md) helps with the rest. This is all of `notes/src/main.rs`, instead of what it has:
 
 ```rust,no_run
 use asobu_ia_port::{Arg, Fail, Port, Saved, ask, change, person_only, read, serde_json::json};
@@ -145,15 +145,15 @@ What the person will see can be made exact with [`.request(...)`](docs/actions.m
 | | |
 |---|---|
 | [The person's side](docs/window.md) | Your window or a terminal: requests, double clicks, saying no for good |
-| [More about actions](docs/actions.md) | Asking only sometimes and saying exactly what for, undo, following the app |
+| [The guide of your app](docs/app-guide.md) · [More about actions](docs/actions.md) | What to tell assistants, with a template. Asking only sometimes and saying exactly what for, undo, following the app |
 | [Settings](docs/settings.md) | How strict to be, secrets, limits for each assistant, other words, where things are kept |
 | [Data only in memory](docs/memory.md) | Apps without a file. An example: [`examples/board.rs`](examples/board.rs) |
-| [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program. An experimental panel: [`examples/panel`](examples/panel/main.rs) |
+| [A yes in the chat](docs/chat.md) | Apps that are used inside the assistant's program. An experimental [page of your app](docs/panel.md) in there |
 | [How the code is arranged](docs/code.md) · [Another language](docs/other-languages/README.md) | Changing this library, or writing the port in a language that is not here |
 
 ## State of this
 
-Version 1.0: until a 2.0, names and codes keep their meaning. Later versions can add more, and change the wording of messages. The panel is experimental. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools: no resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [three assistants](docs/assistants.md).
+Version 1.0: until a 2.0, names and codes keep their meaning. Later versions can add more, and change the wording of messages. The panel is experimental. Needs Rust 1.89. MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools, and the page of a panel: no other resources, prompts, progress or subscriptions. A program without a console on Windows still works. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a graphical window and [three assistants](docs/assistants.md).
 
 ## License and support
 

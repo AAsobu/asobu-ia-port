@@ -31,7 +31,7 @@ pub struct Arg {
     pub(crate) name: String,
     help: String,
     kind: Kind,
-    required: bool,
+    pub(crate) required: bool,
     pub(crate) secret: bool,
     min: Option<f64>,
     max: Option<f64>,
@@ -90,10 +90,10 @@ impl Arg {
         self.required = true;
         self
     }
-    /// Its value is not shown in requests, and the port keeps it out of its own files. If your state
-    /// stores it, mark that field too, with [`Saved::secret`](crate::Saved::secret): this only covers
-    /// the call that sends it. On the command line, other
-    /// programs of the same user can see it: use MCP for secrets.
+    /// Its value is not shown in requests, and the port keeps it out of its own files, unless you
+    /// set [`Options::secrets_in_calls`]. If your state stores it, mark that field too, with
+    /// [`Saved::secret`](crate::Saved::secret): this only covers the call that sends it. On the command
+    /// line, other programs of the same user can see it: use MCP for secrets.
     pub fn secret(mut self) -> Self {
         self.secret = true;
         self
@@ -171,6 +171,27 @@ impl Arg {
             }
             Kind::Text | Kind::Choice(_) | Kind::Revision => same(),
         }
+    }
+    pub(crate) fn is_revision(&self) -> bool {
+        self.kind == Kind::Revision
+    }
+    /// For a value that is in the code of the app.
+    pub(crate) fn fits(&self, v: &Value) -> Result<(), String> {
+        self.check(v, &Options::new())
+            .map_err(|m| format!("`{}` has to be {m}.", self.name))
+    }
+    /// What a control of a panel has to know: the type, the limits, and the options if it has them.
+    pub(crate) fn for_control(&self) -> (Value, Option<&[String]>) {
+        let (kind, step, options) = match &self.kind {
+            Kind::Integer => ("number", json!(1), None),
+            Kind::Number => ("number", Value::Null, None),
+            Kind::Flag => ("boolean", Value::Null, None),
+            Kind::Choice(l) => ("string", Value::Null, Some(l.as_slice())),
+            Kind::Text => ("string", Value::Null, None),
+            Kind::Texts | Kind::Revision => ("other", Value::Null, None),
+        };
+        let about = json!({"type": kind, "step": step, "min": self.min, "max": self.max});
+        (about, options)
     }
     pub(crate) fn repeats(&self) -> bool {
         self.kind == Kind::Texts
@@ -298,7 +319,8 @@ impl Call<'_> {
         }
     }
 }
-/// How the port starts to say it, here and in `Inner::to_wait`.
+/// How both texts of the port for `needs_person` start: the next one and the one of `Inner::to_wait`. `mcp.rs`
+/// tells the port's requests from those of an app by it, so keep it in both.
 pub(crate) const ASKED: &str = "Nothing was done. The person has to answer in the app's own window";
 /// Where `wait` can wait, `Inner::to_wait` says it in another way.
 pub(crate) const NEEDS_PERSON: &str = "Nothing was done. The person has to answer in the app's own window or console: a yes in this chat does not count. Tell them to go there, and call again with the same arguments once they have accepted.";
@@ -680,7 +702,8 @@ impl Ask {
     ) -> Asked<S> {
         Asked(self.0, Box::new(move |s, c| f(s, c).into_request()))
     }
-    /// Your code. It runs once for each time the person accepts.
+    /// Your code. A yes lets one change through. If this returns a failure, a yes given in the window is
+    /// not used up, except with `outside_state`.
     pub fn run<S>(
         self,
         f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,
@@ -691,7 +714,8 @@ impl Ask {
     }
 }
 impl<S> Asked<S> {
-    /// Your code. It runs once for each time the person accepts.
+    /// Your code. A yes lets one change through. If this returns a failure, a yes given in the window is
+    /// not used up, except with `outside_state`.
     pub fn run(
         self,
         f: impl Fn(&mut S, &Call<'_>) -> Result<Value, Fail> + Send + Sync + 'static,

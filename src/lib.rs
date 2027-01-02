@@ -26,6 +26,8 @@ mod mailbox;
 mod mcp;
 mod memory;
 mod options;
+mod panel;
+mod part;
 mod port;
 mod requests;
 mod saved;
@@ -43,6 +45,8 @@ pub use fail::Fail;
 pub use mcp::Session;
 pub use memory::Memory;
 pub use options::{Access, Follow, History, Options, RevisionCheck};
+pub use panel::Panel;
+pub use part::Part;
 pub use port::{Builder, Caller, Done, Port};
 pub use requests::{Answer, Block, Request, RequestInfo};
 pub use saved::Saved;
@@ -63,3 +67,6 @@ struct GuideMemory;
 #[cfg(doctest)]
 #[doc = include_str!("../docs/own-rules.md")]
 struct GuideOwnRules;
+#[cfg(doctest)]
+#[doc = include_str!("../docs/panel.md")]
+struct GuidePanel;

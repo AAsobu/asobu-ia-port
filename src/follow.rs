@@ -6,7 +6,8 @@ use crate::{
     action::{Action, Builtin, Run},
     desk::Activity,
     options::Follow,
-    port::{Done, Inner},
+    panel::{LAST_BY_PAGE, PANEL},
+    port::{Done, Inner, Pause},
     requests, util,
 };
 use serde_json::{Map, Value, json};
@@ -75,14 +76,14 @@ impl<S: State + 'static> Inner<S> {
         // from before it. So it looks again; and if it does not stop, the older mark is the one that
         // counts: at worst the same thing is told twice.
         let mut around = self.around(who)?;
-        let mut done = self.dispatch(app, who, a, Map::new(), None)?;
+        let mut done = self.dispatch(app, who, a, Map::new(), None, None)?;
         for _ in 0..3 {
             let now = self.around(who)?;
             if now == around {
                 break;
             }
             around = now;
-            done = self.dispatch(app, who, a, Map::new(), None)?;
+            done = self.dispatch(app, who, a, Map::new(), None, None)?;
         }
         let (news, last_change, mine) = around;
         let mut still = done.data.clone();
@@ -141,6 +142,7 @@ impl<S: State + 'static> Inner<S> {
         app: &mut S,
         who: &Caller,
         args: &Map<String, Value>,
+        mut pause: Option<Pause<S>>,
     ) -> Result<Done, Fail> {
         let word = |w| self.options.word(w);
         let seconds = args.get(word("seconds")).and_then(Value::as_u64);
@@ -152,7 +154,9 @@ impl<S: State + 'static> Inner<S> {
         } else {
             0
         };
-        let end = Instant::now() + Duration::from_secs(seconds);
+        let mut end = Instant::now() + Duration::from_secs(seconds);
+        // With a mark from before, nobody knows what was done since, and the text says so.
+        let before = args.get(word("since")).is_none().then(|| self.done());
         let mut now = self.look(app, who)?;
         // The person may have been quicker than the assistant. That yes has not been used, so it is told now;
         // but not if another request waits: it can be an old one, for something that has changed since.
@@ -167,6 +171,7 @@ impl<S: State + 'static> Inner<S> {
             None if ready => now.mark.clone(),
             None => who.refused.clone().unwrap_or_else(|| now.mark.clone()),
         };
+        let see = format!("See `{}`.", word("changes"));
         loop {
             let left = end.saturating_duration_since(Instant::now());
             if now.mark != since || ready || left.is_zero() {
@@ -174,6 +179,16 @@ impl<S: State + 'static> Inner<S> {
                 let mut said = Vec::new();
                 if now.pending {
                     said.push("The person has not answered yet. They do it in the app's own window or console, not in this chat: tell them.");
+                }
+                if now.mark != since {
+                    let l = self.done();
+                    let by_page = l.last().is_some_and(|h| !h.person && h.via == PANEL);
+                    if by_page && before.as_ref() != Some(&l) {
+                        said.push(LAST_BY_PAGE);
+                        if self.options.undo > 0 {
+                            said.push(&see);
+                        }
+                    }
                 }
                 // It asked for some seconds and gets nothing at once: that looks like a failure.
                 if !waits && now.mark == since && !ready {
@@ -184,7 +199,17 @@ impl<S: State + 'static> Inner<S> {
                 }
                 return Ok(Done { data, ..now.done });
             }
-            sleep(self.options.follow.check.min(left));
+            let time = self.options.follow.check.min(left);
+            let there = match &mut pause {
+                Some(p) => p(app, time),
+                None => {
+                    sleep(time);
+                    true
+                }
+            };
+            if !there {
+                end = Instant::now();
+            }
             now = self.look(app, who)?;
         }
     }
@@ -259,28 +284,9 @@ impl<S: State + 'static> Port<S> {
                 return Ok(true);
             }
             sleep(times.check.min(left));
-            let (what, r) = match i.look(app, who) {
-                Ok(l) => {
-                    let what = if l.mark != seen.0 {
-                        "change"
-                    } else if l.quiet != seen.1 && sent_data.elapsed() >= times.data {
-                        "data"
-                    } else {
-                        ""
-                    };
-                    if !what.is_empty() {
-                        seen = (l.mark, l.quiet);
-                    }
-                    (what, Ok(l.done))
-                }
-                // Said once. When it can be read again, that is a change.
-                Err(e) => {
-                    let mark = format!("error {}", e.code);
-                    let what = if seen.0 == mark { "" } else { "error" };
-                    seen.0 = mark;
-                    (what, Err(e))
-                }
-            };
+            // Asked after looking, which can take a while.
+            let quiet_too = || sent_data.elapsed() >= times.data;
+            let (what, r) = news(i.look(app, who), &mut seen, quiet_too);
             if !what.is_empty() {
                 out(&event(what, &r, &i.options))?;
                 (sent, sent_data) = (Instant::now(), Instant::now());
@@ -290,6 +296,37 @@ impl<S: State + 'static> Port<S> {
                     .outside(json!({"ok": true, "event": "alive", "at": util::now()})))?;
                 sent = Instant::now();
             }
+        }
+    }
+}
+
+/// Which event this look is, or nothing if it has no news. `seen` is what was told last: the mark, and the
+/// quiet data.
+fn news(
+    look: Result<Look, Fail>,
+    seen: &mut (String, Value),
+    quiet_too: impl FnOnce() -> bool,
+) -> (&'static str, Result<Done, Fail>) {
+    match look {
+        Ok(l) => {
+            let what = if l.mark != seen.0 {
+                "change"
+            } else if l.quiet != seen.1 && quiet_too() {
+                "data"
+            } else {
+                ""
+            };
+            if !what.is_empty() {
+                *seen = (l.mark, l.quiet);
+            }
+            (what, Ok(l.done))
+        }
+        // Said once. When it can be read again, that is a change.
+        Err(e) => {
+            let mark = format!("error {}", e.code);
+            let what = if seen.0 == mark { "" } else { "error" };
+            seen.0 = mark;
+            (what, Err(e))
         }
     }
 }

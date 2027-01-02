@@ -12,7 +12,7 @@ use std::{borrow::Cow, fmt};
 /// `changed_since`, `holds_secret`, `other_version`, `invalid_setup`, `bad_file` and `io_error`. With the data in
 /// memory, also `window_not_answering`, `window_cut`, `still_running`, `no_such_call`,
 /// `not_known`, `action_failed` and `secret_not_carried`. From [`Console`](crate::Console),
-/// `no_person`, `unknown_command` and `which_one`. Add your own.
+/// `no_person`, `unknown_command`, `which_one` and `not_used`. Add your own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Fail {

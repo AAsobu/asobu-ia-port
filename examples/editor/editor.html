@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video editor</title>
+<style>
+:root { color-scheme: light dark;
+  --back: light-dark(#fff, #1d2225); --soft: light-dark(#f2f5f4, #272e32); --line: light-dark(#d2dad8, #3a454c);
+  --text: light-dark(#1b2225, #eaeef0); --dim: light-dark(#56636a, #a3b0b6);
+  --main: light-dark(#0b6e63, #4cc2b2); --on-main: light-dark(#fff, #08231f);
+  --wait: light-dark(#fff1cf, #3a301a); --wrong: light-dark(#fbe3e3, #44262a); }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 var(--font-sans, system-ui, sans-serif); color: var(--text); background: var(--back); }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; padding: 12px 14px; }
+h1 { margin: 0; font-size: 17px; }
+.dim { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+#scene { height: 132px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 14px;
+  color: #fff; font-weight: 600; background: linear-gradient(160deg, var(--clip, #0b6e63), #101418 88%); }
+#scene span { overflow-wrap: anywhere; }
+#clips { display: flex; gap: 4px; padding: 12px 14px 6px; touch-action: pan-y; }
+#clips button { position: relative; flex: var(--long) 1 0; min-width: 44px; height: 56px; padding: 5px 7px; overflow: hidden; border: 0; border-radius: 6px;
+  font-size: 13px; text-align: left; white-space: nowrap; text-overflow: ellipsis; color: #fff; background: var(--clip); cursor: grab; touch-action: none; user-select: none; }
+#clips [aria-pressed=true] { box-shadow: 0 0 0 2px var(--back), 0 0 0 4px var(--text); }
+#clips .held { opacity: .45; cursor: grabbing; }
+#clips .before { box-shadow: -4px 0 0 var(--text); }
+#clips .after { box-shadow: 4px 0 0 var(--text); }
+#wave { display: flex; align-items: center; gap: 2px; height: 30px; margin: 4px 14px 12px; }
+#wave i { flex: 1; border-radius: 1px; background: var(--clip); }
+#edit { display: grid; gap: 10px; padding: 12px 14px; background: var(--soft); }
+label { display: grid; grid-template-columns: 62px 1fr 48px; gap: 10px; align-items: center; font-size: 14px; }
+input { width: 100%; min-height: 28px; margin: 0; accent-color: var(--main); }
+output { text-align: right; font-variant-numeric: tabular-nums; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.row button, .note button { min-height: 38px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--back); }
+#edit #export { margin-left: auto; color: var(--on-main); background: var(--main); border-color: var(--main); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.note { padding: 10px 14px; font-size: 14px; }
+.note p { margin: 0 0 6px; overflow-wrap: anywhere; }
+#waits { background: var(--wait); }
+#wrong { background: var(--wrong); }
+footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 14px; }
+footer button { border: 0; background: none; text-decoration: underline; font-size: 13px; min-height: 32px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1 id="title">Video editor</h1><span id="total" class="dim"></span></header>
+<div id="scene"><span id="name"></span><span id="place" class="length"></span></div>
+<div id="clips" role="group" aria-label="Clips, in order"></div>
+<div id="wave" aria-hidden="true"></div>
+<div id="edit">
+  <label>Length <input id="seconds" type="range" min="4" max="60"><output id="seconds-now"></output></label>
+  <label>Volume <input id="volume" type="range" min="0" max="100"><output id="volume-now"></output></label>
+  <div class="row">
+    <button id="earlier" type="button">Move earlier</button>
+    <button id="later" type="button">Move later</button>
+    <button id="undo" type="button">Undo</button>
+    <button id="export" type="button">Export</button>
+  </div>
+</div>
+<div id="waits" class="note" role="status" hidden><p><b id="what"></b></p><p>Answer in the app's own window or console. It is not done yet.</p></div>
+<div id="wrong" class="note" role="alert" hidden><p id="why"></p><button id="repeat" type="button">Try again</button></div>
+<footer><span id="now" class="dim" role="status">Loading…</span><button id="refresh" type="button">Refresh</button></footer>
+<script>
+"use strict";
+// `iaPort` comes from the library. Here there is only what this app looks like.
+const $ = (id) => document.getElementById(id);
+const COLORS = ["#0b6e63", "#5a55c9", "#a8480f", "#a33a5a", "#3d6b1f", "#1f6391"];
+const color = (c) => COLORS[(c.id - 1) % COLORS.length];
+const time = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+// What the app said last, and the clip that is chosen.
+let video = null, chosen = null;
+const clip = () => video.clips.find((c) => c.id === chosen);
+
+function draw() {
+  const c = clip(), at = video.clips.indexOf(c);
+  // Always as text: an assistant can write the names.
+  $("title").textContent = video.title;
+  const exported = video.exports ? `, exported ${video.exports === 1 ? "once" : `${video.exports} times`}` : "";
+  $("total").textContent = `${video.clips.length} clips, ${time(video.clips.reduce((n, x) => n + x.seconds, 0))}${exported}`;
+  document.body.style.setProperty("--clip", color(c));
+  $("name").textContent = c.name;
+  $("place").textContent = `${at + 1} of ${video.clips.length}`;
+  for (const what of ["seconds", "volume"]) { $(what).value = c[what]; number(what); }
+  $("earlier").disabled = iaPort.readOnly || at === 0;
+  $("later").disabled = iaPort.readOnly || at === video.clips.length - 1;
+  const focus = document.activeElement?.dataset?.clip;
+  $("clips").replaceChildren(...video.clips.map((x) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.clip = x.id;
+    b.textContent = x.name;
+    b.style.cssText = `--clip:${color(x)};--long:${x.seconds}`;
+    b.setAttribute("aria-pressed", x.id === chosen);
+    b.onclick = () => { chosen = x.id; draw(); };
+    return b;
+  }));
+  if (focus) $("clips").querySelector(`[data-clip="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+}
+function number(what) {
+  const v = Number($(what).value);
+  $(`${what}-now`).textContent = what === "seconds" ? time(v) : `${v} %`;
+  if (what === "volume") $("wave").replaceChildren(...Array.from({ length: 48 }, (_, i) => {
+    const bar = document.createElement("i");
+    bar.style.height = `${Math.max(6, Math.abs(Math.sin(i * 1.7 + chosen) * Math.cos(i * 0.6)) * v)}%`;
+    return bar;
+  }));
+}
+
+// A slider moves at once under the finger. Only where it stops is sent.
+for (const what of ["seconds", "volume"]) $(what).oninput = () => {
+  number(what);
+  iaPort.later(`${what} ${chosen}`, "set_clip", { clip: chosen, [what]: Number($(what).value) });
+};
+const move = (id, to) => iaPort.call("move_clip", { clip: id, to });
+const step = (n) => () => move(chosen, video.clips.indexOf(clip()) + 1 + n);
+$("earlier").onclick = step(-1);
+$("later").onclick = step(1);
+$("undo").onclick = () => iaPort.call("undo");
+$("export").onclick = () => iaPort.call("export");
+$("refresh").onclick = iaPort.refresh;
+
+// Dragging a clip. It changes place when the app says so, not when it is dropped.
+let held = null;
+$("clips").addEventListener("pointerdown", (e) => {
+  const b = e.target.closest("button");
+  if (b && e.button === 0 && !iaPort.readOnly) held = { b, x: e.clientX, to: null };
+});
+addEventListener("pointermove", (e) => {
+  if (!held || (held.to === null && Math.abs(e.clientX - held.x) < 8)) return;
+  const all = [...$("clips").children], from = all.indexOf(held.b);
+  let to = all.findIndex((b) => { const r = b.getBoundingClientRect(); return e.clientX < r.right; });
+  if (to < 0) to = all.length - 1;
+  held.to = to;
+  all.forEach((b, i) => {
+    b.classList.toggle("held", b === held.b);
+    b.classList.toggle("before", i === to && to < from);
+    b.classList.toggle("after", i === to && to > from);
+  });
+});
+const drop = (e) => {
+  if (!held) return;
+  const { b, to } = held, from = [...$("clips").children].indexOf(b);
+  held = null;
+  for (const x of $("clips").children) x.classList.remove("held", "before", "after");
+  if (e.type === "pointerup" && to !== null && to !== from) move(Number(b.dataset.clip), to + 1);
+};
+addEventListener("pointerup", drop);
+addEventListener("pointercancel", drop);
+
+iaPort.start({
+  data(d) {
+    video = d;
+    if (!clip()) chosen = d.clips[0]?.id;
+    draw();
+  },
+  state({ busy, reading, waiting, problem }) {
+    const waits = waiting.map((w) => w.action);
+    $("waits").hidden = !waits.length;
+    $("what").textContent = waits.includes("export") ? "The export needs your yes." : "To undo that needs your yes.";
+    for (const id of ["seconds", "volume"]) $(id).disabled = iaPort.readOnly || !video;
+    for (const id of ["export", "undo"]) $(id).disabled = iaPort.readOnly || !video || waits.includes(id);
+    $("wrong").hidden = !problem;
+    if (problem) $("why").textContent = {
+      revision_changed: "The video had changed, so this was not done. Look at it again.",
+      window_closed: problem.where === "chat" ? "It was not done. Ask for it in the chat, or open the app first." : "It was not done. Open the app first: it is where you say yes.",
+      rejected_by_person: "You said no, so it was not done.",
+      nothing_to_undo: "There is nothing to undo.",
+    }[problem.code] ?? problem.message;
+    $("repeat").hidden = !problem?.repeat;
+    $("repeat").onclick = problem?.repeat;
+    $("now").textContent = busy ? "Saving…" : reading ? "Reading…" : problem ? "" : iaPort.readOnly ? "Only to look at" : "Saved in the app";
+  },
+});
+</script>
+</body>
+</html>

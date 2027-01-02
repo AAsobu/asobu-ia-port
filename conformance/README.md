@@ -55,3 +55,9 @@ Its state is a list of texts, `notes`, and a text, `token`, which is a secret fi
 | `print` | `person_only` | | |
 
 `app` can have: `notes`, the ones it starts with; `read_only`; `revision_needed`; `working`, which refuses all changes by assistants with `job_running`; `max_requests`; `permission_lasts` and `time_to_read`, in seconds (if it is not there, the person has always had the time); `yes_in_chat`.
+
+## `panel.json`
+
+It has no steps. It is for a language whose panels can be made of parts, and it is experimental, as they are. Declare its `actions`, make with your own functions the panel that gives `parts`, and compare it with what the page gets: `resources/read` gives the page, and its `setup` has them. Numbers are equal if they are worth the same. Then, for each one in `data`, the check of the data has to accept it, or to name what is in `missing`.
+
+The page that draws them, `src/pieces.html`, and what goes inside it, `src/panel.js`, are the same for every language: copy them as they are.

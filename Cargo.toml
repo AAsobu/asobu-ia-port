@@ -1,6 +1,6 @@
 [package]
 name = "asobu-ia-port"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -8,7 +8,7 @@ repository = "https://github.com/AAsobu/asobu-ia-port"
 readme = "README.md"
 keywords = ["mcp", "ai", "assistant", "permissions", "undo"]
 categories = ["development-tools"]
-exclude = ["conformance", "tests/conformance.rs", ".github", "docs/*.gif", "python"]
+exclude = ["conformance", "tests/conformance.rs", ".github", "docs/*.gif", "docs/*.png", "python"]
 description = "Let a person's AI assistant use your app, under rules your app enforces."
 
 [dependencies]

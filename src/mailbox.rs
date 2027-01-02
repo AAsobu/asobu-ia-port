@@ -7,7 +7,7 @@ use crate::{
     action::{Action, Builtin, Run},
     files::{Files, Lock, held},
     follow::Look,
-    port::{Done, Inner},
+    port::{Done, Inner, Pause},
     util,
 };
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,7 @@ const ENDINGS: [&str; 6] = ["call", "taken", "gone", "answer", "lock", "tmp"];
 #[derive(Serialize, Deserialize)]
 struct Letter {
     version: u64,
-    /// The window it is for. Another one does not touch it.
+    /// The window it is for. Another one does not do it: it answers `window_closed`.
     window: String,
     /// `call`, or `look` for what `wait` and `follow` need.
     kind: String,
@@ -75,6 +75,20 @@ impl Files {
             }
         }
         Ok(out)
+    }
+    /// The calls that wait for the window, oldest first.
+    fn calls(&self) -> io::Result<Vec<String>> {
+        let mut calls: Vec<(SystemTime, String)> = self
+            .letters()?
+            .into_iter()
+            .filter(|(_, end)| end == "call")
+            .filter_map(|(id, _)| {
+                let m = fs::metadata(self.letter(&id, "call")).ok()?;
+                Some((m.modified().ok()?, id))
+            })
+            .collect();
+        calls.sort();
+        Ok(calls.into_iter().map(|(_, id)| id).collect())
     }
     /// The window that is open now. It is an error if there is one and it is not known which. Without the
     /// file it is only opening, and for a call that is still closed. A damaged one is put right by the
@@ -209,6 +223,18 @@ impl Serving {
         self.deliver(files, util::INSIST);
         let _ = files.sweep(true);
     }
+    /// What has to be done from time to time, whether there are calls or not.
+    fn tidy(&mut self, files: &Files) {
+        self.deliver(files, 1);
+        if self.swept.elapsed() > Duration::from_secs(60) {
+            self.swept = Instant::now();
+            let _ = files.sweep(false);
+        }
+        if self.looked.elapsed() > Duration::from_secs(1) {
+            self.looked = Instant::now();
+            let _ = files.keep_window(&self.window);
+        }
+    }
     fn deliver(&mut self, files: &Files, times: u32) {
         self.late.retain(|(id, bytes)| {
             let done = files.put(id, "answer", bytes, times).is_ok();
@@ -262,33 +288,15 @@ impl<S: State + 'static> Desk<S> {
             return Ok(0);
         };
         i.adopt(app)?;
-        // Not kept while the actions run.
+        // Its lock is not kept while the actions run.
         let window = {
             let mut s = serving.lock().unwrap_or_else(PoisonError::into_inner);
-            s.deliver(&i.files, 1);
-            if s.swept.elapsed() > Duration::from_secs(60) {
-                s.swept = Instant::now();
-                let _ = i.files.sweep(false);
-            }
-            if s.looked.elapsed() > Duration::from_secs(1) {
-                s.looked = Instant::now();
-                let _ = i.files.keep_window(&s.window);
-            }
+            s.tidy(&i.files);
             s.window.clone()
         };
-        let mut calls: Vec<(SystemTime, String)> = i
-            .files
-            .letters()?
-            .into_iter()
-            .filter(|(_, end)| end == "call")
-            .filter_map(|(id, _)| {
-                let m = fs::metadata(i.files.letter(&id, "call")).ok()?;
-                Some((m.modified().ok()?, id))
-            })
-            .collect();
-        calls.sort();
+        let calls = i.files.calls()?;
         let (start, mut done) = (Instant::now(), 0);
-        for (n, (_, id)) in calls.into_iter().enumerate() {
+        for (n, id) in calls.into_iter().enumerate() {
             if n > 0 && start.elapsed() > TURN {
                 break;
             }
@@ -451,15 +459,16 @@ impl<S: State + 'static> Inner<S> {
         who: &Caller,
         a: &Action<S>,
         args: Map<String, Value>,
+        pause: Option<Pause<S>>,
     ) -> (Result<Done, Fail>, bool) {
         // Checked here too, so that what would be refused does not go through the disk.
         let args = match self.admit(who, a, args) {
             Ok(x) => x,
             Err(e) => return (Err(e), false),
         };
-        // These wait or read here, and leave the window alone.
+        // These run here, so the window never has to wait. `wait` only asks it how things are, each time it looks.
         if let Run::Builtin(Builtin::Help | Builtin::Result | Builtin::Wait) = a.run {
-            return (self.dispatch(app, who, a, args, None), false);
+            return (self.dispatch(app, who, a, args, None, pause), false);
         }
         let secret = |x: &&Arg| x.secret && args.contains_key(&x.name);
         if let Some(x) = a.base.args.iter().find(secret)
@@ -569,40 +578,48 @@ impl<S: State + 'static> Inner<S> {
             files.discard(&id, &["tmp"]);
             return Err(e.into());
         }
+        self.await_answer(&id, &window)
+    }
 
-        // Wait until there is an answer, the window closes or the time is over.
+    /// Waits until there is an answer, the window closes or the time is over. What it says was done, or
+    /// not, has to be true: the assistant repeats the call or not by it.
+    fn await_answer(&self, id: &str, window: &str) -> Result<Value, Fail> {
+        let files = &self.files;
         let (start, mut taken, mut looked) = (Instant::now(), None, Instant::now());
         let options = &self.options;
         let limit = options.window_answers.saturating_add(options.call_lasts);
         loop {
-            if let Some(v) = self.collect(&id) {
+            if let Some(v) = self.collect(id) {
                 return v;
             }
             // What cannot be read now is not known yet: it goes on until the time is over.
-            let waiting = files.letter(&id, "call").try_exists();
+            let waiting = files.letter(id, "call").try_exists();
             if taken.is_none() && matches!(waiting, Ok(false)) {
                 taken = Some(Instant::now());
             }
             if looked.elapsed() >= Duration::from_millis(200) {
                 looked = Instant::now();
-                if files.window_id().is_ok_and(|w| w.as_ref() != Some(&window)) {
-                    // Another window does not touch it.
-                    if files.take_back(&id)
-                        || matches!(files.letter(&id, "call").try_exists(), Ok(true))
+                if files
+                    .window_id()
+                    .is_ok_and(|w| w.as_deref() != Some(window))
+                {
+                    // Another window would only refuse it, so while it is still there nothing was done.
+                    if files.take_back(id)
+                        || matches!(files.letter(id, "call").try_exists(), Ok(true))
                     {
                         return Err(closed());
                     }
                     // It may have answered just before closing.
-                    return self.collect(&id).unwrap_or_else(|| {
-                        files.discard(&id, &["taken"]);
+                    return self.collect(id).unwrap_or_else(|| {
+                        files.discard(id, &["taken"]);
                         Err(cut())
                     });
                 }
             }
             match taken {
-                Some(t) if t.elapsed() >= options.call_lasts => return Err(running(&id, options)),
+                Some(t) if t.elapsed() >= options.call_lasts => return Err(running(id, options)),
                 None if start.elapsed() >= options.window_answers => {
-                    if files.take_back(&id) {
+                    if files.take_back(id) {
                         return Err(Fail::new(
                             "window_not_answering",
                             "Nothing was done. The app's window is open, but it is not answering. Try again later, or tell the person.",

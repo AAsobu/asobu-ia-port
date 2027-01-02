@@ -15,7 +15,8 @@ pub trait State: Sized {
     fn before(&self) -> Self::Before;
     /// Goes back to it. It cannot fail.
     fn rollback(&mut self, before: Self::Before);
-    /// Reads the saved state again. Called with the lock held.
+    /// Reads the saved state again. Before a change it is called with the lock held, and without it when it is
+    /// only to read or to show, as in [`refresh`](State::refresh) and [`Desk::reload`](crate::Desk::reload).
     fn reload(&mut self) -> Result<(), Fail>;
     /// Saves all of it or nothing. Called with the lock held.
     fn save(&mut self) -> Result<(), Fail>;
@@ -67,7 +68,8 @@ pub trait State: Sized {
     fn undo_details(&self, _now: &Self::Before) -> Value {
         Value::Null
     }
-    /// Fields whose values must never be written by the port: `token`, `accounts.*.password`.
+    /// Fields whose values the port keeps out of its own files: `token`, `accounts.*.password`. Not out of
+    /// what an action answers: with the data in memory, an answer stays in a file until it is collected.
     fn secret_fields(&self) -> Vec<String> {
         Vec::new()
     }

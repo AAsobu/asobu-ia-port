@@ -1,0 +1,523 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel</title>
+<style>
+:root { color-scheme: light dark;
+  --back: light-dark(#fff, #1d2225); --soft: light-dark(#f2f5f4, #272e32); --line: light-dark(#d2dad8, #3a454c); --edge: light-dark(#7c8a88, #7b8a92);
+  --text: light-dark(#1b2225, #eaeef0); --dim: light-dark(#56636a, #a3b0b6);
+  --main: light-dark(#0b6e63, #4cc2b2); --on-main: light-dark(#fff, #08231f); --low: light-dark(#a8470f, #f0a26a);
+  --wait: light-dark(#fff1cf, #3a301a); --wrong: light-dark(#fbe3e3, #44262a); }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 var(--font-sans, system-ui, sans-serif); color: var(--text); background: var(--back); overflow-wrap: anywhere; }
+#parts { display: grid; gap: 12px; padding: 12px 14px 4px; }
+#parts > *, .parts > * { min-width: 0; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 17px; }
+h2 { font-size: 15px; }
+h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.dim { color: var(--dim); font-size: 13px; }
+.num { font-variant-numeric: tabular-nums; }
+.row { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: end; }
+.row > * { flex: 0 1 auto; }
+.row > .wide { flex: 1 1 220px; }
+.parts { display: grid; gap: 10px; }
+.figure b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+ul { margin: 0; padding: 0; list-style: none; }
+li { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+li:first-child { border-top: 0; }
+li > * { min-width: 0; }
+li > .wide { flex: 1 1 180px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.press, select, input[type=text], textarea { min-height: 38px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--back); }
+.press:hover:enabled { background: var(--soft); }
+.link { min-height: 32px; padding: 4px 0; border: 0; background: none; text-decoration: underline; font-size: 13px; }
+:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+input[type=checkbox] { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--main); }
+.check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.slider { display: grid; grid-template-columns: minmax(62px, auto) 1fr minmax(40px, auto); gap: 10px; align-items: center; font-size: 14px; }
+.slider input { width: 100%; min-height: 28px; margin: 0; accent-color: var(--main); }
+.slider output { text-align: right; }
+.named { display: grid; gap: 4px; font-size: 13px; }
+.named > select { font-size: 15px; max-width: 100%; }
+.write { display: flex; gap: 8px; align-items: end; }
+.write span:empty { display: none; }
+.write label { flex: 1; min-width: 0; }
+.write input, .write textarea { width: 100%; font-size: 15px; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0 0 4px; font-size: 13px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pills label { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 11px; border: 1px solid var(--edge); border-radius: 8px; cursor: pointer; }
+.pills label:has(:checked) { color: var(--on-main); background: var(--main); border-color: var(--main); }
+.pills input { margin: 0; accent-color: var(--on-main); }
+.pills label:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.pills :focus-visible { outline: 0; }
+.bar { display: grid; gap: 3px; min-width: 90px; font-size: 13px; }
+.bar > div { height: 8px; overflow: hidden; border-radius: 4px; background: var(--line); }
+.bar i { display: block; height: 100%; background: var(--main); }
+.bar.low i { background: var(--low); }
+.bar.low b { color: var(--low); }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 7px 10px 7px 0; text-align: left; vertical-align: middle; border-top: 1px solid var(--line); }
+thead th { border-top: 0; font-size: 13px; color: var(--dim); white-space: nowrap; }
+th button { padding: 4px 0; border: 0; background: none; font-weight: 600; text-align: inherit; }
+th.num, td.num { text-align: right; padding-right: 22px; }
+.chart svg { display: block; width: 100%; height: 170px; touch-action: pan-y; cursor: pointer; }
+.chart .ends { display: flex; justify-content: space-between; gap: 10px; }
+.board { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); align-items: start; }
+.stage { display: grid; gap: 8px; align-content: start; min-height: 70px; padding: 10px; border-radius: 10px; background: var(--soft); }
+.stage.over { outline: 2px dashed var(--main); }
+.card { display: grid; gap: 4px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--back); }
+.card[draggable=true] { cursor: grab; }
+.card .go { display: flex; gap: 6px; }
+.go button { min-width: 38px; min-height: 30px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 6px; background: none; }
+.bad { padding: 6px 10px; font-size: 13px; border-left: 3px solid var(--low); background: var(--wrong); }
+.note { padding: 10px 14px; font-size: 14px; }
+.note p + button { margin-top: 8px; }
+#waits { background: var(--wait); }
+#wrong { background: var(--wrong); }
+footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 14px 8px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="parts"></main>
+<div id="waits" class="note" role="status" hidden></div>
+<div id="wrong" class="note" role="alert" hidden><p id="what"></p><button id="again" type="button" class="press"></button></div>
+<footer><button id="refresh" type="button" class="link"></button><span id="now" class="dim" role="status"></span></footer>
+<script>
+"use strict";
+// Draws the parts that an app describes, without the app writing any HTML. This file is the same for every language:
+// the description comes in `iaPort.parts`. What the app says is always put as text, never as HTML.
+(() => {
+const { shown, parts, words, hold } = iaPort.parts;
+const ONCE = 100; // Rows that are drawn before the person asks for more.
+const $ = (id) => document.getElementById(id);
+
+// ---- The data
+
+// Something that the author has to know, told in the place of the part.
+class Wrong extends Error {}
+function get(row, name) {
+  const v = name.split(".").reduce((o, k) => (o !== null && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined), row);
+  if (v === undefined) throw new Wrong(`${words.no_data} ${name}`);
+  return v;
+}
+// `null` is good: there is nothing yet.
+function typed(row, name, type) {
+  const v = get(row, name);
+  if (v !== null && typeof v !== type) throw new Wrong(`${words.bad_data} ${name}`);
+  return v;
+}
+function rows(row, name) {
+  const v = get(row, name) ?? [];
+  if (!Array.isArray(v)) throw new Wrong(`${words.bad_data} ${name}`);
+  return v;
+}
+// Years and small numbers stay as they are. A longer one that is only a name, the app gives it as text.
+const number = new Intl.NumberFormat(undefined, { useGrouping: "min2", maximumFractionDigits: 6 });
+function write(v, name = "") {
+  if (v === null || v === "") return "–";
+  if (typeof v === "number") return number.format(v);
+  if (typeof v === "object") throw new Wrong(`${words.bad_data} ${name}`);
+  return String(v);
+}
+const text = (row, template) => template.replace(/\{([^{}]*)\}/g, (_, name) => write(get(row, name), name));
+
+// ---- Making elements. Only these two put text in the page.
+
+function el(tag, about = {}, ...inside) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(about)) {
+    if (v === undefined || v === false) continue;
+    if (k in e && !k.startsWith("aria-") && k !== "role") e[k] = v; else e.setAttribute(k, v);
+  }
+  e.append(...inside.filter((i) => i !== null && i !== undefined));
+  return e;
+}
+function svg(tag, about, ...inside) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(about)) e.setAttribute(k, v);
+  e.append(...inside);
+  return e;
+}
+// Marks what can have the focus, so that it has it again after drawing.
+function key(e, ...of) { e.dataset.key = JSON.stringify(of); return e; }
+// Which control it is: its part and what it acts on. Not the place of its row, because rows come and go.
+const ids = new Map(), seen = new Map();
+function spot(p, args) {
+  if (!ids.has(p)) ids.set(p, ids.size);
+  const me = JSON.stringify([ids.get(p), args]), nth = seen.get(me) ?? 0;
+  seen.set(me, nth + 1);
+  return nth ? `${me}${nth}` : me;
+}
+
+// ---- What the person did that is not in the data
+
+let data = null, dragging = false;
+const sorted = new Map(), limits = new Map(), points = new Map();
+// What is being written, and what was chosen and is not in the data yet.
+const drafts = new Map(), chosen = new Map();
+const choose = (me, p, args, value) => chosen.set(me, { p, args, value });
+const SEES_OPEN = CSS.supports("selector(:open)");
+// The last call of each control without an answer yet: pressing twice by mistake is not two calls.
+const flying = new Map();
+// The first of the rows that were just asked for, which gets the focus.
+let next = null;
+
+function needs(p, row) {
+  const args = { ...p.with };
+  for (const n of p.needs) {
+    args[n] = get(row, n);
+    // A longer one arrives here rounded, and would be that of another row.
+    if (typeof args[n] === "number" && Math.abs(args[n]) > Number.MAX_SAFE_INTEGER) throw new Wrong(`${words.bad_data} ${n}`);
+  }
+  return args;
+}
+// Which control a call is from: the same, whatever its value.
+function control(p, args) {
+  const rest = { ...args };
+  if (p.arg) delete rest[p.arg];
+  return JSON.stringify([p.do, p.arg, rest]);
+}
+async function send(p, args) {
+  if (p.do === shown) { iaPort.show(args); return { ok: true }; }
+  const id = control(p, args), now = { value: args[p.arg] };
+  if (flying.has(id) && flying.get(id).value === now.value) return { ok: false };
+  flying.set(id, now);
+  try { return await iaPort.call(p.do, args); } finally { if (flying.get(id) === now) flying.delete(id); }
+}
+const off = (p) => iaPort.readOnly && p.do !== shown;
+
+// ---- The parts. Each one gets its description, the row where its names are, and where it is in the panel.
+
+const inside = (list, row, at) => list.map((p, i) => draw(p, row, `${at}.${i}`));
+function limited(list, at, one) {
+  const most = limits.get(at) ?? ONCE;
+  const l = list.slice(0, most).map(one);
+  if (next?.at === at && l[next.i]) { next.e = l[next.i]; next.e.tabIndex = -1; }
+  const more = list.length > most
+    ? key(el("button", { type: "button", className: "link", onclick: () => { limits.set(at, most + ONCE); next = { at, i: most }; redraw(); next.e?.focus({ preventScroll: true }); next = null; } }, `${words.more} (${number.format(list.length - most)})`), at, "more")
+    : null;
+  return [l, more];
+}
+const nothing = () => el("p", { className: "dim" }, words.empty);
+
+const KINDS = {
+  text: (p, row) => el("p", { className: p.dim ? "dim wide" : "wide" }, text(row, p.text)),
+  heading: (p, row) => el("h1", { className: "wide" }, text(row, p.text)),
+  figure: (p, row) => el("div", { className: "figure" }, el("b", {}, text(row, p.text)), el("span", { className: "dim" }, text(row, p.label))),
+  row: (p, row, at) => el("div", { className: "row" }, ...inside(p.parts, row, at)),
+  section: (p, row, at) => el("section", { className: "parts wide" }, el("h2", {}, text(row, p.label)), ...inside(p.parts, row, at)),
+
+  bar(p, row) {
+    const v = typed(row, p.of, "number"), max = p.max_from ? typed(row, p.max_from, "number") : p.max;
+    const part = v !== null && max > 0 ? Math.min(1, Math.max(0, v / max)) : 0;
+    const low = p.low && v !== null && v < p.low.under;
+    const says = p.label === undefined ? write(v) : text(row, p.label);
+    const line = el("div", { role: "progressbar", "aria-label": says, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(part * 100) }, el("i"));
+    line.firstChild.style.width = `${part * 100}%`;
+    return el("div", { className: low ? "bar wide low" : "bar wide" }, el("span", { className: "num" }, says, low ? el("b", {}, ` ${p.low.text}`) : null), line);
+  },
+
+  list(p, row, at) {
+    const all = rows(row, p.of);
+    if (!all.length) return nothing();
+    const [l, more] = limited(all, at, (r, i) => el("li", {}, ...inside(p.parts, r, `${at}.${i}`)));
+    return el("div", { className: "wide" }, el("ul", {}, ...l), more);
+  },
+
+  table(p, row, at) {
+    const all = rows(row, p.of);
+    if (!all.length) return nothing();
+    // What a column is sorted by: the first name that its part shows.
+    const by = p.columns.map(({ part: c }) => c.of ?? c.from ?? /\{([^{}]*)\}/.exec(c.text ?? "")?.[1]);
+    const numbers = p.columns.map(({ part: c }, i) => c.part === "text" && /^\{[^{}]*\}$/.test(c.text) && all.every((r) => { try { const v = get(r, by[i]); return v === null || typeof v === "number"; } catch { return false; } }));
+    const how = sorted.get(at);
+    let order = all.map((r, i) => [r, i]);
+    if (how) {
+      const value = (r) => { try { return get(r, by[how.column]); } catch { return null; } };
+      const compare = (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true }));
+      order.sort(([a], [b]) => {
+        const [x, y] = [value(a), value(b)];
+        // What is empty goes last both ways.
+        if (x === null || y === null) return (x === null) - (y === null);
+        return how.down ? compare(y, x) : compare(x, y);
+      });
+    }
+    const head = p.columns.map(({ title }, i) => {
+      const here = how?.column === i, className = numbers[i] ? "num" : "";
+      if (!by[i]) return el("th", { scope: "col", className }, title);
+      const press = () => {
+        // Up, down, and as the app gave it.
+        if (!here) sorted.set(at, { column: i, down: false });
+        else if (!how.down) sorted.set(at, { column: i, down: true });
+        else sorted.delete(at);
+        redraw();
+      };
+      return el("th", { scope: "col", className, "aria-sort": here ? (how.down ? "descending" : "ascending") : undefined },
+        key(el("button", { type: "button", onclick: press }, title, el("span", { "aria-hidden": "true", className: here ? "" : "dim" }, here ? (how.down ? " ▼" : " ▲") : " ↕")), at, "sort", i));
+    });
+    const [l, more] = limited(order, at, ([r, n]) => el("tr", {}, ...p.columns.map(({ part: c }, i) => el("td", { className: numbers[i] ? "num" : "" }, draw(c, r, `${at}.${n}.${i}`)))));
+    return el("div", { className: "wide" }, el("div", { className: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, ...head)), el("tbody", {}, ...l))), more);
+  },
+
+  chart(p, row, at) {
+    const all = rows(row, p.of).map((r) => [write(get(r, p.x), p.x), typed(r, p.y, "number")]).filter((r) => r[1] !== null);
+    if (!all.length) return nothing();
+    const n = all.length, values = all.map((r) => r[1]);
+    const top = values.reduce((a, b) => Math.max(a, b), 0), low = values.reduce((a, b) => Math.min(a, b), 0);
+    const wide = 600 / n, Y = (v) => 160 - ((v - low) / (top - low || 1)) * 145;
+    // A line goes from side to side; the bars, each one in its own place.
+    const X = (i) => (p.bars || n === 1 ? wide * (i + 0.5) : 8 + (584 * i) / (n - 1));
+    // At first, the last one.
+    const now = Math.min(points.get(at) ?? n - 1, n - 1);
+    const to = (i) => { points.set(at, Math.max(0, Math.min(n - 1, i))); redraw(); };
+    const drawn = svg("svg", { viewBox: "0 0 600 170", preserveAspectRatio: "none", "aria-hidden": "true" });
+    const line = (d, more) => svg("path", { d, fill: "none", "vector-effect": "non-scaling-stroke", ...more });
+    drawn.append(line(`M0 ${Y(0)}H600`, { stroke: "var(--edge)" }), line(`M0 ${Y(top)}H600`, { stroke: "var(--line)" }));
+    if (p.bars) {
+      const gap = Math.min(wide * 0.2, 8);
+      all.forEach(([, v], i) => drawn.append(svg("rect", { x: wide * i + gap / 2, width: Math.max(wide - gap, 0.5), y: Math.min(Y(v), Y(0)), height: Math.abs(Y(v) - Y(0)), fill: "var(--main)", opacity: i === now ? 1 : 0.5 })));
+    } else {
+      const l = all.map(([, v], i) => `${X(i)} ${Y(v)}`).join("L");
+      drawn.append(svg("path", { d: `M${X(0)} ${Y(0)}L${l}L${X(n - 1)} ${Y(0)}Z`, fill: "var(--main)", opacity: 0.14 }), line(`M${l}`, { stroke: "var(--main)", "stroke-width": 3, "stroke-linejoin": "round" }));
+      // A line with no length and round ends is a round point, however much the chart is stretched.
+      drawn.append(line(`M${X(now)} ${Y(values[now])}h0`, { stroke: "var(--main)", "stroke-width": 14, "stroke-linecap": "round" }));
+    }
+    drawn.append(line(`M${X(now)} 8V160`, { stroke: "var(--dim)", "stroke-dasharray": "4 4" }));
+    drawn.onclick = (e) => { const r = drawn.getBoundingClientRect(); to(Math.round((((e.clientX - r.left) / r.width) * 600 - X(0)) / (n > 1 ? X(1) - X(0) : 1))); };
+    const says = `${all[now][0]}: ${write(values[now])}`, label = p.label === undefined ? "" : text(row, p.label);
+    const keys = { ArrowLeft: now - 1, ArrowDown: now - 1, ArrowRight: now + 1, ArrowUp: now + 1, Home: 0, End: n - 1 };
+    const touch = key(el("div", { tabIndex: 0, role: "slider", "aria-label": label || p.y, "aria-valuemin": 1, "aria-valuemax": n, "aria-valuenow": now + 1, "aria-valuetext": says,
+      onkeydown: (e) => { if (e.key in keys) { e.preventDefault(); to(keys[e.key]); } } }, drawn), at, "chart");
+    return el("div", { className: "chart wide" }, el("div", { className: "ends" }, el("span", {}, label), el("b", { className: "num" }, says)),
+      touch, el("div", { className: "ends dim" }, el("span", {}, all[0][0]), n > 1 ? el("span", {}, all[n - 1][0]) : null));
+  },
+
+  board(p, row, at) {
+    const all = rows(row, p.of).map((r, i) => [r, i, get(r, p.by)]);
+    const known = p.options.map((o) => o[0]);
+    const stages = p.options.map(([value, label]) => ({ value, label, l: all.filter((c) => c[2] === value) }));
+    const others = all.filter((c) => !known.includes(c[2]));
+    if (others.length) stages.push({ label: words.other, l: others });
+    const can = p.do !== undefined && !off(p);
+    const move = (r, value) => { if (get(r, p.by) !== value) send(p, { ...needs(p, r), [p.arg]: value }); };
+    const card = (r, n, s) => {
+      const e = el("div", { className: "card" }, ...inside(p.parts, r, `${at}.${n}`));
+      if (!can) return e;
+      const me = spot(p, needs(p, r));
+      const go = (to, arrow) => {
+        const o = p.options[to];
+        if (!o) return null;
+        const label = `${words.move_to} ${o[1]}`;
+        const b = key(el("button", { type: "button", title: label, "aria-label": label, onclick: () => move(r, o[0]) }, arrow), me, arrow);
+        b.dataset.card = me;
+        return b;
+      };
+      // From a column that has no name, to the first one.
+      e.append(el("div", { className: "go" }, ...(s < known.length ? [go(s - 1, "←"), go(s + 1, "→")] : [go(0, "←")])));
+      // With a mouse, also by dragging. With a finger it would stop the page from scrolling.
+      e.draggable = true;
+      e.ondragstart = (d) => { dragging = { at, r }; hold(true); d.dataTransfer.setData("text/plain", ""); d.dataTransfer.effectAllowed = "move"; };
+      e.ondragend = () => { dragging = false; hold(false); };
+      return e;
+    };
+    return el("div", { className: "board wide" }, ...stages.map((g, s) => {
+      const [l, more] = limited(g.l, `${at}.stage${s}`, ([r, n]) => card(r, n, s));
+      const e = el("section", { className: "stage" }, el("h3", {}, g.label, el("span", { className: "dim num" }, number.format(g.l.length))), ...l, more);
+      if (can && s < known.length) {
+        const mine = () => dragging && dragging.at === at;
+        e.ondragover = (d) => { if (mine()) { d.preventDefault(); e.classList.add("over"); } };
+        e.ondragleave = (d) => { if (!e.contains(d.relatedTarget)) e.classList.remove("over"); };
+        e.ondrop = (d) => { if (mine()) { d.preventDefault(); e.classList.remove("over"); move(dragging.r, g.value); } };
+      }
+      return e;
+    }));
+  },
+
+  button(p, row, at) {
+    const args = needs(p, row);
+    return key(el("button", { type: "button", className: "press", disabled: off(p), onclick: () => send(p, args) }, text(row, p.label)), spot(p, args));
+  },
+  check(p, row, at) {
+    const args = needs(p, row), me = spot(p, args), now = typed(row, p.from, "boolean");
+    const box = key(el("input", { type: "checkbox", disabled: off(p), checked: chosen.get(me)?.value ?? now === true }), me);
+    box.onchange = () => { choose(me, p, args, box.checked); send(p, { ...args, [p.arg]: box.checked }); };
+    return el("label", { className: "check wide" }, box, el("span", {}, text(row, p.label)));
+  },
+  choice(p, row, at) {
+    const args = needs(p, row), me = spot(p, args), label = text(row, p.label);
+    const said = typed(row, p.from, "string"), now = chosen.get(me)?.value ?? said;
+    const pick = (value) => { choose(me, p, args, value); send(p, { ...args, [p.arg]: value }); };
+    if (p.options.length <= 4) {
+      const one = ([value, name]) => el("label", {}, key(el("input", { type: "radio", name: `${at}`, disabled: off(p), checked: value === now, onchange: () => pick(value) }), me, value), name);
+      return el("fieldset", {}, el("legend", { className: "dim" }, label), el("div", { className: "pills" }, ...p.options.map(one)));
+    }
+    const e = key(el("select", { disabled: off(p) }, ...p.options.map(([value, name]) => el("option", { value }, name))), me);
+    // Nothing is chosen if the data has something else.
+    e.selectedIndex = p.options.findIndex((o) => o[0] === now);
+    e.onchange = () => { close(); pick(e.value); };
+    // While its list is open, new data would close it. Nothing tells when it closes with the same one chosen, so it
+    // looks. Where that cannot be seen, it waits ten seconds at most.
+    let watch = 0;
+    const open = () => {
+      let left = 20;
+      clearInterval(watch);
+      hold(true);
+      watch = setInterval(() => { if (SEES_OPEN ? !e.matches(":open") : !--left) close(); }, 500);
+    };
+    const close = () => { if (watch) { clearInterval(watch); watch = 0; hold(false); } };
+    e.onmousedown = open;
+    e.onkeydown = (k) => { if ([" ", "Enter", "F4"].includes(k.key) || (k.altKey && k.key.startsWith("Arrow"))) open(); };
+    e.onblur = close;
+    return el("label", { className: "named" }, el("span", { className: "dim" }, label), e);
+  },
+  slider(p, row, at) {
+    const args = needs(p, row), me = spot(p, args), said = typed(row, p.from, "number"), now = chosen.get(me)?.value ?? said;
+    const e = key(el("input", { type: "range", min: p.min, max: p.max, step: p.step ?? "any", disabled: off(p) }), me);
+    e.value = now ?? p.min;
+    const out = el("output", { className: "num" }, write(now));
+    const value = () => ({ ...args, [p.arg]: e.valueAsNumber });
+    e.oninput = () => {
+      out.textContent = write(e.valueAsNumber);
+      choose(me, p, args, e.valueAsNumber);
+      if (p.do !== shown) iaPort.later(e.dataset.key, p.do, value());
+    };
+    if (p.do === shown) e.onchange = () => send(p, value());
+    return el("label", { className: "slider wide" }, el("span", {}, text(row, p.label)), e, out);
+  },
+  field(p, row, at) {
+    const args = needs(p, row), me = spot(p, args);
+    const said = p.from === undefined ? "" : typed(row, p.from, "string") ?? "", now = chosen.get(me)?.value ?? said;
+    // Going back to what there was is also a change, if something else is on its way.
+    const quiet = () => !flying.has(control(p, args));
+    if (drafts.get(me)?.text === now && quiet()) drafts.delete(me);
+    const written = drafts.get(me)?.text ?? now;
+    // In a field of one line, the lines of a text would be lost.
+    const lines = written.includes("\n");
+    const e = key(el(lines ? "textarea" : "input", { type: lines ? undefined : "text", rows: lines ? 4 : undefined, disabled: off(p), autocomplete: "off" }), me);
+    e.value = written;
+    // Counted as the app does it. A field with a limit of its own would count an emoji as two.
+    const long = el("span", { className: "num", role: "status" });
+    const count = (sending = false) => {
+      const n = [...e.value].length, over = p.max !== undefined && n > p.max, under = n < (p.min ?? 0);
+      // Too short is only told when it is sent: before, it is still being written.
+      long.textContent = over ? `${number.format(n)} (≤ ${number.format(p.max)})` : under && sending ? `${number.format(n)} (≥ ${number.format(p.min)})` : "";
+      e.setAttribute("aria-invalid", over || (under && sending));
+      return !over && !under;
+    };
+    count();
+    e.oninput = () => {
+      if (e.value === now && quiet() && !(chosen.has(me) && now === said)) drafts.delete(me); else drafts.set(me, { p, args, text: e.value, e });
+      count();
+    };
+    if (drafts.has(me)) drafts.get(me).e = e;
+    // Not a form: a chat's program may not let a page send one, and then nothing would happen.
+    const go = () => { if (count(true)) send(p, { ...args, [p.arg]: e.value }); else e.focus(); };
+    e.onkeydown = (k) => { if (k.key === "Enter" && !lines && !k.isComposing) go(); };
+    // New data would cut a letter that is half written.
+    e.addEventListener("compositionstart", () => hold(true));
+    for (const over of ["compositionend", "blur"]) e.addEventListener(over, () => hold(false));
+    return el("div", { className: "write wide" }, el("label", { className: "named" }, el("span", { className: "dim" }, text(row, p.label)), e, long),
+      key(el("button", { type: "button", className: "press", disabled: off(p), onclick: go }, words.send), me, "send"));
+  },
+};
+function draw(p, row, at) {
+  try {
+    return KINDS[p.part](p, row, at);
+  } catch (e) {
+    if (!(e instanceof Wrong)) throw e;
+    return el("p", { className: "bad wide" }, e.message);
+  }
+}
+
+// ---- The page
+
+// The app did it, now or when it was tried again or after a yes. What was written stays until then, and if something
+// else was written meanwhile, that stays too.
+function done(call) {
+  for (const [me, d] of drafts) {
+    if (!made(call, d.p, d.args, d.text)) continue;
+    drafts.delete(me);
+    if (d.p.from === undefined) d.e.value = ""; else choose(me, d.p, d.args, d.text);
+  }
+}
+// Whether a call is the one that a control makes with a value.
+const made = (call, p, args, value) => p.do === call.action && Object.entries({ ...args, [p.arg]: value }).every(([k, v]) => JSON.stringify(v) === JSON.stringify(call.args[k]));
+// Those were not done: what was chosen goes back to what the app says.
+function undone(calls) {
+  for (const [me, c] of chosen) if (calls.some((call) => made(call, c.p, c.args, c.value))) chosen.delete(me);
+  redraw();
+}
+function redraw() {
+  if (data === null || dragging) return;
+  const before = document.activeElement, mark = before?.dataset?.key;
+  const at = before?.matches("input[type=text], textarea") ? [before.selectionStart, before.selectionEnd] : null;
+  seen.clear();
+  $("parts").replaceChildren(...inside(parts, data, "p"));
+  if (!mark) return;
+  // Whoever uses the keyboard stays in the same place.
+  const all = [...document.querySelectorAll("[data-key]")];
+  const same = all.find((e) => e.dataset.key === mark);
+  // A card that got to the last column has no more that arrow.
+  const other = () => all.find((e) => before.dataset.card && e.dataset.card === before.dataset.card);
+  const e = same ?? other();
+  e?.focus({ preventScroll: true });
+  if (at && e === same) e?.setSelectionRange(...at);
+}
+// The second click of a double click is not for another control that came to be there when the app answered in between.
+// The same control pressed again does count, and so does all that is done with the keyboard.
+const DOUBLE = 500; // Milliseconds, as most systems have it.
+let last = null, stray = false;
+// Two rows can have the same arguments. If there are fewer of those now, it is not the one that was pressed.
+function which(e) {
+  const mark = e.dataset.key;
+  if (!mark) return e;
+  const me = String(JSON.parse(mark)[0]);
+  return `${mark} ${seen.get(me.slice(0, me.lastIndexOf("]") + 1))}`;
+}
+addEventListener("pointerdown", (e) => {
+  const place = e.target.closest?.("label, [data-key], button, input, select, textarea"), what = place?.control ?? place;
+  // On the screen too: when the page gets shorter, the chat can move it under a pointer that is still.
+  const there = last && e.timeStamp - last.time < DOUBLE && (Math.hypot(e.screenX - last.x, e.screenY - last.y) <= 4
+    || (e.clientX >= last.box.left && e.clientX <= last.box.right && e.clientY >= last.box.top && e.clientY <= last.box.bottom));
+  stray = Boolean(what && there && which(what) !== last.which);
+  if (!stray) last = what ? { which: which(what), box: place.getBoundingClientRect(), x: e.screenX, y: e.screenY, time: e.timeStamp } : null;
+}, true);
+// With the keyboard, `detail` is 0.
+for (const type of ["mousedown", "click"]) addEventListener(type, (e) => { if (stray && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+// How a part that uses an action is called, for the notice.
+function called(action) {
+  let found = null;
+  const look = (p) => {
+    if (p.do === action && p.label && !p.label.includes("{")) found ??= p.label;
+    for (const c of [...(p.parts ?? []), ...(p.columns ?? []).map((c) => c.part)]) look(c);
+  };
+  parts.forEach(look);
+  return found ?? action;
+}
+// The problems that `words` can say in another way. The codes of the app are its own.
+const CODES = ["revision_changed", "no_answer", "window_closed", "rejected_by_person", "stale_request", "not_known"];
+function state({ busy, reading, waiting, problem }) {
+  $("waits").hidden = !waiting.length;
+  $("waits").textContent = waiting.length ? `${words.waits} ${[...new Set(waiting.map((w) => called(w.action)))].join(", ")}` : "";
+  $("wrong").hidden = !problem;
+  $("what").textContent = problem ? (CODES.includes(problem.code) && words[problem.code]) || problem.message : "";
+  $("again").hidden = !problem?.repeat;
+  $("again").onclick = problem?.repeat ?? null;
+  $("now").textContent = busy ? words.saving : reading ? words.reading : iaPort.readOnly ? words.read_only : "";
+}
+$("again").textContent = words.again;
+$("refresh").textContent = words.refresh;
+$("refresh").onclick = () => iaPort.refresh();
+iaPort.start({ data: (d) => { data = d; chosen.clear(); redraw(); }, state, done, undone });
+})();
+</script>
+</body>
+</html>

@@ -16,6 +16,8 @@ const FIELD: &str = "answer";
 const LETTERS: usize = 3000;
 /// Questions without an answer yet, and refusals. Past this the oldest go, and it is asked again.
 const KEEP: usize = 50;
+/// How long after its time a question can still get a no.
+const LATE: Duration = Duration::from_secs(3600);
 
 /// Exactly what was asked. Kept only in memory, with everything that a yes is tied to.
 /// It holds secrets, so it cannot be printed.
@@ -88,7 +90,9 @@ impl Chat {
         let id = params.get("requestState").and_then(Value::as_str);
         let sent = self.sent.iter().position(|s| Some(&*s.id) == id);
         let sent = sent.map(|p| self.sent.remove(p));
-        self.sent.retain(|s| s.at.elapsed() <= lasts);
+        // For a while more, for a no that comes late. Not for ever: what was asked can have secrets.
+        let late = lasts.saturating_add(LATE);
+        self.sent.retain(|s| s.at.elapsed() <= late);
         self.refused.retain(|r| r.1.elapsed() <= lasts);
         let mut asking = Asking {
             able,

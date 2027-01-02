@@ -168,7 +168,7 @@ pub fn write_through(
     times: u32,
 ) -> io::Result<()> {
     let mut f = insist(times, || File::create(tmp))?;
-    // A file only its owner can read stays that way.
+    // A file only its owner can read stays that way. Before writing, or others could read it meanwhile.
     #[cfg(unix)]
     if let Ok(m) = fs::metadata(path) {
         f.set_permissions(m.permissions())?;

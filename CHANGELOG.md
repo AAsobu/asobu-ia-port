@@ -1,5 +1,15 @@
 # Changes
 
+## 1.1.0 - 2027-01-02
+
+- Experimental: a panel, [a page of your app](docs/panel.md) that some chats show. Make it of parts, without HTML, with `Part`: lists, tables, charts, boards, buttons and other controls. Or write the page yourself, with `Panel`. The library announces it, gives it the data, uses your actions and says what waits for a yes.
+- The page about panels is also in [Spanish](docs/panel-es.md) and [Chinese](docs/panel-zh.md).
+- If a click on a panel gets no answer, the page says so, and trying again does nothing twice.
+- `Port::check_panels`, for a test of your app, says whether the data has what the parts show.
+- New examples: `sales` and `cards`, made of parts, and `editor`, with a page of its own. The example `panel` is now made of parts too.
+- With a panel, `wait` waits, and clicks are answered meanwhile. `changes` and `wait` tell the assistant what came through the page.
+- A no in the chat that comes late counts also if something else was called in between.
+
 ## 1.0.1 - 2026-12-31
 
 - `wait` with an older `since` no longer ends because of the request that this assistant made itself. The person's answer, a change by others and a window that was opened again still end it.
