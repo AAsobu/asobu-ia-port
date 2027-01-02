@@ -33,16 +33,24 @@ function request(method, params, late) {
 // It can say anything, so it is only text, and not too long.
 function says(what) {
   const letters = [...String(what).replace(/\s+/g, " ").trim()];
-  if (!letters.length) return "The chat gives no reason.";
-  return `The chat says: ${letters.slice(0, 300).join("")}${letters.length > 300 ? "…" : ""}`;
+  const text = `${letters.slice(0, 300).join("")}${letters.length > 300 ? "…" : ""}`;
+  return Object.assign(new Error(text ? `The chat says: ${text}` : "The chat gives no reason."), { from: "chat", says: text });
 }
 // The answers of the app always have `ok`. Without it, it is the chat's program that answers, for example
-// because it did not let the call through.
+// because it did not let the call through. There is no code for that, only its words: whether it was done is not known.
 function from_app(r) {
   const s = r && r.structuredContent;
   if (s && typeof s.ok === "boolean") return s;
   const texts = r && Array.isArray(r.content) ? r.content.filter((c) => c && typeof c.text === "string") : [];
-  throw new Error(says(texts.map((c) => c.text).join(" ")));
+  throw says(texts.map((c) => c.text).join(" "));
+}
+// What the person can do about it. `so`: what that means for what they see.
+function unanswered(e, so) {
+  const chat = e.from === "chat";
+  const message = chat
+    ? `The chat answered in place of the app, so ${so}. If it asks for permission, answer it there. If it does not let this through, ask the assistant for it in writing. ${e.message}`
+    : `The app did not answer, so ${so}. ${e.message}`;
+  return { code: "no_answer", message, ...(chat && { from: "chat", says: e.says }) };
 }
 async function tool(action, args, late) {
   const again = late && ((r) => { try { late(from_app(r)); } catch { /* Still not the app. */ } });
@@ -100,7 +108,7 @@ async function read() {
     else {
       if (prior) { input = prior; prior = null; }
       fresh ??= known;
-      problem ??= { code: "no_answer", action: SHOWN, message: `What you see may be old. ${e.message}`, repeat: null };
+      problem ??= { ...unanswered(e, "what you see may be old"), action: SHOWN, repeat: null };
     }
   }
   if (worked && problem && problem.action === SHOWN) problem = null;
@@ -165,15 +173,15 @@ async function one(item) {
     drop();
     back();
     dirty = true;
-    const message = `The app did not answer, so this may not be done. ${e.message}`;
-    problem = { code: "no_answer", action, message, item: item.click, repeat: () => {
+    const what = unanswered(e, "this may not be done");
+    problem = { ...what, action, item: item.click, repeat: () => {
       if (!problem || problem.item !== item.click) return;
       problem = null;
       item.done = () => {};
       queue.push(item);
       run();
     } };
-    return no("no_answer", message);
+    return no("no_answer", what.message);
   }
 }
 function settle(item, a) {
@@ -354,7 +362,7 @@ window.addEventListener("message", (e) => {
     if (!w) return;
     open.delete(m.id);
     clearTimeout(w.timer);
-    if (m.error) w.fail(new Error(says(m.error.message || m.error.code || ""))); else w.ok(m.result);
+    if (m.error) w.fail(says(m.error.message || m.error.code || "")); else w.ok(m.result);
   } else if (m.id !== undefined) {
     if (m.method === "ui/resource-teardown") {
       ended = true;

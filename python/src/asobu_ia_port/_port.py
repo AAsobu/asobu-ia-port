@@ -264,7 +264,8 @@ class Port(Generic[T]):
         """An action that changes your data without asking. It is saved whole when it ends, or not at all.
 
         `outside`: it does something that is not in your data, such as opening a program. Your data is not saved and
-        there is no undo. `destructive` is a hint for MCP clients.
+        there is no undo. `destructive=False` tells the chat that it does not delete or write over anything. Only if that
+        is true: it does not make sure that the chat lets it through.
         """
         return self._declare("change", name, help, None, outside, destructive)
 

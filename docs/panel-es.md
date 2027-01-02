@@ -118,7 +118,7 @@ El tablero de `cards`. Las flechas mueven una tarjeta a otra columna.
 - Desde 10 000, los números se escriben con separadores. Un código, o un número escrito de otra forma, como un precio, dalo como texto.
 - Un `integer` de más de 9007199254740991 no puede estar en un control: una página lo redondearía.
 - Las listas largas muestran 100 filas, y más cuando se piden.
-- `.words([("send", "Enviar")])` dice en otro idioma lo que el panel dice por su cuenta: `send`, `refresh`, `again`, `saving`, `reading`, `waits`, `read_only`, `empty`, `more`, `other`, `move_to`, `no_data`, `bad_data` y `revision_changed`. También, por su código, los mensajes de `no_answer`, `window_closed`, `rejected_by_person`, `stale_request` y `not_known`.
+- `.words([("send", "Enviar")])` dice en otro idioma lo que el panel dice por su cuenta: `send`, `refresh`, `again`, `saving`, `reading`, `waits`, `read_only`, `empty`, `more`, `other`, `move_to`, `no_data`, `bad_data` y `revision_changed`. También, por su código, los mensajes de `no_answer`, `window_closed`, `rejected_by_person`, `stale_request` y `not_known`. Y `chat_answered`, para cuando contesta el chat en lugar de tu app: detrás va lo que dijo el chat, si dijo algo. Si no lo pones, se usa el de `no_answer`.
 
 ## Con una página propia
 
@@ -170,7 +170,7 @@ Lo que recibe `state`:
 
 - `busy` y `reading`: se está haciendo algo, o leyendo.
 - `waiting`: las acciones que esperan el sí de la persona, como `{action, where: "app"}`. Ella contesta en tu ventana o consola.
-- `problem`: lo último que salió mal, como `{code, action, message, repeat}`, o `null` cuando otra cosa funciona o la página se vuelve a leer con `refresh`. `repeat` es una función si tiene sentido volver a intentar lo mismo. Muestra un botón para ella. Con `window_closed` también hay `where`: `"chat"` si la persona puede pedirlo en el chat, o `"closed"` si tiene que abrir tu app.
+- `problem`: lo último que salió mal, como `{code, action, message, repeat}`, o `null` cuando otra cosa funciona o la página se vuelve a leer con `refresh`. `repeat` es una función si tiene sentido volver a intentar lo mismo. Muestra un botón para ella. Con `window_closed` también hay `where`: `"chat"` si la persona puede pedirlo en el chat, o `"closed"` si tiene que abrir tu app. Con `no_answer` también puede haber `from`: `"chat"` si fue el chat quien contestó en lugar de tu app, y entonces `says` tiene sus palabras. Vienen de fuera: muéstralas como texto.
 
 Los nombres del tema del chat, como `--color-text-primary`, se ponen como variables de CSS si el chat los da. Al usarlos, pon tus propios colores después de la coma de `var()`, y usa `light-dark()` para los dos temas.
 
@@ -178,11 +178,24 @@ Los nombres del tema del chat, como `--color-text-primary`, se ponen como variab
 
 El programa del chat decide si un clic sigue hasta tu app, y puede pararlo sin decir por qué. La biblioteca no puede cambiar eso, y no lo intenta. Lo que hace:
 
-- **Se nota.** `problem` dice que la app no contestó, y qué dijo el chat, si dijo algo.
+- **Se nota.** `problem` dice si no contestó nadie o si contestó el chat en lugar de la app, y qué dijo el chat. Nunca asegura que no se hizo nada: la página no puede distinguir un clic que se paró de una respuesta que se perdió.
 - **La página vuelve a la verdad.** Se vuelve a llamar a `data` con lo último que dijo la app, y después se lee la app otra vez. Por eso, dibuja solo a partir de `data`, y nunca como si un clic ya hubiera funcionado.
 - **Volver a intentarlo es seguro.** Cada clic tiene un número. Si llegó y solo se perdió la respuesta, tu app da la misma respuesta y no hace nada dos veces. Nunca se repite solo: pulsa la persona.
 
 Mientras sigue abierto el proceso de la conversación, se recuerdan los números de los últimos 50 clics. Más allá de eso, lo que detiene un clic viejo es la `revision`, así que no la desactives en una app con panel.
+
+### Cuando el chat pide permiso
+
+Algunos chats preguntan a la persona antes de que la página use una acción de tu app. Se vio en la app de escritorio de Claude, en enero de 2027:
+
+- **Puede preguntar por cada cosa que hace la página, leer incluido.** Un panel lee al abrirse y después de cada cambio, así que puede haber varias preguntas por un solo clic.
+- **En modo automático no preguntó, y algunos clics no llegaron a la app.** La misma acción podía pasar una vez y la siguiente no.
+
+Si ocurre, la persona puede contestar a lo que pregunta el chat, pedírselo a la IA por escrito o usar un modo del chat que pregunte. Lo elige ella: no le digas que quite protecciones.
+
+**Ese permiso es del chat.** Deja que el clic llegue a tu app, y nada más. No sustituye al sí de una acción `ask`, que tu app sigue pidiendo.
+
+`destructive(false)` le dice al chat que una acción no borra ni pisa nada. Ponlo solo cuando sea verdad. No asegura que los clics pasen: con él también se pararon algunos.
 
 ## Un clic no es un sí
 

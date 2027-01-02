@@ -504,11 +504,16 @@ function called(action) {
 }
 // The problems that `words` can say in another way. The codes of the app are its own.
 const CODES = ["revision_changed", "no_answer", "window_closed", "rejected_by_person", "stale_request", "not_known"];
+function told(problem) {
+  // With what the chat said, which can be the reason.
+  if (problem.from === "chat" && words.chat_answered) return `${words.chat_answered} ${problem.says}`.trim();
+  return (CODES.includes(problem.code) && words[problem.code]) || problem.message;
+}
 function state({ busy, reading, waiting, problem }) {
   $("waits").hidden = !waiting.length;
   $("waits").textContent = waiting.length ? `${words.waits} ${[...new Set(waiting.map((w) => called(w.action)))].join(", ")}` : "";
   $("wrong").hidden = !problem;
-  $("what").textContent = problem ? (CODES.includes(problem.code) && words[problem.code]) || problem.message : "";
+  $("what").textContent = problem ? told(problem) : "";
   $("again").hidden = !problem?.repeat;
   $("again").onclick = problem?.repeat ?? null;
   $("now").textContent = busy ? words.saving : reading ? words.reading : iaPort.readOnly ? words.read_only : "";

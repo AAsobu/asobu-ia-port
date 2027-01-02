@@ -202,6 +202,7 @@ When an assistant uses `list`, the chat shows the notes and a box to add another
 
 - **A text with braces shows data**, `"{done} of {total}"`. In a list, a table or a board, the names are those of each row, so each row is a `dict` or a dataclass.
 - **A control is an action and one of its arguments**, with the limits and options that it already has. The other required arguments come from the data with the same name, or from `fixed={"done": True}`. Say which row with something that stays with it, such as a number of its own, never with its place in the list.
+- **The chat may ask for permission** for each thing that the panel does, reading included, or stop a click. That permission is the chat's: it is not the yes of an `ask`. [What the person can do](https://github.com/AAsobu/asobu-ia-port/blob/main/docs/panel.md#when-the-chat-asks-for-permission).
 - **A click is never a yes.** An `ask` still waits for the person in your window or console. It cannot do more than the assistant of that conversation, and only what the panel names. `via` is then `panel`.
 
 | To show | To change something |

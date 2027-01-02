@@ -20,7 +20,7 @@ def all_notes(app: Board):
     return {"notes": app.notes}
 
 
-@port.change
+@port.change(destructive=False)
 def add(app: Board, text: Annotated[str, Arg(max=500)]):
     """Adds a note at the end."""
     app.notes.append(text)

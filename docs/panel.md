@@ -114,7 +114,7 @@ The board of `cards`. The arrows move a card to another column.
 - From 10,000, numbers are written with separators. A code or another way of writing it, such as a price, give it as text.
 - An `integer` over 9007199254740991 cannot be in a control: a page would round it.
 - Long lists show 100 rows, and more when asked.
-- `.words([("send", "Enviar")])` says in another language what the panel says by itself: `send`, `refresh`, `again`, `saving`, `reading`, `waits`, `read_only`, `empty`, `more`, `other`, `move_to`, `no_data`, `bad_data` and `revision_changed`. Also, by their code, the messages of `no_answer`, `window_closed`, `rejected_by_person`, `stale_request` and `not_known`.
+- `.words([("send", "Enviar")])` says in another language what the panel says by itself: `send`, `refresh`, `again`, `saving`, `reading`, `waits`, `read_only`, `empty`, `more`, `other`, `move_to`, `no_data`, `bad_data` and `revision_changed`. Also, by their code, the messages of `no_answer`, `window_closed`, `rejected_by_person`, `stale_request` and `not_known`. And `chat_answered`, for when the chat answers in place of your app: what the chat said, if anything, goes after it. Without it, the one of `no_answer` is used.
 
 ## With a page of your own
 
@@ -166,7 +166,7 @@ What `state` gets:
 
 - `busy` and `reading`: something is being done, or read.
 - `waiting`: the actions that wait for the person's yes, as `{action, where: "app"}`. They answer in your window or console.
-- `problem`: what went wrong last, or `null` once something else works or the page is read again with `refresh`, as `{code, action, message, repeat}`. `repeat` is a function if it makes sense to try the same again. Show a button for it. With `window_closed` there is also `where`: `"chat"` if the person can ask for it in the chat, or `"closed"` if they have to open your app.
+- `problem`: what went wrong last, or `null` once something else works or the page is read again with `refresh`, as `{code, action, message, repeat}`. `repeat` is a function if it makes sense to try the same again. Show a button for it. With `window_closed` there is also `where`: `"chat"` if the person can ask for it in the chat, or `"closed"` if they have to open your app. With `no_answer` there can also be `from`: `"chat"` if it was the chat that answered in place of your app, and then `says` has its words. They come from outside: show them as text.
 
 Names of the chat's theme, such as `--color-text-primary`, are set as CSS variables if the chat gives them. Use your own colours after the comma, and `light-dark()` for both themes.
 
@@ -174,11 +174,24 @@ Names of the chat's theme, such as `--color-text-primary`, are set as CSS variab
 
 The chat's program decides whether a click goes on to your app, and may stop it without saying why. The library cannot change that, and does not try. What it does:
 
-- **It is noticed.** `problem` says that the app did not answer, and what the chat said, if anything.
+- **It is noticed.** `problem` says whether nobody answered or the chat did in place of the app, and what the chat said. It never says for certain that nothing was done: the page cannot tell a click that was stopped from an answer that was lost.
 - **The page goes back to the truth.** `data` is called again with what the app said last, and then the app is read again. So draw only from `data`, and never as if a click had already worked.
 - **Trying again is safe.** Each click has a number. If it did arrive and only the answer was lost, your app gives the same answer and does nothing twice. It is never repeated by itself: the person presses.
 
 The numbers are remembered while the conversation's process lives, for the last 50 clicks. After that, it is the `revision` that stops an old click, so do not turn it off in an app with a panel.
+
+### When the chat asks for permission
+
+Some chats ask the person before the page uses an action of your app. It was seen in the Claude desktop app, in January 2027:
+
+- **It can ask for each thing that the page does, reading included.** A panel reads when it opens and after each change, so there can be several questions for one click.
+- **In automatic mode it did not ask, and some clicks did not reach the app.** The same action could go through once and not the next time.
+
+If that happens, the person can answer what the chat asks, ask the assistant for it in writing, or use a mode of the chat that asks. Which one is up to them: do not tell them to take protection away.
+
+**That permission is the chat's.** It lets the click reach your app, and nothing more. It does not replace the yes of an `ask`, which your app still asks for.
+
+`destructive(false)` tells the chat that an action does not delete or write over anything. Say it only when it is true. It does not make sure that clicks go through: with it, some were stopped too.
 
 ## A click is not a yes
 

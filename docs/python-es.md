@@ -174,6 +174,7 @@ Cuando la IA usa `list`, el chat muestra las notas y un cuadro para añadir otra
 
 - **Un texto con llaves muestra datos**, `"{done} of {total}"`. En una lista, una tabla o un tablero, los nombres son los de cada fila, así que cada fila es un `dict` o una dataclass.
 - **Un control es una acción y uno de sus argumentos**, con los límites y las opciones que ya tiene. Los demás argumentos obligatorios salen de los datos con el mismo nombre, o de `fixed={"done": True}`. Di qué fila es con algo que no cambie, como un número propio, nunca con su lugar en la lista.
+- **El chat puede pedir permiso** por cada cosa que hace el panel, leer incluido, o parar un clic. Ese permiso es del chat: no es el sí de una acción `ask`. [Qué puede hacer la persona](panel-es.md#cuando-el-chat-pide-permiso).
 - **Un clic nunca es un sí.** Una acción `ask` sigue esperando a la persona en tu ventana o consola. Un clic no puede hacer más que la IA de esa conversación, y solo lo que el panel nombra.
 
 | Para mostrar | Para cambiar algo |

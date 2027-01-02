@@ -28,6 +28,8 @@ WORDS = {
     "revision_changed": "It had changed, so nothing was done. Look at it again.",
     # These already come with a message. Empty: that one.
     "no_answer": "",
+    # The chat answered, and not the app. Without it, the one of `no_answer`.
+    "chat_answered": "",
     "window_closed": "",
     "rejected_by_person": "",
     "stale_request": "",

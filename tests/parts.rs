@@ -87,7 +87,7 @@ fn the_page_gets_what_the_actions_say() {
             Part::button("undo", "Undo"),
         ],
     )
-    .words([("send", "Enviar")]);
+    .words([("send", "Enviar"), ("chat_answered", "El chat dice:")]);
     let (port, mut app) = port("described", json!({}), p).unwrap();
     let (html, setup) = page(&port, &mut app);
     assert!(!html.contains("{title} </script>"));
@@ -112,6 +112,9 @@ fn the_page_gets_what_the_actions_say() {
     );
     assert_eq!(setup["words"]["send"], "Enviar");
     assert_eq!(setup["words"]["refresh"], "Refresh");
+    assert_eq!(setup["words"]["chat_answered"], "El chat dice:");
+    // Empty: the message that it already comes with.
+    assert_eq!(setup["words"]["no_answer"], "");
     // Only what the parts name.
     let can = setup["can"].as_object().unwrap();
     let mut can: Vec<&str> = can.keys().map(String::as_str).collect();

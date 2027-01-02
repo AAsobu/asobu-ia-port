@@ -1,5 +1,10 @@
 # Changes
 
+## Not published yet
+
+- When the chat answers in place of your app, for example because it did not let a click through, the panel says so and what the person can do. `chat_answered` in `words` says it in another language, and a page of your own has `from` and `says` in `problem`.
+- [When the chat asks for permission](docs/panel.md#when-the-chat-asks-for-permission) explains what the person may see.
+
 ## 1.1.0 - 2027-01-02
 
 - Experimental: a panel, [a page of your app](docs/panel.md) that some chats show. Make it of parts, without HTML, with `Part`: lists, tables, charts, boards, buttons and other controls. Or write the page yourself, with `Panel`. The library announces it, gives it the data, uses your actions and says what waits for a yes.

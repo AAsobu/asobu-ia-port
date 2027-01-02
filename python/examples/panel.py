@@ -27,13 +27,13 @@ def all_tasks(app: Tasks):
     return {"tasks": app.tasks}
 
 
-@port.change
+@port.change(destructive=False)
 def add(app: Tasks, title: Annotated[str, Arg(min=1, max=120)]):
     """Adds a task."""
     app.tasks.append(Task(max((t.number for t in app.tasks), default=0) + 1, title))
 
 
-@port.change
+@port.change(destructive=False)
 def mark(app: Tasks, number: int, done: bool):
     """Says whether a task is done."""
     for t in app.tasks:
