@@ -228,6 +228,19 @@ class Gate:
             self.refused = e
             raise
 
+    def answer(self, show: Show) -> Answer:
+        """The same for code that goes on without a yes."""
+        try:
+            self._request(show, None)
+        except Fail as e:
+            if e.code == "needs_person":
+                return "pending"
+            if e.code == "rejected_by_person":
+                return "rejected"
+            self.refused = e
+            raise
+        return "accepted"
+
     def _request(self, show: Show, says: list[str] | None) -> None:
         if self.over or threading.get_ident() != self.thread:
             raise Fail("invalid_setup", "Ask before the action ends, and not from another thread.")

@@ -1,11 +1,13 @@
 """What the person has: a no to only one topic, who is connected, and what was called."""
 
+import contextlib
 import io
 import json
 import os
 import threading
 import time
 import unittest
+from typing import Any
 
 from common import Case, Talk
 
@@ -15,6 +17,60 @@ from asobu_ia_port._requests import Request
 
 def code(v: dict) -> str:
     return v.get("error", {}).get("code", "ok")
+
+
+class GoesOn(Case):
+    """An action that asks, and does something else meanwhile."""
+
+    def port(self, **more) -> Port:
+        port = super().port()
+
+        @port.change
+        def tidy(app, call: Call, caught: bool = False):
+            """Does a part, and asks for the rest."""
+            if caught:
+                with contextlib.suppress(Fail):
+                    call.need_yes("Everything")
+            app.notes.append(call.reason)
+            answer = call.request("Remove the rest")
+            if answer == "accepted":
+                app.notes.clear()
+            return {"rest": answer}
+
+        @port.read
+        def look(app, call: Call):
+            """Only reads."""
+            self.assertEqual(call.reason, "")
+            call.request("Really?")
+
+        return port
+
+    def tidy(self, **args) -> Any:
+        v = self.port().call("tidy", {"reason": "be\u200bcause"} | args)
+        return v["data"]["rest"] if v["ok"] else code(v)
+
+    def notes(self) -> list[str]:
+        return self.port().call("list")["data"]["notes"]
+
+    def test_each_answer(self):
+        self.assertEqual(self.tidy(), "window_closed")
+        with self.port().desk() as desk:
+            self.assertEqual((self.tidy(), self.notes()), ("pending", ["because"]))
+            self.yes(desk, "tidy")
+            self.assertEqual((self.tidy(), self.notes()), ("accepted", []))
+            # It was good for once.
+            self.assertEqual((self.tidy(), self.tidy()), ("pending", "pending"))
+            desk.reject(desk.requests()[0].id)
+            self.assertEqual((self.tidy(), self.notes()), ("rejected", ["because"] * 3))
+            desk.block("tidy")
+            self.assertEqual(self.tidy(), "rejected")
+
+    def test_it_does_not_hide_another_no(self):
+        with self.port().desk():
+            self.assertEqual((self.tidy(caught=True), self.notes()), ("needs_person", []))
+
+    def test_not_when_it_only_reads(self):
+        self.assertEqual(code(self.port().call("look")), "invalid_setup")
 
 
 class Topics(Case):

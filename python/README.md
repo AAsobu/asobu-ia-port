@@ -123,7 +123,7 @@ An action gets your data first. Change it there, and return what the assistant s
 
 - **To refuse**, `raise Fail("no_such_note", "There is no note 7.")`. The assistant sees both, and nothing is saved.
 - **To say exactly what is asked**, give a function: `@port.ask(request=lambda app: Show(f"Remove {len(app.notes)} notes", app.notes))`. It can also take the arguments of the action, by their names. Leave secrets out of it.
-- **To ask only sometimes**, add a parameter `call: Call` to a `change`, and use `call.need_yes("Remove 12 notes")` before doing anything, and before starting any thread.
+- **To ask only sometimes**, add a parameter `call: Call` to a `change`, and use `call.need_yes("Remove 12 notes")` before doing anything, and before starting any thread. If part of it can be done without the yes, `call.request(...)` does not stop your code: do the rest only if it gives `"accepted"`, and if it gives `"pending"`, say in your answer what is left. A question [in the chat](#a-yes-in-the-chat) only goes out if your action fails, so there use `need_yes`. `call.reason` is why the assistant wants it, in its own words.
 - **For what is not in your data**, such as sending something or opening a program, use `outside=True`. There is no undo for it, so consider `ask`. Your data is not saved in it: note there what was sent with another action.
 - **Actions in a class**: declare them from an object, `port.change(self.add)`.
 - **Secrets**: mark the argument, `Arg(secret=True)`, and the field that keeps it, `Port(..., secrets=["token"])`. Your own file still has it. Mark both: with only one, the other way in can still show it.
@@ -154,7 +154,7 @@ def tick():
 - **Accepting runs nothing**: the assistant has to call again. Requests and permissions end when the window closes, so keep it open.
 - A yes counts only after 0.8 seconds on the screen, so that a second click cannot accept something unread. `desk.can_accept(r.id)` says when.
 - `r.reason` and `r.asked_by` are the assistant's own words. Show them in quotes.
-- **To refuse only one topic**, such as one profile and not the rest, say what each request is about, `Show(..., topic=profile.name)`, and give the person a button with `desk.block(r.action, r.topic)`. Take the topic from your data and not from what the assistant wrote: written in another way, it would be another topic. `desk.blocked()` and `desk.blocked_topics()` say what is blocked, and `desk.unblock` takes it back.
+- **To refuse only one topic**, such as one profile and not the rest, say what each request is about, `Show(..., topic=profile.name)`, and give the person a button with `desk.block(r.action, r.topic)`. Take the topic from your data and not from what the assistant wrote: written in another way, it would be another topic. `desk.blocked()` and `desk.blocked_topics()` say what is blocked, and `desk.unblock(action, topic)` takes it back.
 - `desk.connections()` says who is connected by MCP now, and `desk.activity()` the last 20 calls, without arguments nor values. The names are those that they gave: nobody checked them. `Port(..., activity=0)` keeps none.
 - `desk.undo()`, `desk.changes()` and `desk.history()` are for the person too. What cannot be done raises `Fail`: show its `message`. `desk.read()` does too, if the file is damaged.
 
@@ -257,7 +257,7 @@ port = Port(..., words={"undo": "revert", "needs_person": "ask_user"})
 port.run(words={"yes": "si", "pending": "TE TOCA"})
 ```
 
-The first ones are what an assistant sees of the port: the names of the included actions and their arguments, the keys of an answer and the codes. What your actions return stays as it is, and so does what each thing does. With `Memory`, what `result` brings keeps the usual keys inside `data`. Where you name an included action, in `access` or in `can`, use its new name. To change `ai` and `mcp`, it is `start_words=("robot", "robot-mcp")`.
+The first ones are what an assistant sees of the port: the names of the included actions and their arguments, the keys of an answer and the codes. What your actions return stays as it is, and so does what each thing does. A page of your own gets these words only inside the `data` of `undo` and `changes`. With `Memory`, what `result` brings keeps the usual keys inside `data`. Where you name an included action, in `access` or in `can`, use its new name. To change `ai` and `mcp`, it is `start_words=("robot", "robot-mcp")`.
 
 The second ones are what the console says to the person, for another language. They are also an argument of `desk.console`. Two that would be the same, or a `yes` called like another command, stop the start with an error that says which.
 
@@ -286,6 +286,7 @@ def tick():
 
 Your actions stay as they are. An assistant starts another program, which cannot see the memory of your window, so it leaves the call in a small file and the window does it and answers. `port.run()` with the console already serves by itself: [examples/board.py](https://github.com/AAsobu/asobu-ia-port/blob/main/python/examples/board.py).
 
+- **After each change, `data` is another object, with its fields and nothing else.** What should not go through JSON, such as a picture or a draft, goes in an object of your own beside it.
 - **A slow action stops your window**, as a slow button would. For long work, start it, return at once, and tell in `status` how it goes.
 - **If the window is closed**, the assistant gets `window_closed`, and `status` says `closed`. If it does not serve for 5 seconds, `window_not_answering`: nothing was done. If the action takes more than 45, `still_running` and an id, and `result` gives the answer later. If it is cut in the middle, `window_cut`: what was in memory is gone. Nothing is done twice.
 - **Calls and answers go through the disk** for a moment, with what they carry, in the port's folder. They are deleted once read, and when the window closes. After a cut, what was left goes when the next window opens, or after ten minutes the next time an assistant calls. Deleting does not always erase the content from the disk. A secret argument is refused with `secret_not_carried`, unless you set `secrets_in_calls=True`. Requests and undo stay in memory.

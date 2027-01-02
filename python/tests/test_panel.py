@@ -512,6 +512,30 @@ class Mistakes(Case):
         self.assertNotIn("panel_list", port._actions)
 
 
+class OtherWords(Case):
+    def test_what_a_page_gets(self):
+        """As in Rust: the words of the app in what an included action gives, and the usual ones around it."""
+        words = {"changes": "log", "undo": "revert", "action": "deed", "undone": "reverted", "data": "info", "ok": "fine"}
+        words |= {"nothing_to_undo": "nothing_left", "answer": "reply"}
+        self.setup = {"words": words}
+        port = self.port()
+        port.panel("list", html=PAGE, can=["add", "clear", "log", "revert"])
+        with port.desk():
+            chat = Chat(port)
+            self.assertEqual(code(chat.call("panel_add", text="a", click_id="1")), "ok")
+            log = chat.call("panel_log")
+            self.assertEqual((log["ok"], [c["deed"] for c in log["data"]["log"]]), (True, ["add"]))
+            self.assertEqual(log["data"], chat.call("log")["info"])
+            back = chat.call("panel_revert", click_id="2")
+            self.assertIn("reverted", back["data"])
+            self.assertEqual(chat.call("panel_revert", click_id="2"), back)
+            self.assertEqual(code(chat.call("panel_revert", click_id="3")), "nothing_to_undo")
+            # The library's own page reads this one.
+            chat.call("panel_add", text="b", click_id="4")
+            self.assertEqual(chat.call("panel_clear", click_id="5")["error"]["code"], "needs_person")
+            self.assertEqual(chat.call("panel_asked")["data"]["requests"][0]["answer"], "pending")
+
+
 class WithoutItsFiles(Case):
     """As in a program that was packed without them."""
 

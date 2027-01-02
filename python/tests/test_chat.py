@@ -46,6 +46,14 @@ def make(folder, **setup) -> Port:
         app.clear()
 
     @port.change
+    def part(app, call: Call, fails: bool = False):
+        """Goes on without the yes."""
+        answer = call.request("The rest")
+        if fails and answer != "accepted":
+            raise Fail("not_yet", "It waits.")
+        return {"rest": answer}
+
+    @port.change
     def own(app, call: Call):
         """Has another code for it."""
         try:
@@ -252,6 +260,16 @@ class InTheChat(Case):
         self.assertEqual(self.items(), [])
         # Both went with that call.
         self.assertTrue(self.asks(self.chat("twice")).endswith(": First"))
+
+    def test_an_action_that_goes_on(self):
+        v = self.chat("part")
+        self.assertEqual(self.says(v), "ok")
+        self.assertIn("pending", json.dumps(v))
+        # It is only asked if the action fails.
+        for answer, rest in ((YES, "accepted"), (NO, "not_yet")):
+            q = self.chat("part", fails=True)
+            self.assertIn(": The rest", self.asks(q))
+            self.assertIn(rest, json.dumps(self.chat.back(q, answer, "part", fails=True)))
 
     def test_after_the_yes(self):
         # What cannot be taken back runs once for each yes, also if it fails.

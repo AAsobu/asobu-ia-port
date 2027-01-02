@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from . import _json
 from ._fail import Fail, Said
-from ._requests import Gate, Show
+from ._requests import Answer, Gate, Show
 from ._text import clip
 
 Kind = Literal["read", "change", "ask", "person_only"]
@@ -45,6 +45,17 @@ class Call:
     by: str
     """The name the assistant gave. Nobody checked it."""
     _gate: Gate | None = None
+    reason: str = ""
+    """Why, in the assistant's words. Nobody checked it: show it only in quotes. Empty in an action that only reads."""
+
+    def request(
+        self, summary: str, details: Any = None, *, only_in_app: bool = False, topic: str | None = None
+    ) -> Answer:
+        """Like `need_yes`, but a no, or no answer yet, does not stop your code: it gives `accepted`, `rejected` or
+        `pending`. Do what was asked only with `accepted`. What you do without it is saved, so say in your answer what
+        is left. If the person cannot be asked, it fails. With `yes_in_chat` and no window open, the question only goes out if
+        your action fails."""
+        return self._asks().answer(Show(summary, details, only_in_app, topic))
 
     def need_yes(
         self, summary: str, details: Any = None, *, only_in_app: bool = False, topic: str | None = None
@@ -52,9 +63,12 @@ class Call:
         """From here on it needs the person: for an action that only asks sometimes. If they have not said yes to
         exactly this, it stops your code here and nothing is saved. So call it before doing anything outside the
         state. Leave secrets out. The rest is as in `Show`."""
+        self._asks().request(Show(summary, details, only_in_app, topic))
+
+    def _asks(self) -> Gate:
         if self._gate is None:
             raise Fail("invalid_setup", "An action that only reads does not ask.")
-        self._gate.request(Show(summary, details, only_in_app, topic))
+        return self._gate
 
 
 @dataclasses.dataclass

@@ -521,7 +521,7 @@ class Port(Generic[T]):
                 return self._own(a, data, args, Call(_json.to_json(args), who.by)), revision, None
 
             def body(data: T, gate: Gate) -> tuple[Any, T]:
-                return self._own(a, data, job.args, Call(_json.to_json(job.args), who.by, gate)), data
+                return self._own(a, data, job.args, Call(_json.to_json(job.args), who.by, gate, clip(job.reason, self._max_reason))), data
 
             job = self._job(who, a, args)
             ask = (lambda data: self._safely(a, lambda: a.show(data, job.args))) if a.kind == "ask" else None

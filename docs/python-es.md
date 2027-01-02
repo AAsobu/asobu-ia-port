@@ -115,6 +115,7 @@ Una acción recibe primero tus datos. Cámbialos ahí, y devuelve lo que la IA d
 
 - **Para negarte**, `raise Fail("no_such_note", "There is no note 7.")`. La IA ve las dos cosas, y no se guarda nada.
 - **Para decir exactamente qué se pregunta**, da una función: `@port.ask(request=lambda app: Show(f"Remove {len(app.notes)} notes", app.notes))`. No pongas secretos ahí.
+- **Para preguntar solo a veces**, añade un parámetro `call: Call` a un `change` y usa `call.need_yes("Remove 12 notes")` antes de hacer nada. Si una parte se puede hacer sin el sí, `call.request(...)` no detiene tu código: haz el resto solo si da `"accepted"`. `call.reason` es para qué lo quiere la IA, con sus palabras.
 - **Para lo que no está en tus datos**, como enviar algo o abrir un programa, usa `outside=True`. Eso no se puede deshacer, así que piensa si conviene `ask`.
 - **Secretos**: marca el argumento, `Arg(secret=True)`, y el campo que lo guarda, `Port(..., secrets=["token"])`. Marca los dos. En tu propio archivo sigue estando.
 

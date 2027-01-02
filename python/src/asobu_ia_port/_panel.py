@@ -222,6 +222,10 @@ def from_page(port: "Port[Any]", client: str, read_only: bool, clicks: Clicks, n
         return None
     name = name.removeprefix(TWIN)
 
+    def words(a: Action, out: dict[str, Any]) -> dict[str, Any]:
+        """What an included action gives has the words of this app, and what is around it, the usual ones."""
+        return out | {"data": port._said.said(out["data"])} if a.included and out["ok"] else out
+
     def call(a: Action, args: dict[str, Any]) -> dict[str, Any]:
         # A page can do no more than the assistant of the same conversation. Otherwise a limit for `mcp` would be worth
         # nothing with a chat's program that offers the twins to the assistant.
@@ -243,7 +247,7 @@ def from_page(port: "Port[Any]", client: str, read_only: bool, clicks: Clicks, n
     if a is None:
         return None
     if not a.changes or CLICK not in args:
-        return call(a, args)
+        return words(a, call(a, args))
     args = dict(args)
     click = args.pop(CLICK)
     if not isinstance(click, str) or not 1 <= len(click) <= 64:
@@ -254,7 +258,7 @@ def from_page(port: "Port[Any]", client: str, read_only: bool, clicks: Clicks, n
             if _json.same(old, [name, args]):
                 return answer
             return failed(Fail("invalid_argument", f"That `{CLICK}` was for something else."))
-    out = call(a, args)
+    out = words(a, call(a, args))
     clicks.append((click, [name, args], out))
     return out
 
