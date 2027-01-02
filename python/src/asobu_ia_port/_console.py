@@ -24,9 +24,42 @@ LOOK = 0.05
 QUIET = 20
 """After a new request made the person lose an answer, the next ones wait this many seconds to show themselves. If not,
 an assistant that asks all the time would not let them answer."""
-WORDS = {"pending": "WAITING FOR YOU", "accepted": "accepted", "rejected": "refused"}
 OWN = ("yes", "no", "never", "allow", "undo", "quit")
-NOT_USED = "What is waiting has just changed, so that was not used. Read it and answer again."
+"""The commands. The first four take a number."""
+WORDS = {
+    **{w: w for w in OWN},
+    "number": "NUMBER",
+    "look": "Enter alone: look again.",
+    "connected": "Connected:",
+    "nobody": "nobody",
+    "no_name": "(no name)",
+    "pending": "WAITING FOR YOU",
+    "accepted": "accepted",
+    "rejected": "refused",
+    "asked_by": "asked by",
+    "reason": "it says:",
+    "not_asked": "never asked again:",
+    "undone": "Undone:",
+    "by": "by",
+    "secret": "Not undone, because it is secret:",
+    "new_request": "An assistant asks for something. If you were typing, that is still there.",
+    "not_used": "What is waiting has just changed, so that was not used. Read it and answer again.",
+    "answer_with": "Your answer:",
+    "not_done": "Not done yet. If the assistant does not go on by itself, go and tell it.",
+    # Failures, by their code. These already come with a text. Empty: that one.
+    "unknown_command": "",
+    "which_one": "",
+    "stale_request": "",
+    "too_soon": "",
+    "blocked": "",
+    "no_such_block": "",
+    "too_many_blocks": "",
+    "nothing_to_undo": "",
+    "changed_since": "",
+    "cannot_undo": "",
+    "busy": "",
+}
+"""What the console says, and what `words` can change."""
 
 
 def quoted(text: str) -> str:
@@ -39,12 +72,25 @@ class Console:
         desk: "Desk[Any]",
         show: Callable[[Any], Any] | None,
         commands: dict[str, Callable[["Desk[Any]", str], Any]],
+        words: dict[str, str],
         input: TextIO | None,
         output: TextIO | None,
     ):
-        for name in commands:
-            if name in OWN or not name or len(name.split()) != 1 or name != name.strip():
-                raise Fail("invalid_setup", f"`{name}` cannot be a command of yours.")
+        for w in words:
+            if w not in WORDS:
+                raise Fail("invalid_setup", f"`{w}` is not a word of the console. It has: {', '.join(WORDS)}.")
+        self.words = WORDS | words
+        self.own = {self.words[w]: w for w in OWN}
+        """The usual name of each command, by the one it has here."""
+        names = [*(self.words[w] for w in OWN), *commands]
+        for i, name in enumerate(names):
+            if not name or len(name.split()) != 1 or name != name.strip():
+                raise Fail("invalid_setup", f"`{name}` is not a good command.")
+            if name.casefold() in (n.casefold() for n in names[:i]):
+                raise Fail("invalid_setup", f"`{name}` would be two commands.")
+            # Somebody who knows the usual ones would say the opposite of what they mean.
+            if i < len(OWN) and name.casefold() in OWN and name.casefold() != OWN[i]:
+                raise Fail("invalid_setup", f"`{name}` is the usual name of another command, so `{OWN[i]}` cannot have it.")
         if input is None and output is None:
             if not all(s is not None and s.isatty() for s in (sys.stdin, sys.stdout)):
                 ai, mcp = desk._port._words
@@ -125,9 +171,10 @@ class Console:
                 # The end, or it was cut there: `yes 1` could be the start of `yes 12`.
                 return
             word, _, rest = line.strip().partition(" ")
-            if word == "quit":
+            own = self.own.get(word)
+            if own == "quit":
                 return
-            everything = word not in ("yes", "no")
+            everything = own not in ("yes", "no")
             if not word:
                 continue
             try:
@@ -135,7 +182,7 @@ class Console:
             except Fail as e:
                 if interrupted and e.code in ("not_used", "too_soon"):
                     self.quiet = time.monotonic() + QUIET
-                self.say(e.message)
+                self.say(self.words.get(e.code) or e.message)
             except OSError as e:
                 self.say(f"A file could not be used: {e.strerror or type(e).__name__}.")
 
@@ -157,7 +204,7 @@ class Console:
             if new and time.monotonic() >= self.quiet:
                 new, interrupted, before = False, True, self.waiting
                 print(file=self.out)
-                self.say("An assistant asks for something. If you were typing, that is still there.")
+                self.say(self.words["new_request"])
                 self._draw(False)
                 self.mixed = self.mixed or (bool(before) and before != self.waiting)
             try:
@@ -166,8 +213,9 @@ class Console:
                 pass
 
     def _help(self) -> str:
-        own = [f"{w} NUMBER" for w in OWN[:4]] + list(OWN[4:])
-        return " | ".join([*self.commands, *own]) + ". Enter alone: look again."
+        w = self.words
+        own = [f"{w[c]} {w['number']}" for c in OWN[:4]] + [w[c] for c in OWN[4:]]
+        return " | ".join([*self.commands, *own]) + f". {w['look']}"
 
     def _number(self, id: str) -> int:
         if id not in self.seen:
@@ -182,7 +230,7 @@ class Console:
                 self._around()
             self._requests(everything)
         except Fail as e:
-            self.say(e.message)
+            self.say(self.words.get(e.code) or e.message)
         except OSError as e:
             self.say(f"A file could not be used: {e.strerror or type(e).__name__}.")
         print("> ", end="", file=self.out, flush=True)
@@ -198,7 +246,7 @@ class Console:
                 self.say(str(line), "  ")
         for action in self.desk.blocked():
             id = self.blocks.setdefault(action, f"never {action}")
-            self.say(f"[{self._number(id)}] never asked again: {action}")
+            self.say(f"[{self._number(id)}] {self.words['not_asked']} {action}")
 
     def _requests(self, everything: bool) -> None:
         self.waiting, just, self.just = [], self.just, None
@@ -212,23 +260,27 @@ class Console:
         for r in found:
             if not everything and not matters(r):
                 continue
-            self.say(f"[{self._number(r.id)}] {WORDS[r.answer]}: {r.action}")
+            self.say(f"[{self._number(r.id)}] {self.words[r.answer]}: {r.action}")
             for line in r.text.split("\n"):
                 self.say(line, "    ")
             # The assistant's own words go last and quoted, so that they cannot pass for ours.
-            self.say("asked by " + ", ".join(quoted(n) for n in r.asked_by), "    ")
+            self.say(f"{self.words['asked_by']} " + ", ".join(quoted(n) for n in r.asked_by), "    ")
             if r.reason:
-                self.say(f"it says: {quoted(r.reason)}", "    ")
+                self.say(f"{self.words['reason']} {quoted(r.reason)}", "    ")
             if r.answer == "accepted":
-                self.say("Not done yet. If the assistant does not go on by itself, go and tell it.")
+                self.say(self.words["not_done"])
         if self.waiting:
-            self.say("Your answer: " + ("yes | no" if len(self.waiting) == 1 else "yes NUMBER | no NUMBER"))
+            number = "" if len(self.waiting) == 1 else f" {self.words['number']}"
+            self.say(f"{self.words['answer_with']} {self.words['yes']}{number} | {self.words['no']}{number}")
 
     def _obey(self, word: str, rest: str, at: float) -> None:
         desk = self.desk
         if word in self.commands:
             self.commands[word](desk, rest)
-        elif word in ("yes", "no"):
+            return
+        # From here on, by its usual name.
+        word = self.own.get(word, "")
+        if word in ("yes", "no"):
             id = self._which(rest, at)
             desk._answer(id, word == "yes", at)
             self.just = id
@@ -252,13 +304,13 @@ class Console:
     def _undo(self) -> None:
         # It may be one of an assistant that the person had not seen, so it says which.
         u, kept = self.desk._undo(None)
-        line = f"Undone: {u.action}" + ("" if u.person else f", by {quoted(u.by)}")
+        line = f"{self.words['undone']} {u.action}" + ("" if u.person else f", {self.words['by']} {quoted(u.by)}")
         names = [quoted(f) for f in u.fields if f and f not in kept]
         if names:
             line += ": " + ", ".join(names[:8] + ["..."] * (len(names) > 8))
         self.say(line)
         if kept:
-            self.say("Not undone, because it is secret: " + ", ".join(quoted(f) for f in kept))
+            self.say(f"{self.words['secret']} " + ", ".join(quoted(f) for f in kept))
 
     def _which(self, number: str, at: float) -> str:
         """The request that a yes or a no is for. Without a number, only the one that the person had in front."""
@@ -270,7 +322,7 @@ class Console:
             return now[0]
         if same and len(now) != 1:
             return self._id(number)
-        raise Fail("not_used", NOT_USED)
+        raise Fail("not_used", self.words["not_used"])
 
     def _id(self, number: str) -> str:
         if number.isascii() and number.isdigit() and 0 < int(number[:9]) <= len(self.seen):

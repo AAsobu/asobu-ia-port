@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from ._fail import Fail
+from ._fail import Fail, Said
 
 if TYPE_CHECKING:
     from ._port import Caller, Port
@@ -32,10 +32,10 @@ def follow(port: "Port[Any]", who: "Caller", args: dict[str, Any], write: Callab
     assert times is not None
 
     def tell(event: str, out: dict[str, Any]) -> None:
-        write({"ok": out["ok"], "event": event, "at": time.time()} | out)
+        write(port._said.answer({"ok": out["ok"], "event": event, "at": time.time()} | out, True))
 
     try:
-        end = time.monotonic() + _seconds(args, times.longest)
+        end = time.monotonic() + _seconds(args, times.longest, port._said["seconds"])
         # Refused from the start, it does not go on in case that changes.
         port._admit(who, port._included["status"])
     except Exception as e:
@@ -72,12 +72,12 @@ def follow(port: "Port[Any]", who: "Caller", args: dict[str, Any], write: Callab
         time.sleep(max(0, min(times.check, end - now)))
 
 
-def _seconds(args: dict[str, Any], longest: float) -> float:
+def _seconds(args: dict[str, Any], longest: float, seconds: str) -> float:
     longest = min(longest, 1e9)
     most = max(1, int(longest))
-    v = args.get("seconds", longest)
+    v = args.get(seconds, longest)
     if isinstance(v, str) and v.isascii() and v.isdigit() and len(v) < 10:
         v = int(v)
-    if set(args) - {"seconds"} or ("seconds" in args and (type(v) is not int or not 1 <= v <= most)):
-        raise Fail("invalid_argument", f"`follow` takes only `seconds`, from 1 to {most}.")
+    if set(args) - {seconds} or (seconds in args and (type(v) is not int or not 1 <= v <= most)):
+        raise Said("invalid_argument", f"`follow` takes only `seconds`, from 1 to {most}.")
     return v

@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from . import _json
-from ._fail import Fail
+from ._fail import Fail, Said
 from ._requests import Gate, Show
 from ._text import clip
 
@@ -150,7 +150,8 @@ class Action:
     outside: bool = False
     destructive: bool | None = None
     request: Callable[..., Any] | None = None
-    included: bool = False
+    included: str = ""
+    """The usual name of one of the port. `name` can be another."""
 
     @property
     def changes(self) -> bool:
@@ -180,9 +181,9 @@ class Action:
                 if wrong := p.wrong(out[p.name]):
                     raise Fail("invalid_argument", f"`{p.name}` has to be {wrong}.")
             elif p.kind == "revision" and p.required:
-                raise Fail("revision_needed", "Read first, and send the `revision` you got.")
+                raise Said("revision_needed", "Read first, and send the `revision` you got.")
             elif p.kind == "revision" and p.name in args:
-                raise Fail("invalid_argument", "`revision` is empty, and nothing was done. Send the one you last read.")
+                raise Said("invalid_argument", "`revision` is empty, and nothing was done. Send the one you last read.")
             elif p.required:
                 raise Fail("missing_argument", f"`{p.name}` is missing.")
         return out
@@ -224,9 +225,12 @@ class _Revision(Param):
         return text
 
 
-def for_the_port(needed: bool) -> list[Param]:
+def for_the_port(needed: bool, word: Callable[[str], str]) -> list[Param]:
     why = Arg(help="Why, in one sentence. The person reads it if they have to accept this.")
-    return [_Revision("revision", "", "revision", str, needed), Param("reason", "", "text", str, False, why)]
+    return [
+        _Revision(word("revision"), "", "revision", str, needed),
+        Param(word("reason"), "", "text", str, False, why),
+    ]
 
 
 def _signature(f: Callable[..., Any]) -> inspect.Signature:
@@ -289,7 +293,7 @@ def declare(
             )
         if not good_name(param.name) or param.name.startswith("-"):
             raise wrong(f"`{param.name}` is not a good name for an argument.")
-        if param.name in ("revision", "reason") or any(o.name == param.name for o in out.params):
+        if any(o.name == param.name for o in out.params):
             raise wrong(f"`{param.name}` is already used.")
         low, high = param.more.min, param.more.max
         if param.kind in ("flag", "choice") and (low is not None or high is not None):

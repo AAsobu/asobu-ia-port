@@ -246,6 +246,17 @@ It gives `"all"`, `"read"`, `"nothing"`, or a list with the names of some action
 
 `who.by` is the name that the assistant gave, or `(no name)`; to see how each one calls itself, let it do something and look at `by` in `desk.history()`. And **nobody checks it**: an assistant can call itself anything. This keeps things tidy, and it does not protect. So give the least to a name you do not know, and keep `ask` for what matters. `who.via` is `mcp`, `cli`, or `panel` for a page of your app in a chat, which can do only what both `panel` and `mcp` can.
 
+### Other words
+
+```python
+port = Port(..., words={"undo": "revert", "needs_person": "ask_user"})
+port.run(words={"yes": "si", "pending": "TE TOCA"})
+```
+
+The first ones are what an assistant sees of the port: the names of the included actions and their arguments, the keys of an answer and the codes. What your actions return stays as it is, and so does what each thing does. Where you name an included action, in `access` or in `can`, use its new name. To change `ai` and `mcp`, it is `start_words=("robot", "robot-mcp")`.
+
+The second ones are what the console says to the person, for another language. They are also an argument of `desk.console`. Two that would be the same, or a `yes` called like another command, stop the start with an error that says which.
+
 ### Data that is only in your window
 
 If nothing should be saved, use `Memory` in place of `Saved`, and call `serve` many times each second from where your window draws:

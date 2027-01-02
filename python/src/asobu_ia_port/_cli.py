@@ -17,6 +17,7 @@ MAX_INPUT = 1 << 20
 
 
 def serve(port: "Port[Any]", args: list[str], pipes: Pipes) -> bool:
+    action = ""
     try:
         who, action, values = _parse(port, args, pipes)
     except Fail as e:
@@ -26,10 +27,10 @@ def serve(port: "Port[Any]", args: list[str], pipes: Pipes) -> bool:
         )
         out = failed(Fail(e.code, f"{e.message} {usage}"))
     else:
-        if action == "follow" and port._follow is not None and action not in port._actions:
+        if action == port._said["follow"] and port._follow is not None and action not in port._actions:
             return _follow.follow(port, who, values, lambda line: pipes.write(_json.dumps(line)))
         out = port._answer(who, action, values)
-    pipes.write(_json.dumps(out))
+    pipes.write(_json.dumps(port._tell(action, out)))
     return out["ok"]
 
 
@@ -39,7 +40,7 @@ def _parse(port: "Port[Any]", args: list[str], pipes: Pipes) -> tuple[Caller, st
     except UnicodeEncodeError:
         stop("An argument is not UTF-8.")
     rest, name, read_only = iter(args), "", False
-    action = "help"
+    action = port._said["help"]
     for a in rest:
         if a == "--read-only":
             read_only = True
@@ -54,7 +55,7 @@ def _parse(port: "Port[Any]", args: list[str], pipes: Pipes) -> tuple[Caller, st
     left = list(rest)
     if left[:1] == ["--json"]:
         return who, action, _object(left[1:], pipes)
-    declared = port._actions.get(action) or port._included.get(action)
+    declared = port._find(action)
     known = {p.name: p for p in declared.params} if declared else {}
     out: dict[str, Any] = {}
     words = iter(left)

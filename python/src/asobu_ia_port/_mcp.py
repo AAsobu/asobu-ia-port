@@ -126,8 +126,8 @@ class Session:
         return out
 
     def _instructions(self) -> str:
-        return (
-            f"Controls {self.port.name} on this computer, under the limits its owner set. Call `status` first; `help` "
+        return f"Controls {self.port.name} on this computer, under the limits its owner set. " + self.port._said.text(
+            "Call `status` first; `help` "
             "has the guide. If something answers `needs_person`, tell the person what to accept and where: in the app's "
             "own window or console, not in the chat. Then do what that answer says."
         )
@@ -156,15 +156,15 @@ class Session:
         client = client or "(no name)"
         clicked = _panel.from_page(self.port, client, self.read_only, self.clicks, name, args)
         if clicked is not None:
-            return _told(clicked)
-        known = name in self.port._actions or name in self.port._included
+            return _told(clicked, clicked["ok"])
+        known = self.port._find(name) is not None
         asking = self.chat.call(able, name, args, p) if self.port._yes_in_chat and not self.read_only else None
         out = self.port._answer(Caller(client, "mcp", self.read_only, asking, pause=self._meanwhile), name, args)
         if asking is not None and (question := self.chat.ask(asking, name, args, out)) is not None:
             return question
         if not known:
             raise Wrong(-32602, out["error"]["message"])
-        return _told(out)
+        return _told(self.port._tell(name, out), out["ok"])
 
     def _meanwhile(self, seconds: float) -> bool:
         """Lets them go by, or less if a page asked for something: that may be what the assistant waits for."""
@@ -229,10 +229,10 @@ class Inbox:
         return self.held.popleft() if self.held else self.lines.get()
 
 
-def _told(out: dict[str, Any]) -> dict[str, Any]:
+def _told(out: dict[str, Any], good: bool) -> dict[str, Any]:
     """The answer of a tool."""
     text = {"type": "text", "text": _json.dumps(out, ascii=False)}
-    return {"content": [text], "structuredContent": out, "isError": not out["ok"]}
+    return {"content": [text], "structuredContent": out, "isError": not good}
 
 
 def _name(info: Any) -> str:

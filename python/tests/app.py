@@ -115,7 +115,7 @@ def make(folder: Path, setup: dict) -> Port[Notes]:
 
     port.person_only("print", "Prints them.")
     if panel:
-        port.panel("list", html="<p>", can=["add", "clear", "undo"])
+        port.panel("list", html="<p>", can=["add", "clear"])
     return port
 
 

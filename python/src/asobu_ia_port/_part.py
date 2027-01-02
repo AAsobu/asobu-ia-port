@@ -184,7 +184,7 @@ class Part:
         if a is None:
             raise ValueError("there is no such action.")
         again = name == shown
-        if not (a.kind in ("change", "ask") and (not a.included or name == "undo") or again and kind != "board"):
+        if not (a.kind in ("change", "ask") and a.included in ("", "undo") or again and kind != "board"):
             raise ValueError("it has to change something, or be the action that the panel shows.")
         params = {p.name: p for p in a.params if p.kind != "revision"}
 

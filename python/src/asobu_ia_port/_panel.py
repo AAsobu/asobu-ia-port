@@ -73,7 +73,7 @@ Clicks = deque[tuple[str, Any, dict[str, Any]]]
 
 
 def find(port: "Port[Any]", name: str) -> Action | None:
-    return port._actions.get(name) or port._included.get(name)
+    return port._find(name)
 
 
 def check(port: "Port[Any]", panels: list[Panel]) -> None:
@@ -93,7 +93,7 @@ def check(port: "Port[Any]", panels: list[Panel]) -> None:
                 raise ValueError(f"The panel of `{p.shown}`: {e}") from None
         for name in p.uses:
             a = find(port, name)
-            if a is None or a.kind == "person_only" or (name not in port._actions and name not in ("undo", "changes")):
+            if a is None or a.kind == "person_only" or (a.included and a.included not in ("undo", "changes")):
                 raise ValueError(f"The panel of `{p.shown}` cannot use `{name}`.")
             if len(TWIN + name) > 64:
                 raise ValueError(f"`{name}` is too long a name for a panel.")
@@ -180,7 +180,7 @@ def page(port: "Port[Any]", p: Panel, read_only: bool) -> str:
         "version": port.version,
         "shown": p.shown,
         "can": {a.name: a.changes for a in actions(port) if a.name in p.uses},
-        "revision": "revision",
+        "revision": port._said["revision"],
         "readOnly": read_only,
         "asks": asks(port, read_only),
         "chat": port._yes_in_chat and not port._state.in_memory,

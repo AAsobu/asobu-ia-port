@@ -208,7 +208,7 @@ class Desk(Generic[T]):
     def block(self, action: str) -> None:
         """The person says no to everything that this action asks, until this window closes: they are not asked again.
         For a button next to a request: `desk.block(request.action)`."""
-        a = self._port._actions.get(action) or self._port._included.get(action)
+        a = self._port._find(action)
         if a is None or not a.changes:
             raise Fail("unknown_action", f"No action that can ask is called `{visible(action)}`.")
         with self._port._files.lock():
@@ -264,6 +264,7 @@ class Desk(Generic[T]):
         *,
         show: Callable[[T], Any] | None = None,
         commands: Mapping[str, Callable[["Desk[T]", str], Any]] | None = None,
+        words: Mapping[str, str] | None = None,
         input: TextIO | None = None,
         output: TextIO | None = None,
     ) -> None:
@@ -271,14 +272,15 @@ class Desk(Generic[T]):
         do. `yes` and `no` answer it.
 
         `show` gives what to print of your data: a text, or a list of lines. `commands` are yours, by their name: each
-        one gets this desk and what was typed after it.
+        one gets this desk and what was typed after it. `words` says it in another way, or in another language:
+        `{"yes": "si", "pending": "TE TOCA"}`. A wrong one is told with the list of them.
 
         It fails with `no_person` if it is not a terminal, because a program that sends text is not the person. With
         your own `input` and `output` that is not checked: there you say that it is the person.
         """
         from ._console import Console
 
-        Console(self, show, dict(commands or {}), input, output).run()
+        Console(self, show, dict(commands or {}), dict(words or {}), input, output).run()
 
 
 def _person(what: str) -> Job:

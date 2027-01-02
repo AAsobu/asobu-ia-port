@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import _json
-from ._fail import Fail
+from ._fail import Fail, Said
 from ._files import Files, Lock, _insist, _is_id, _try_lock, random_id, read, write_whole
 from ._text import clip
 
@@ -48,7 +48,7 @@ def _cut() -> Fail:
 
 
 def _running(id: str) -> Fail:
-    return Fail(
+    return Said(
         "still_running",
         "It started and it has not finished. Do not call it again: ask for its answer later with `result` and the id "
         f"{id}.",
@@ -377,7 +377,7 @@ def relay(port: "Port[Any]", who: "Caller", a: "Action", args: dict[str, Any]) -
     try:
         v = _post(port, who, "call", a.name, args)
     except Fail as e:
-        if e.code == "window_closed" and a.included and a.name == "status":
+        if e.code == "window_closed" and a.included == "status":
             return closed_status(port), None, None
         raise
     return _open(v)
@@ -387,7 +387,7 @@ def look(port: "Port[Any]", who: "Caller") -> tuple[dict[str, Any], str | None, 
     """What `status` says, for `wait` and `follow`: the data, the revision, the mark, what was answered to this assistant
     and whether something of it waits. The mark is None if the window is closed."""
     try:
-        v = _post(port, who, "look", "status", {})
+        v = _post(port, who, "look", port._said["status"], {})
         # A window that has just opened can answer what was for the one before.
         data, revision, _ = _open(v)
     except Fail as e:
@@ -482,7 +482,7 @@ def _answer(port: "Port[Any]", box: Box, id: str, window: str) -> dict[str, Any]
                     "person.",
                 )
             if now - start >= port._window_answers + port._call_lasts:
-                raise Fail(
+                raise Said(
                     "not_known",
                     "Another program has the file of this call open, so it is not known whether it will be done. Look "
                     f"before repeating it, or ask for its answer later with `result` and the id {id}.",
@@ -532,7 +532,7 @@ def result(port: "Port[Any]", id: str) -> tuple[Any, str | None, str | None]:
         known = False
     if not known or (window is not None and not isinstance(of, str)):
         # The call or the window cannot be read, so nothing is said about what was done.
-        raise Fail(
+        raise Said(
             "not_known",
             "It started, and it is not known now whether it has finished. Do not call it again: ask later with `result` "
             f"and the id {id}.",

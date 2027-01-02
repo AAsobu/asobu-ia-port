@@ -15,3 +15,7 @@ class Fail(Exception):
 
     def __str__(self) -> str:
         return f"{self.code}: {self.message}"
+
+
+class Said(Fail):
+    """Of the port itself: what its message has between backticks are words that the app can change."""
