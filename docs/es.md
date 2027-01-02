@@ -2,7 +2,7 @@
 
 [English](../README.md) · [简体中文](zh.md)
 
-Permite que la IA de una persona use tu app, con reglas que tu app hace cumplir. Esta es la versión en Rust, la primera.
+Permite que la IA de una persona use tu app, con reglas que tu app hace cumplir. Esta es la versión en Rust, la primera. También hay [una para Python](python-es.md).
 
 Tú dices qué puede hacer la IA. El puerto añade una línea de comandos y un servidor MCP local, y se encarga de:
 

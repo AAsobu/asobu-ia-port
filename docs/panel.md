@@ -8,6 +8,8 @@ Some chats can show a small page of your app, such as a list to tick or an edito
 
 The example [`sales`](../examples/sales.rs), made only of parts. The data is invented.
 
+The code on this page is in Rust. In Python the panel is the same and is written in another way: [A panel in the chat](../python/README.md#a-panel-in-the-chat).
+
 ## With parts, without HTML
 
 It needs version 1.1 of this library, or a later one: `cargo add asobu-ia-port@1.1`. The panel is one more thing that you say of your `Port`, after the actions and before `.build()`. This is a whole `src/main.rs`, a Notes with fewer actions than [the one of the first page](../README.md#your-app-in-15-minutes):

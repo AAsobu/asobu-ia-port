@@ -10,6 +10,8 @@ El ejemplo [`sales`](../examples/sales.rs), hecho solo con partes. Los datos son
 
 Si algo no coincide, vale [la versión en inglés](panel.md).
 
+El código de esta página está en Rust. En Python el panel es el mismo y se escribe de otra manera: [un panel en el chat](python-es.md#un-panel-en-el-chat).
+
 ## Con partes, sin HTML
 
 Necesita la versión 1.1 de esta biblioteca, o una posterior: `cargo add asobu-ia-port@1.1`. El panel también se declara en tu `Port`, después de las acciones y antes de `.build()`. Esto es un `src/main.rs` completo, una app Notes con menos acciones que [la de la primera página](es.md#tu-app-en-15-minutos):
