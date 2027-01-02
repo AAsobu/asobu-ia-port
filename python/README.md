@@ -180,7 +180,7 @@ It needs MCP 2026-07-28 and a program that can show forms. With another one the 
 
 Some chats can show a small page of your app, to tick or move things in it. It is experimental, and it may change in a later version.
 
-Panels came in version X.Y.Z. If yours is older, close what is using your app and run `.venv\Scripts\python -m pip install -U asobu-ia-port`.
+Panels came in version 0.2.0. If yours is older, close what is using your app and run `.venv\Scripts\python -m pip install -U asobu-ia-port`.
 
 In the app above, add `Part` to what you import, change the `list` action for this one, and put the panel after all the actions, before `if __name__`:
 

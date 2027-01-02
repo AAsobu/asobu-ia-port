@@ -152,7 +152,7 @@ def tick():
 
 Algunos chats pueden mostrar una página pequeña de tu app, para marcar o mover cosas en ella. Es experimental, y puede cambiar en una versión posterior.
 
-Los paneles llegaron en la versión X.Y.Z. Si la tuya es anterior, cierra lo que esté usando tu app y ejecuta `.venv\Scripts\python -m pip install -U asobu-ia-port`.
+Los paneles llegaron en la versión 0.2.0. Si la tuya es anterior, cierra lo que esté usando tu app y ejecuta `.venv\Scripts\python -m pip install -U asobu-ia-port`.
 
 En la app de arriba, añade `Part` a lo que importas, cambia la acción `list` por esta y pon el panel después de todas las acciones, antes de `if __name__`:
 

@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "asobu-ia-port"
-version = "0.1.0"
+version = "0.2.0"
 description = "Let a person's AI assistant use your desktop app, under rules your app enforces."
 readme = "README.md"
 requires-python = ">=3.11"

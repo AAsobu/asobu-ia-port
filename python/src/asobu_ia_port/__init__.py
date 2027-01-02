@@ -10,7 +10,7 @@ from ._requests import Request, Show
 from ._state import Memory, Saved, State, Status, data_folder
 from ._text import visible
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = [
     "Activity",
     "Arg",

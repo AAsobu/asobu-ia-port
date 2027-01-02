@@ -152,7 +152,7 @@ def tick():
 
 有些聊天程序可以显示你应用的一个小页面，用户可以在其中勾选或移动内容。这是实验性功能，在以后的版本中可能改变。
 
-面板从 X.Y.Z 版开始提供。如果你安装的是更早的版本，请先关闭正在使用你的应用的程序，再运行 `.venv\Scripts\python -m pip install -U asobu-ia-port`。
+面板从 0.2.0 版开始提供。如果你安装的是更早的版本，请先关闭正在使用你的应用的程序，再运行 `.venv\Scripts\python -m pip install -U asobu-ia-port`。
 
 在上面的应用中，请在导入的名称里加上 `Part`，把 `list` 操作换成下面的写法，并把面板写在所有操作之后、`if __name__` 之前：
 
