@@ -1,7 +1,7 @@
 """Lets AI assistants use your desktop app, within the limits that its owner sets. The guide is in the README."""
 
 from ._action import Arg, Call
-from ._desk import Change, Desk, HistoryEntry
+from ._desk import Activity, Change, Connection, Desk, HistoryEntry
 from ._fail import Fail
 from ._follow import Follow
 from ._port import Caller, Port
@@ -12,10 +12,12 @@ from ._text import visible
 
 __version__ = "0.1.0"
 __all__ = [
+    "Activity",
     "Arg",
     "Call",
     "Caller",
     "Change",
+    "Connection",
     "Desk",
     "Fail",
     "Follow",

@@ -107,8 +107,10 @@ class Console:
         self.desk, self.show, self.commands, self.input, self.out = desk, show, commands, input, output
         self.seen: list[str] = []
         """The ids shown. The number of each one is its place, from 1, for as long as this runs."""
-        self.blocks: dict[str, str] = {}
-        """The id that a blocked action has here."""
+        self.blocks: dict[tuple[str, str | None], str] = {}
+        """The id that a blocked action, or one topic of it, has here."""
+        self.connected: list[str] = []
+        """As they were shown last."""
         self.waiting: list[str] = []
         """The ids that are waiting, as they are on the screen."""
         self.just: str | None = None
@@ -244,9 +246,15 @@ class Console:
             for line in lines.splitlines() if isinstance(lines, str) else lines or ():
                 # Apart from the margin, where the lines of the console are: an assistant may have written this.
                 self.say(str(line), "  ")
-        for action in self.desk.blocked():
-            id = self.blocks.setdefault(action, f"never {action}")
-            self.say(f"[{self._number(id)}] {self.words['not_asked']} {action}")
+        now = sorted(quoted(c.name) if c.name else self.words["no_name"] for c in self.desk.connections())
+        if now != self.connected:
+            for name in now or [self.words["nobody"]]:
+                self.say(f"{self.words['connected']} {name}")
+            self.connected = now
+        for action, topic in [*((a, None) for a in self.desk.blocked()), *self.desk.blocked_topics()]:
+            id = self.blocks.setdefault((action, topic), f"never {json.dumps([action, topic])}")
+            about = "" if topic is None else f" ({topic})"
+            self.say(f"[{self._number(id)}] {self.words['not_asked']} {action}{about}")
 
     def _requests(self, everything: bool) -> None:
         self.waiting, just, self.just = [], self.just, None
@@ -292,10 +300,10 @@ class Console:
             desk.block(r.action)
         elif word == "allow":
             id = self._id(rest)
-            action = next((a for a, x in self.blocks.items() if x == id), None)
-            if action is None:
+            found = next((b for b, x in self.blocks.items() if x == id), None)
+            if found is None:
                 raise Fail("no_such_block", "That one is not blocked.")
-            desk.unblock(action)
+            desk.unblock(*found)
         elif word == "undo" and not rest:
             self._undo()
         else:

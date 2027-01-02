@@ -285,10 +285,10 @@ class Files:
             self._put_aside(f"{name}.json", data)
             return None
 
-    def _save(self, name: str, found: list[Any]) -> None:
+    def _save(self, name: str, found: list[Any], sure: bool = True) -> None:
         data = _json.dumps(found).encode()
         if self._lists is None:
-            write_whole(self.folder / f"{name}.json", data)
+            write_whole(self.folder / f"{name}.json", data, sure=sure)
         else:
             self._lists[name], self._saves = data, self._saves + 1
 
@@ -367,6 +367,67 @@ class Files:
                     out.append(entry)
         return out[-most:] if most > 0 else []
 
+    # ---- who is there, and what they called: only to show it
+
+    def activity(self) -> list[dict[str, Any]]:
+        kinds = {"at": (int, float), "by": str, "via": str, "action": str, "error": (str, type(None)), "times": int}
+        return self._list("activity", lambda v: _with(kinds, v)) or []
+
+    def log_activity(self, new: dict[str, Any], keep: int) -> None:
+        """Repeating the same call only counts it, so that one that asks all the time does not push out the rest."""
+        if keep <= 0:
+            return
+        with self._wait_lock("activity.lock", 1 if self._lists is None else 0.05):
+            found = self.activity()
+            if found and all(found[-1][k] == new[k] for k in ("by", "via", "action", "error")):
+                found[-1] |= {"at": new["at"], "times": found[-1]["times"] + 1}
+            else:
+                found.append(new | {"times": 1})
+            self._save("activity", found[-keep:], sure=False)
+
+    def connect(self, read_only: bool) -> "Presence":
+        # An app without a window never looks at them, and what cut programs left would stay there.
+        self.connections()
+        return Presence(self, read_only)
+
+    def connections(self) -> list[dict[str, Any]]:
+        """Who is connected now, oldest first. What was left by programs that were cut is cleaned up: only names of our
+        own, one by one."""
+        out, folder = [], self.folder / "connections"
+        try:
+            names = sorted(os.listdir(folder))
+        except FileNotFoundError:
+            return []
+        for name in names:
+            id, _, end = name.partition(".")
+            path, data = folder / name, folder / f"{id}.json"
+            if not _is_id(id) or end not in ("json", "lock", "json.tmp"):
+                continue
+            with contextlib.suppress(OSError):
+                if end != "json" and (data.exists() or time.time() - path.stat().st_mtime < 60):
+                    # Of one that is starting, or it goes with its data.
+                    continue
+                # The data is written after taking the lock, so data without a held lock is a leftover.
+                if not self._is_held(folder / f"{id}.lock"):
+                    for old in (path, folder / f"{id}.lock"):
+                        with contextlib.suppress(FileNotFoundError):
+                            os.remove(old)
+                elif end == "json":
+                    with contextlib.suppress(ValueError):
+                        kinds = {"name": str, "read_only": bool, "since": (int, float)}
+                        out.append(_with(kinds, _json.loads(read(path) or b"")))
+        return sorted(out, key=lambda c: (c["since"], c["name"]))
+
+    def _is_held(self, path: Path) -> bool:
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except FileNotFoundError:
+            return False
+        try:
+            return not _try_lock(fd, True)
+        finally:
+            os.close(fd)
+
     # ---- to know that something changed
 
     def touch(self) -> None:
@@ -381,10 +442,47 @@ class Files:
 
     def stamps(self) -> list[tuple[int, int] | None]:
         out: list[tuple[int, int] | None] = [(0, self._saves)]
-        for name in ("last_change", "requests.json", "undo.json", "history.jsonl"):
+        for name in ("last_change", "requests.json", "undo.json", "history.jsonl", "activity.json", "connections"):
             try:
                 s = os.stat(self.folder / name)
                 out.append((s.st_mtime_ns, s.st_size))
             except OSError:
                 out.append(None)
         return out
+
+
+class Presence:
+    """One live connection. It ends when it is closed, or the program is cut."""
+
+    def __init__(self, files: Files, read_only: bool):
+        (files.folder / "connections").mkdir(mode=0o700, exist_ok=True)
+        self._path = files.folder / "connections" / f"{random_id()}.json"
+        self._lock = files._wait_lock(f"connections/{self._path.stem}.lock", 1)
+        self._about = {"name": "", "read_only": read_only, "since": time.time()}
+        self._write()
+
+    def _write(self) -> None:
+        write_whole(self._path, _json.dumps(self._about).encode(), sure=False)
+
+    def named(self, name: str) -> None:
+        if name and name != self._about["name"]:
+            self._about["name"] = name
+            # Being on the list is only to show it.
+            with contextlib.suppress(OSError):
+                self._write()
+
+    def close(self) -> None:
+        self._lock.close()
+        for path in (self._path, self._path.with_suffix(".lock")):
+            with contextlib.suppress(OSError):
+                os.remove(path)
+
+
+def _with(kinds: dict[str, Any], v: Any) -> dict[str, Any]:
+    """Only these, of these types. What somebody else wrote there is made safe to show."""
+    from ._text import visible
+
+    out = {k: v.get(k) for k in kinds} if isinstance(v, dict) else {}
+    if not out or not all(isinstance(out[k], kind) for k, kind in kinds.items()):
+        raise ValueError("not what it should be")
+    return {k: visible(x) if isinstance(x, str) else x for k, x in out.items()}

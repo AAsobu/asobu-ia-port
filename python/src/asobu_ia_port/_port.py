@@ -140,6 +140,7 @@ class Port(Generic[T]):
     - `start_words`: the first argument with which an assistant starts your program.
     - `words`: other words for what assistants see of the port, `{"undo": "revert", "needs_person": "ask_user"}`: the names
       of the included actions and of their arguments, the keys of an answer and the codes. What they do stays the same.
+    - `activity`: how many calls `desk.activity()` has. They are without arguments nor values. 0: none are kept.
     """
 
     def __init__(
@@ -169,6 +170,7 @@ class Port(Generic[T]):
         secrets_in_calls: bool = False,
         start_words: tuple[str, str] = ("ai", "mcp"),
         words: Mapping[str, str] | None = None,
+        activity: int = 20,
     ):
         where = folder if folder is not None else state.folder
         if where is None:
@@ -185,7 +187,7 @@ class Port(Generic[T]):
         self._unwatched, self._follow, self._access = list(unwatched), follow, access
         self._read_only, self._needed, self._keep = read_only, revision_needed, max(0, undo)
         self._max_requests, self._lasts, self._yes_after = max_requests, permission_lasts, yes_after
-        self._yes_in_chat, self._words = yes_in_chat, start_words
+        self._yes_in_chat, self._words, self._activity = yes_in_chat, start_words, activity
         self._window_answers, self._call_lasts, self._secrets_in_calls = window_answers, call_lasts, secrets_in_calls
         self._window: Desk[T] | None = None
         """The window, if it is in this program and the data is in its memory."""
@@ -446,6 +448,21 @@ class Port(Generic[T]):
 
     def _answer(self, who: Caller, action: str, args: dict[str, Any]) -> dict[str, Any]:
         """With the usual keys and codes."""
+        out = self._call(who, action, args)
+        a = self._find(action)
+        # What goes to the window is noted there.
+        if a is None or not self._away:
+            self._note(who, a, out)
+        return out
+
+    def _note(self, who: Caller, a: Action | None, out: dict[str, Any]) -> None:
+        name, error = "(unknown)" if a is None else a.name, None if out["ok"] else out["error"]["code"]
+        new = {"at": time.time(), "by": who.by, "via": who.via, "action": name, "error": error}
+        # Only to show it: the action already happened or not.
+        with contextlib.suppress(OSError, Fail):
+            self._files.log_activity(new, self._activity)
+
+    def _call(self, who: Caller, action: str, args: dict[str, Any]) -> dict[str, Any]:
         try:
             data, revision, warning = self._dispatch(who, action, args)
         except Exception as e:
@@ -894,7 +911,7 @@ class Port(Generic[T]):
                 ]
                 says = [line for f in fields for line in _diff.back(f)]
                 says += [f"{f.shown} stays as it is: it is secret, and its old value was not kept" for f in hidden]
-                gate.request(Show(f"Undo `{u.action}`", [{"change": u.id}, *shown]), says)
+                gate.request(Show(f"Undo `{u.action}`", [{"change": u.id}, *shown], topic=u.action), says)
             job.undoing = u
             return [f.name for f in hidden], data
 

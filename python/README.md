@@ -152,6 +152,8 @@ def tick():
 - **Accepting runs nothing**: the assistant has to call again. Requests and permissions end when the window closes, so keep it open.
 - A yes counts only after 0.8 seconds on the screen, so that a second click cannot accept something unread. `desk.can_accept(r.id)` says when.
 - `r.reason` and `r.asked_by` are the assistant's own words. Show them in quotes.
+- **To refuse only one topic**, such as one profile and not the rest, say what each request is about, `Show(..., topic=profile.name)`, and give the person a button with `desk.block(r.action, r.topic)`. Take the topic from your data and not from what the assistant wrote: written in another way, it would be another topic. `desk.blocked()` and `desk.blocked_topics()` say what is blocked, and `desk.unblock` takes it back.
+- `desk.connections()` says who is connected by MCP now, and `desk.activity()` the last 20 calls, without arguments nor values. The names are those that they gave: nobody checked them. `Port(..., activity=0)` keeps none.
 - `desk.undo()`, `desk.changes()` and `desk.history()` are for the person too. What cannot be done raises `Fail`: show its `message`. `desk.read()` does too, if the file is damaged.
 
 If your app already has its own start, call `port.run_from_args()` before opening anything, and then `with port.desk() as desk:`.

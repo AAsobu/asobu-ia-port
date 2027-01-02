@@ -1,14 +1,18 @@
 """The local MCP server: reads JSON-RPC messages and writes their answers. It speaks the revision of 2026-07-28, and
 also the older ones, which start with a greeting. It only carries calls: the rules are in `_port.py`."""
 
+import contextlib
 import dataclasses
 import queue
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from . import _chat, _json, _panel
+from ._fail import Fail
+from ._files import Presence
 from ._io import Pipes
 from ._port import Caller
 from ._text import clip
@@ -40,6 +44,8 @@ class Session:
         self.clicks: _panel.Clicks = deque(maxlen=_panel.CLICKS)
         self.inbox: Inbox | None = None
         """Only where clicks can be answered while the assistant waits."""
+        self.presence: Presence | None = None
+        """Its place on the list of who is connected, if it has one."""
 
     def handle(self, message: str | bytes) -> str | None:
         """Answers one message, with one line of ASCII. None if it takes no answer."""
@@ -80,6 +86,7 @@ class Session:
         about = {"name": self.port.name, "version": self.port.version}
         if method == "initialize":
             self.greeted, self.name = True, _name(p.get("clientInfo"))
+            self._present(self.name)
             asked = p.get("protocolVersion")
             return {
                 "protocolVersion": asked if asked in LEGACY else LEGACY[0],
@@ -97,6 +104,7 @@ class Session:
             if version != MODERN:
                 raise Wrong(-32022, "Unsupported protocol version.", {"supported": [MODERN], "requested": version})
             name = _name(meta.get(META + "clientInfo"))
+            self._present(name)
         if not self.greeted and not modern or modern and not isinstance(meta.get(META + "clientCapabilities"), dict):
             raise Wrong(-32602, f"`_meta` has to carry `{META}protocolVersion` and `{META}clientCapabilities`.")
         out: dict[str, Any]
@@ -124,6 +132,10 @@ class Session:
             if method != "tools/call":
                 out |= {"ttlMs": 60_000, "cacheScope": "private"}
         return out
+
+    def _present(self, name: str) -> None:
+        if self.presence is not None:
+            self.presence.named(name)
 
     def _instructions(self) -> str:
         return f"Controls {self.port.name} on this computer, under the limits its owner set. " + self.port._said.text(
@@ -255,6 +267,18 @@ def serve(port: "Port[Any]", args: list[str], pipes: Pipes) -> bool:
         session.inbox = inbox = Inbox(pipes)
         threading.Thread(target=inbox.read, daemon=True).start()
         read = inbox.next
+    # Being on the list is only to show it.
+    with contextlib.suppress(OSError, Fail):
+        session.presence = port._files.connect(session.read_only)
+    try:
+        _talk(session, read, pipes)
+    finally:
+        if session.presence is not None:
+            session.presence.close()
+    return True
+
+
+def _talk(session: Session, read: Callable[[], Line], pipes: Pipes) -> None:
     while (line := read()) is not None:
         if isinstance(line, OSError):
             raise line
@@ -264,7 +288,6 @@ def serve(port: "Port[Any]", args: list[str], pipes: Pipes) -> bool:
             answer = session.handle(line) if line.strip() else None
         if answer is not None:
             pipes.write(answer)
-    return True
 
 
 def _next(pipes: Pipes) -> Line:

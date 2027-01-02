@@ -52,6 +52,33 @@ class HistoryEntry:
     """Where they said it: `app` or `chat`."""
 
 
+@dataclasses.dataclass(frozen=True)
+class Connection:
+    """An assistant that is connected now."""
+
+    name: str
+    """The last one it gave, or nothing. Nobody checked it."""
+    read_only: bool
+    since: float
+    """In seconds since 1970 (UTC)."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Activity:
+    """Something that an assistant called. It never has arguments nor values."""
+
+    at: float
+    """The last time, in seconds since 1970 (UTC)."""
+    by: str
+    """The name it gave. Nobody checked it."""
+    via: str
+    action: str
+    error: str | None
+    """The code, if it failed."""
+    times: int
+    """In a row."""
+
+
 class Desk(Generic[T]):
     """The person's side: keep it while your window is open. Closing it, or the program being cut, ends every request
     and permission.
@@ -205,25 +232,41 @@ class Desk(Generic[T]):
                 # Also for what was pressed while this waited for the lock.
                 self._since = time.monotonic()
 
-    def block(self, action: str) -> None:
-        """The person says no to everything that this action asks, until this window closes: they are not asked again.
-        For a button next to a request: `desk.block(request.action)`."""
+    def block(self, action: str, topic: str | None = None) -> None:
+        """The person says no to everything that this action asks, or only about one topic, until this window closes: they
+        are not asked again. For a button next to a request: `desk.block(request.action)`, or
+        `desk.block(request.action, request.topic)` for one that is only about that."""
         a = self._port._find(action)
         if a is None or not a.changes:
             raise Fail("unknown_action", f"No action that can ask is called `{visible(action)}`.")
         with self._port._files.lock():
-            _requests.block(self._port._files, self._port._lasts, action)
+            _requests.block(self._port._files, self._port._lasts, action, None if topic is None else visible(topic))
             self._since = time.monotonic()
 
     def blocked(self) -> list[str]:
-        """The actions that are blocked. Show them, so that the person can take it back."""
-        return _requests.blocks(self._port._files, self._port._lasts)
+        """The actions that are blocked whole. Show them, so that the person can take it back."""
+        return [a for a, topic in _requests.blocks(self._port._files, self._port._lasts) if topic is None]
 
-    def unblock(self, action: str) -> None:
+    def blocked_topics(self) -> list[tuple[str, str]]:
+        """The same for only one topic: the action and the topic of each one."""
+        return [(a, topic) for a, topic in _requests.blocks(self._port._files, self._port._lasts) if topic is not None]
+
+    def unblock(self, action: str, topic: str | None = None) -> None:
         """The assistants can ask again. It never becomes a yes."""
         with self._port._files.lock():
-            _requests.unblock(self._port._files, self._port._lasts, action)
+            _requests.unblock(self._port._files, self._port._lasts, action, None if topic is None else visible(topic))
             self._since = time.monotonic()
+
+    # ---- who is there
+
+    def connections(self) -> list[Connection]:
+        """The assistants that are connected now, by MCP. One that calls from the command line is not: see `activity`. An
+        assistant that is cut is not noticed by `changed`, so look at them every few seconds."""
+        return [Connection(**c) for c in self._port._files.connections()]
+
+    def activity(self) -> list[Activity]:
+        """The last things that assistants called, oldest first. How many, `Port(activity=...)` says."""
+        return [Activity(**a) for a in self._port._files.activity()]
 
     # ---- undo and history
 

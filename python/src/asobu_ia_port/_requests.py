@@ -43,6 +43,10 @@ class Show:
     details: Any = None
     only_in_app: bool = False
     """Never ask this in the chat, only in the app's own window or console. It only matters with `yes_in_chat`."""
+    topic: str | None = None
+    """What it is about, such as the name of a profile, so that the person can say no to all of it with `desk.block`. Take
+    it from your data, after checking the arguments: with a text that the assistant can write in more than one way, it
+    could get around the no."""
 
 
 @dataclasses.dataclass
@@ -74,6 +78,8 @@ class Request:
     _blocked_by: str | None = dataclasses.field(default=None, repr=False)
     """The no to everything that said no to this one. If it is its own `id`, this is that no and not a request: it
     is kept as a no, so that whatever reads it finds a no."""
+    topic: str | None = None
+    """What it is about, if the app said so. It is safe to print."""
 
     @property
     def asked_by(self) -> list[str]:
@@ -102,6 +108,10 @@ class Request:
 
     def _is_block(self) -> bool:
         return self._blocked_by == self.id
+
+    def _blocks(self, action: str, topic: str | None) -> bool:
+        """Whether this is a no to everything like that."""
+        return self._is_block() and self.action == action and self.topic in (None, topic)
 
     def _is_by(self, by: str, via: str) -> bool:
         return (self.by, self._via) == (by, via) or [by, via] in self._also
@@ -141,36 +151,36 @@ def answer(files: Files, lasts: float, id: str, yes: bool) -> None:
     r = next((r for r in found if r.id == id and not r._is_block()), None)
     if r is None:
         raise Fail("stale_request", "That request is not there any more.")
-    if yes and any(b._is_block() and b.action == r.action for b in found):
+    if yes and any(b._blocks(r.action, r.topic) for b in found):
         raise Fail("blocked", "You said that you do not want to be asked about this. Remove that first.")
     r.answer, r._answered_at, r._blocked_by = "accepted" if yes else "rejected", time.time(), None
     files.save_requests(found)
 
 
-def blocks(files: Files, lasts: float) -> list[str]:
-    return [r.action for r in everything(files, lasts) if r._is_block()]
+def blocks(files: Files, lasts: float) -> list[tuple[str, str | None]]:
+    return [(r.action, r.topic) for r in everything(files, lasts) if r._is_block()]
 
 
-def block(files: Files, lasts: float, action: str) -> None:
-    """A no to all that this action asks. Called with the lock held."""
+def block(files: Files, lasts: float, action: str, topic: str | None) -> None:
+    """A no to all that this action asks, or only about one topic. Called with the lock held."""
     found, now, id = tidy(files, lasts), time.time(), random_id()
     blocks = [r for r in found if r._is_block()]
-    if any(r.action == action for r in blocks):
+    if any((r.action, r.topic) == (action, topic) for r in blocks):
         return
     if len(blocks) >= BLOCKS_MAX:
         raise Fail("too_many_blocks", "Too many things are blocked already. Remove one first.")
     for r in found:
-        if r.action == action and r.answer != "rejected":
+        if r.action == action and topic in (None, r.topic) and r.answer != "rejected":
             r.answer, r._answered_at, r._blocked_by = "rejected", now, id
     text = "The person does not want to be asked about this."
-    found.append(Request(id, action, text, None, {}, "", "", "rejected", now, "", "", now, [], None, id))
+    found.append(Request(id, action, text, None, {}, "", "", "rejected", now, "", "", now, [], None, id, topic))
     files.save_requests(found)
 
 
-def unblock(files: Files, lasts: float, action: str) -> None:
+def unblock(files: Files, lasts: float, action: str, topic: str | None) -> None:
     """It can be asked again. It gives no yes. Called with the lock held."""
     found = tidy(files, lasts)
-    ids = [r.id for r in found if r._is_block() and r.action == action]
+    ids = [r.id for r in found if r._is_block() and (r.action, r.topic) == (action, topic)]
     if not ids:
         raise Fail("no_such_block", "That is not blocked any more.")
     files.save_requests([r for r in found if r._blocked_by not in ids])
@@ -218,6 +228,9 @@ class Gate:
             raise Fail("invalid_setup", "Ask before the action ends, and not from another thread.")
         if not isinstance(show.summary, str):
             raise Fail("invalid_setup", "What the person sees has to start with a text.")
+        if show.topic is not None and not isinstance(show.topic, str):
+            raise Fail("invalid_setup", "What it is about, `topic`, has to be a text.")
+        topic = None if show.topic is None else visible(show.topic)
         if self.at_once and self.allowed:
             # The first yes is already spent, so a second question could never be answered in time.
             raise Fail("invalid_setup", "An action outside the state can ask only once. Put everything in one.")
@@ -232,7 +245,7 @@ class Gate:
         details = _json.to_json(show.details)
         new = Request(
             random_id(), self.action, show.summary, details, self.shown, clip(self.reason, 200), self.by, "pending",
-            time.time(), self.via, "", _says=says,
+            time.time(), self.via, "", _says=says, topic=topic,
         )  # fmt: skip
         if in_chat:
             assert self.chat is not None
@@ -242,10 +255,10 @@ class Gate:
         new._mark = mark = _json.mark(self.files.key, [self.action, self.args, show.summary, details])
         found = tidy(self.files, self.lasts)
         # Before any yes: this no is the last word.
-        if any(r._is_block() and r.action == self.action for r in found):
+        if any(r._blocks(self.action, topic) for r in found):
             raise Fail("rejected_by_person", NOT_TAKEN)
         for r in found:
-            if r._is_block() or r._mark != mark or r.action != self.action or r.summary != show.summary:
+            if r._is_block() or r._mark != mark or r.action != self.action or r.summary != show.summary or r.topic != topic:
                 continue
             if not _json.same([r.details, r.args], [details, self.shown]):
                 continue
