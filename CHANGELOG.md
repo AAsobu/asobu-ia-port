@@ -1,8 +1,8 @@
 # Changes
 
-## Not published yet
+## 1.1.1 - 2027-01-02
 
-- When the chat answers in place of your app, for example because it did not let a click through, the panel says so and what the person can do. `chat_answered` in `words` says it in another language, and a page of your own has `from` and `says` in `problem`.
+- When the chat answers in place of your app, for example because it did not let a click through, the panel says so, and that the person can ask the assistant in writing. `chat_answered` in `words` says it in another language, and a page of your own has `from` and `says` in `problem`.
 - [When the chat asks for permission](docs/panel.md#when-the-chat-asks-for-permission) explains what the person may see.
 
 ## 1.1.0 - 2027-01-02
