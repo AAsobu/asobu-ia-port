@@ -110,7 +110,7 @@ cargo run -- ai add text="Buy milk"
 cargo run -- ai list
 ```
 
-连接助手之前，请把 `notes.json` 和 `notes.ia-port` 改为完整路径，在 Windows 上不要放在 `AppData` 中，否则助手看到的数据可能与用户的不同。然后在它的 MCP 设置中填写程序的完整路径和一个参数 `mcp`。**[15 分钟接入你的应用](start-zh.md)**会逐步说明：文件、用户表示同意的窗口，以及如何编写操作。
+连接助手之前，请把 `notes.json` 和 `notes.ia-port` 改为完整路径，在 Windows 上不要放在 `AppData` 中，否则助手看到的数据可能与用户的不同。然后在它的 MCP 设置中填写程序的完整路径和一个参数 `mcp`。**[15 分钟接入你的应用](start-zh.md)** 会逐步说明：文件、用户表示同意的窗口，以及如何编写操作。
 
 ## 它不能防范什么
 
