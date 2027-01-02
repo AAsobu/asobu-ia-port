@@ -23,7 +23,7 @@ Token = Annotated[str, Arg(secret=True)]
 def make(folder: Path, setup: dict) -> Port[Notes]:
     setup = dict(setup)
     setup.pop("notes", None)
-    working = setup.pop("working", False)
+    working, panel = setup.pop("working", False), setup.pop("panel", False)
 
     def can_change(app: Notes) -> None:
         if working:
@@ -114,6 +114,8 @@ def make(folder: Path, setup: dict) -> Port[Notes]:
             raise Fail("on_purpose", "On purpose.")
 
     port.person_only("print", "Prints them.")
+    if panel:
+        port.panel("list", html="<p>", can=["add", "clear", "undo"])
     return port
 
 

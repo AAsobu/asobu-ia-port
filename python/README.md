@@ -172,6 +172,44 @@ Your actions stay as they are. When one needs a yes and no window or console of 
 
 It needs MCP 2026-07-28 and a program that can show forms. With another one the assistant gets `cannot_ask`, and the person can open your app and answer there. [What each answer does](https://github.com/AAsobu/asobu-ia-port/blob/main/docs/chat.md) is the same as in the version for Rust.
 
+### A panel in the chat
+
+Some chats can show a small page of your app, to tick or move things in it. It is experimental, and it may change in a later version. Say what it has after your actions:
+
+```python
+@port.read("list")
+def all_notes(app: Notes):
+    """All the notes."""
+    return {"notes": [{"text": text} for text in app.notes]}
+
+port.panel("list", [
+    Part.list("notes", Part.text("{text}")),
+    Part.field("add", "text", label="New note"),
+])
+```
+
+When an assistant uses `list`, the chat shows the notes and a box to add another. The chat asks what your app has only when it connects: after changing the panel, connect it again. A chat that cannot show pages gives the same data as text.
+
+- **A text with braces shows data**, `"{done} of {total}"`. In a list, a table or a board, the names are those of each row, so each row is a `dict` or a dataclass.
+- **A control is an action and one of its arguments**, with the limits and options that it already has. The other required arguments come from the data with the same name, or from `fixed={"done": True}`. Say which row with something that stays with it, such as a number of its own, never with its place in the list.
+- **A click is never a yes.** An `ask` still waits for the person in your window or console. It cannot do more than the assistant of that conversation, and only what the panel names. `via` is then `panel`.
+
+| To show | To change something |
+|---|---|
+| `Part.heading(text)`, `Part.text(text, dim=True)` | `Part.button(action, label)`, also `undo` |
+| `Part.figure(text, label)` | `Part.check(action, argument)` |
+| `Part.bar(name, max="total", low=(30, "Low"))` | `Part.choice(action, argument, options={"week": "A week"})` |
+| `Part.chart(rows, x, y, bars=True)` | `Part.slider(action, argument)`, with `min` and `max` |
+| `Part.table(rows, {"Product": part})`, `Part.list(rows, *parts)` | `Part.field(action, argument)`. To change a text that is there, `value="name"` |
+| `Part.board(rows, column, *parts, options=...)` | The same, with `moves="move_card"` |
+| `Part.row(*parts)`, `Part.section(title, *parts)` | |
+
+A wrong name of an action stops the start and says which one. A wrong name in the data only shows with data: call `port.check_panels()` in a test of your app. `words={"send": "Enviar"}` says in another language what the panel says by itself.
+
+For what the parts do not do, write the page: `port.panel("list", html=page, can=["add"])`. What goes in it is the same for every language: [A page of your own](https://github.com/AAsobu/asobu-ia-port/blob/main/docs/panel.md#with-a-page-of-your-own).
+
+Examples: [`panel.py`](https://github.com/AAsobu/asobu-ia-port/blob/main/python/examples/panel.py), a list to tick, and [`cards.py`](https://github.com/AAsobu/asobu-ia-port/blob/main/python/examples/cards.py), a board.
+
 ### Following your app
 
 An assistant can already `wait` for a change. On the command line there is also `ai follow`, which goes on writing one line for each thing that happens, for one hour or `seconds=60`:
@@ -206,7 +244,7 @@ port = Port(..., access=limits)
 
 It gives `"all"`, `"read"`, `"nothing"`, or a list with the names of some actions. `help`, `status` and `wait` do not have to be in it. An assistant that calls something else gets `not_allowed`. It only takes away: an `ask` still asks, and `person_only` stays for the person.
 
-`who.by` is the name that the assistant gave, or `(no name)`; to see how each one calls itself, let it do something and look at `by` in `desk.history()`. And **nobody checks it**: an assistant can call itself anything. This keeps things tidy, and it does not protect. So give the least to a name you do not know, and keep `ask` for what matters. `who.via` is `mcp` or `cli`.
+`who.by` is the name that the assistant gave, or `(no name)`; to see how each one calls itself, let it do something and look at `by` in `desk.history()`. And **nobody checks it**: an assistant can call itself anything. This keeps things tidy, and it does not protect. So give the least to a name you do not know, and keep `ask` for what matters. `who.via` is `mcp`, `cli`, or `panel` for a page of your app in a chat, which can do only what both `panel` and `mcp` can.
 
 ### Data that is only in your window
 

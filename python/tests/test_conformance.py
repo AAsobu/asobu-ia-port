@@ -217,7 +217,7 @@ class Conformance(Case):
 
     def test_every_file_is_here(self):
         names = {f.stem for f in CASES.glob("*.json")}
-        # `panel` is for a language whose panels can be made of parts. This one has no panels.
+        # `panel` has no steps: it is in test_panel.py.
         self.assertEqual(names, {"answers", "chat", "mcp", "optional", "panel", "permissions"})
 
 

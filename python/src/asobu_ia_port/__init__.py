@@ -5,6 +5,7 @@ from ._desk import Change, Desk, HistoryEntry
 from ._fail import Fail
 from ._follow import Follow
 from ._port import Caller, Port
+from ._part import Part
 from ._requests import Request, Show
 from ._state import Memory, Saved, State, Status, data_folder
 from ._text import visible
@@ -20,6 +21,7 @@ __all__ = [
     "Follow",
     "HistoryEntry",
     "Memory",
+    "Part",
     "Port",
     "Request",
     "Saved",
