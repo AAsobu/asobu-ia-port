@@ -268,12 +268,12 @@ class Files:
         if self._lists is not None:
             self._lists, self._saves = {}, self._saves + 1
 
-    def _get(self, name: str) -> bytes | None:
-        return read(self.folder / f"{name}.json") if self._lists is None else self._lists.get(name)
+    def _get(self, name: str, on_disk: bool = False) -> bytes | None:
+        return read(self.folder / f"{name}.json") if self._lists is None or on_disk else self._lists.get(name)
 
-    def _list(self, name: str, one: Callable[[Any], T]) -> list[T] | None:
+    def _list(self, name: str, one: Callable[[Any], T], on_disk: bool = False) -> list[T] | None:
         """None if it cannot be understood. Then no permission comes out of it."""
-        data = self._get(name)
+        data = self._get(name, on_disk)
         if data is None:
             return []
         try:
@@ -285,10 +285,10 @@ class Files:
             self._put_aside(f"{name}.json", data)
             return None
 
-    def _save(self, name: str, found: list[Any], sure: bool = True) -> None:
+    def _save(self, name: str, found: list[Any]) -> None:
         data = _json.dumps(found).encode()
         if self._lists is None:
-            write_whole(self.folder / f"{name}.json", data, sure=sure)
+            write_whole(self.folder / f"{name}.json", data)
         else:
             self._lists[name], self._saves = data, self._saves + 1
 
@@ -367,11 +367,12 @@ class Files:
                     out.append(entry)
         return out[-most:] if most > 0 else []
 
-    # ---- who is there, and what they called: only to show it
+    # ---- who is there, and what they called: only to show it. Always on the disk, because it has no data of the app, and
+    # the program of an assistant also notes what did not get to the window.
 
     def activity(self) -> list[dict[str, Any]]:
         kinds = {"at": (int, float), "by": str, "via": str, "action": str, "error": (str, type(None)), "times": int}
-        return self._list("activity", lambda v: _with(kinds, v)) or []
+        return self._list("activity", lambda v: _with(kinds, v), on_disk=True) or []
 
     def log_activity(self, new: dict[str, Any], keep: int) -> None:
         """Repeating the same call only counts it, so that one that asks all the time does not push out the rest."""
@@ -383,7 +384,7 @@ class Files:
                 found[-1] |= {"at": new["at"], "times": found[-1]["times"] + 1}
             else:
                 found.append(new | {"times": 1})
-            self._save("activity", found[-keep:], sure=False)
+            write_whole(self.folder / "activity.json", _json.dumps(found[-keep:]).encode(), sure=False)
 
     def connect(self, read_only: bool) -> "Presence":
         # An app without a window never looks at them, and what cut programs left would stay there.

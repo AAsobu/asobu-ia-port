@@ -116,7 +116,7 @@ if __name__ == "__main__":
 - **要拒绝**，请使用 `raise Fail("no_such_note", "There is no note 7.")`。助手会看到这两项内容，任何修改都不会被保存。
 - **要准确说明询问的内容**，请提供一个函数：`@port.ask(request=lambda app: Show(f"Remove {len(app.notes)} notes", app.notes))`。请不要在其中放入机密。
 - **对于不属于应用数据的操作**，例如发送内容或打开某个程序，请使用 `outside=True`。这类操作无法撤销，因此请考虑使用 `ask`。
-- **机密**：请用 `Arg(secret=True)` 标记参数，并用 `Port(..., secrets=["token"])` 标记保存它的字段。你自己的文件中仍会保存这项机密。
+- **机密**：请用 `Arg(secret=True)` 标记参数，并用 `Port(..., secrets=["token"])` 标记保存它的字段。两处都要标记。你自己的文件中仍会保存这项机密。
 
 ## 用户的一侧
 

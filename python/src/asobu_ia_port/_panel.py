@@ -43,7 +43,13 @@ CLICKS = 50
 
 @functools.cache
 def _file(name: str) -> str:
-    return resources.files(__package__).joinpath(name).read_text(encoding="utf-8")
+    try:
+        return resources.files(__package__).joinpath(name).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        # Better at the start than when a chat asks for the page.
+        raise FileNotFoundError(
+            f"a panel needs `{name}`, and it is not here. With PyInstaller, add `--collect-data asobu_ia_port`."
+        ) from None
 
 
 @dataclasses.dataclass
@@ -79,6 +85,8 @@ def find(port: "Port[Any]", name: str) -> Action | None:
 def check(port: "Port[Any]", panels: list[Panel]) -> None:
     """Raises `ValueError` if something is wrong in them, and gives each part what its action says."""
     for n, p in enumerate(panels):
+        # So that it fails now if they are not here.
+        _file("panel.js"), p.page
         shown = port._actions.get(p.shown)
         if shown is None or shown.kind != "read":
             raise ValueError(f"`{p.shown}` cannot have a panel: it has to be a `read` action of the app.")

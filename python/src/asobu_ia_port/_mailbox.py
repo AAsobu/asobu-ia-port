@@ -365,7 +365,9 @@ def _written(out: dict[str, Any]) -> bytes:
 # ---- the assistant's end
 
 
-def relay(port: "Port[Any]", who: "Caller", a: "Action", args: dict[str, Any]) -> tuple[Any, str | None, str | None]:
+def relay(
+    port: "Port[Any]", who: "Caller", a: "Action", args: dict[str, Any], there: list[bool]
+) -> tuple[Any, str | None, str | None]:
     """Has the window do it. What would be refused anyway was refused before, so it does not go through the disk."""
     secret = next((p.name for p in a.params if p.more.secret and p.name in args), None)
     if secret is not None and not port._secrets_in_calls:
@@ -379,8 +381,17 @@ def relay(port: "Port[Any]", who: "Caller", a: "Action", args: dict[str, Any]) -
     except Fail as e:
         if e.code == "window_closed" and a.included == "status":
             return closed_status(port), None, None
+        # It is still at it, and notes it at the end.
+        there.append(e.code == "still_running")
         raise
-    return _open(v)
+    try:
+        out = _open(v)
+    except Fail as e:
+        # A window can answer that it was for the one before.
+        there.append(e.code not in ("window_closed", "io_error"))
+        raise
+    there.append(True)
+    return out
 
 
 def look(port: "Port[Any]", who: "Caller") -> tuple[dict[str, Any], str | None, str | None, list[Any], bool]:

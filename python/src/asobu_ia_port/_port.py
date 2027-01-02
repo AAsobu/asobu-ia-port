@@ -336,7 +336,7 @@ class Port(Generic[T]):
     def _check_panels(self, panels: list[_panel.Panel]) -> None:
         try:
             _panel.check(self, panels)
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             raise Fail("invalid_setup", str(e)) from None
 
     def check_panels(self) -> None:
@@ -469,11 +469,11 @@ class Port(Generic[T]):
 
     def _answer(self, who: Caller, action: str, args: dict[str, Any]) -> dict[str, Any]:
         """With the usual keys and codes."""
-        out = self._call(who, action, args)
-        a = self._find(action)
-        # What goes to the window is noted there.
-        if a is None or not self._away:
-            self._note(who, a, out)
+        there: list[bool] = []
+        out = self._call(who, action, args, there)
+        # What got to a window in another program is noted there.
+        if not any(there):
+            self._note(who, self._find(action), out)
         return out
 
     def _note(self, who: Caller, a: Action | None, out: dict[str, Any]) -> None:
@@ -483,9 +483,9 @@ class Port(Generic[T]):
         with contextlib.suppress(OSError, Fail):
             self._files.log_activity(new, self._activity)
 
-    def _call(self, who: Caller, action: str, args: dict[str, Any]) -> dict[str, Any]:
+    def _call(self, who: Caller, action: str, args: dict[str, Any], there: list[bool]) -> dict[str, Any]:
         try:
-            data, revision, warning = self._dispatch(who, action, args)
+            data, revision, warning = self._dispatch(who, action, args, there)
         except Exception as e:
             return self._failure(action, e)
         out = {"ok": True, "data": data}
@@ -501,7 +501,10 @@ class Port(Generic[T]):
         # The rest comes from the app's own `State`, `check` and the like.
         return failed(e if isinstance(e, Fail) else _broken(f"The app failed during `{clip(action, 64)}`", e))
 
-    def _dispatch(self, who: Caller, name: str, args: dict[str, Any]) -> tuple[Any, str | None, str | None]:
+    def _dispatch(
+        self, who: Caller, name: str, args: dict[str, Any], there: list[bool]
+    ) -> tuple[Any, str | None, str | None]:
+        """`there` gets whether a window in another program got the call."""
         a = self._find(name)
         if a is None:
             raise Fail("unknown_action", f"There is no `{clip(name, 64)}`. " + self._said.text("`help` lists them."))
@@ -509,7 +512,7 @@ class Port(Generic[T]):
         args = a.check(args)
         with _told():
             if self._away and a.included not in ("help", "wait", "result"):
-                return _mailbox.relay(self, who, a, args)
+                return _mailbox.relay(self, who, a, args, there)
             if a.included:
                 return self._run_included(who, a, args)
             if not a.changes:
@@ -597,7 +600,7 @@ class Port(Generic[T]):
             found = [
                 {"id": u.id, "at": u.at, "by": u.by, "action": u.action, "fields": [f.name for f in u.fields]}
                 # `by` is the same for a click and for the assistant of that conversation.
-                | ({"via": u.via} if u.via == _panel.PANEL else {})
+                | ({"via": u.via} if u.via else {})
                 for u in self._files.undo()
                 if not u.person
             ]
@@ -867,7 +870,7 @@ class Port(Generic[T]):
         old = files.undo()
         if job.undoing is None and fields:
             asked = any(not f.secret and _needs(f, files.permitted()) for f in fields)
-            new = Undo(random_id(), time.time(), job.by, job.person, job.action, fields, asked, job.via)
+            new = Undo(random_id(), time.time(), job.by, job.person, job.action, fields, asked, job.via if job.via == _panel.PANEL else "")
             notes = [*old, new]
             files.save_undo(notes[max(0, len(notes) - self._keep) :])
         try:

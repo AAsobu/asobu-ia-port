@@ -17,10 +17,13 @@ class Undo:
     asked: bool
     """Something in it had needed the person, then or before."""
     via: str = ""
-    """As in the history. Empty in the notes of an older version."""
+    """Only if it came from a page of the app: `panel`."""
 
     def to_json(self) -> dict[str, Any]:
         out = {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
+        if not self.via:
+            # Version 0.1 does not know it, and would leave the whole list aside.
+            del out["via"]
         return out | {"fields": [f.to_json() for f in self.fields]}
 
     @classmethod

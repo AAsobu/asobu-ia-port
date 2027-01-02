@@ -10,10 +10,12 @@ import time
 import unittest
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from unittest import mock
 
 from common import QUIET, Case
 
-from asobu_ia_port import Arg, Fail, Memory, Part, Port
+from asobu_ia_port import Arg, Fail, Memory, Part, Port, Saved
+from asobu_ia_port import _panel
 from asobu_ia_port._mcp import Session
 from asobu_ia_port._panel import LAST_BY_PAGE, after_head
 
@@ -508,6 +510,20 @@ class Mistakes(Case):
         with self.assertRaisesRegex(Fail, "`panel_list`"):
             port.read("panel_list", help="x")(lambda app: None)
         self.assertNotIn("panel_list", port._actions)
+
+
+class WithoutItsFiles(Case):
+    """As in a program that was packed without them."""
+
+    def test_it_says_so_at_the_start(self):
+        _panel._file.cache_clear()
+        self.addCleanup(_panel._file.cache_clear)
+        with mock.patch.object(_panel.resources, "files", return_value=self.folder):
+            for page in ({"parts": [Part.text("x")]}, {"html": "<p>x</p>"}):
+                port = Port("notes", "1", Saved(self.folder / "n.json", dict), folder=self.folder / "port")
+                port.read("list", help="x")(lambda data: data)
+                with self.assertRaisesRegex(Fail, "--collect-data asobu_ia_port"):
+                    port.panel("list", **page)
 
 
 if __name__ == "__main__":

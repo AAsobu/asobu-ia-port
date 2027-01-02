@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import threading
 import time
 import unittest
 
@@ -105,6 +106,16 @@ class Topics(Case):
         r = Request("i", "x", "s", None, {}, "", "b", "pending", 1.0, "mcp", "m")
         old = {k: v for k, v in r._to_json().items() if k != "topic"}
         self.assertIsNone(Request._from_json(old).topic)
+
+    def test_what_version_0_1_can_read(self):
+        """It knows these keys and no other, and it can be open at the same time."""
+        with self.port().desk():
+            self.port().call("add", {"text": "a"})
+            self.port().call("clear")
+            requests, undo = (json.loads((self.folder / f"port/{n}.json").read_text()) for n in ("requests", "undo"))
+        of_requests = "id action summary details args reason by answer asked_at _via _mark _answered_at _also _says _blocked_by"
+        self.assertEqual(set(requests[0]), set(of_requests.split()))
+        self.assertEqual(set(undo[0]), set("id at by person action fields asked".split()))
 
     def test_in_the_console(self):
         out = io.StringIO()
@@ -216,13 +227,37 @@ class WhatWasCalled(Case):
             self.assertEqual(code(self.port().call("list")), "ok")
             self.assertEqual(len(self.port()._files.activity()), 1)
 
-    def test_with_memory_it_is_not_on_the_disk(self):
-        port = Port("counter", "1", Memory(dict), folder=self.folder / "port")
-        port.read("show", help="x")(lambda data: data)
-        with port.desk() as desk:
-            port.call("show", name="chat")
-            self.assertEqual([(a.by, a.action) for a in desk.activity()], [("chat", "show")])
-        self.assertFalse((self.folder / "port/activity.json").exists())
+    def test_with_memory(self):
+        """Also what did not get to the window: it is another program that refused it."""
+
+        def one(**more) -> Port:
+            port = Port("counter", "1", Memory(dict), folder=self.folder / "port", **more)
+            port.read("show", help="x")(lambda data: data)
+            port.change("grow", help="x")(lambda data: data.update(a=1))
+            return port
+
+        window = one(window_answers=0.3)
+        one().call("show", name="early")
+        with window.desk() as desk:
+            desk.changed()
+            far = one(window_answers=0.3)
+            done = threading.Thread(target=lambda: far.call("show", name="chat"))
+            done.start()
+            while done.is_alive():
+                desk.serve()
+                time.sleep(0.01)
+            far.call("grow", name="reader", read_only=True)
+            far.call("grow", name="late")
+            self.assertTrue(desk.changed())
+            self.assertEqual(
+                [(a.by, a.action, a.error, a.times) for a in desk.activity()],
+                [
+                    ("early", "show", "window_closed", 1),
+                    ("chat", "show", None, 1),
+                    ("reader", "grow", "read_only_connection", 1),
+                    ("late", "grow", "window_not_answering", 1),
+                ],
+            )
 
 
 if __name__ == "__main__":

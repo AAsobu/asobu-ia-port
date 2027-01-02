@@ -80,6 +80,8 @@ class Session:
             return _reply(id, result=self._answer(method, params))
         except Wrong as e:
             return _reply(id, error=e.error)
+        except OSError as e:
+            return _reply(id, error=Wrong(-32603, f"A file could not be used: {e.strerror or type(e).__name__}.").error)
 
     def _answer(self, method: str, p: dict[str, Any]) -> dict[str, Any]:
         about = {"name": self.port.name, "version": self.port.version}

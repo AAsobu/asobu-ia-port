@@ -117,7 +117,11 @@ class Request:
         return (self.by, self._via) == (by, via) or [by, via] in self._also
 
     def _to_json(self) -> dict[str, Any]:
-        return {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
+        out = {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
+        if self.topic is None:
+            # Version 0.1 does not know it, and would leave the whole list aside.
+            del out["topic"]
+        return out
 
     @classmethod
     def _from_json(cls, v: Any) -> "Request":

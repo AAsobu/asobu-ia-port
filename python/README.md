@@ -126,7 +126,7 @@ An action gets your data first. Change it there, and return what the assistant s
 - **To ask only sometimes**, add a parameter `call: Call` to a `change`, and use `call.need_yes("Remove 12 notes")` before doing anything, and before starting any thread.
 - **For what is not in your data**, such as sending something or opening a program, use `outside=True`. There is no undo for it, so consider `ask`. Your data is not saved in it: note there what was sent with another action.
 - **Actions in a class**: declare them from an object, `port.change(self.add)`.
-- **Secrets**: mark the argument, `Arg(secret=True)`, and the field that keeps it, `Port(..., secrets=["token"])`. Your own file still has it.
+- **Secrets**: mark the argument, `Arg(secret=True)`, and the field that keeps it, `Port(..., secrets=["token"])`. Your own file still has it. Mark both: with only one, the other way in can still show it.
 
 ## The person's side
 
@@ -246,7 +246,7 @@ def limits(who: Caller):
 port = Port(..., access=limits)
 ```
 
-It gives `"all"`, `"read"`, `"nothing"`, or a list with the names of some actions. `help`, `status` and `wait` do not have to be in it. An assistant that calls something else gets `not_allowed`. It only takes away: an `ask` still asks, and `person_only` stays for the person.
+It gives `"all"`, `"read"`, `"nothing"`, or a list with the names of some actions. `help`, `status` and `wait` do not have to be in it. With a panel that has an `ask`, put `requests` in it: the page uses it to know what the person answered. An assistant that calls something else gets `not_allowed`. It only takes away: an `ask` still asks, and `person_only` stays for the person.
 
 `who.by` is the name that the assistant gave, or `(no name)`; to see how each one calls itself, let it do something and look at `by` in `desk.history()`. And **nobody checks it**: an assistant can call itself anything. This keeps things tidy, and it does not protect. So give the least to a name you do not know, and keep `ask` for what matters. `who.via` is `mcp`, `cli`, or `panel` for a page of your app in a chat, which can do only what both `panel` and `mcp` can.
 
@@ -257,7 +257,7 @@ port = Port(..., words={"undo": "revert", "needs_person": "ask_user"})
 port.run(words={"yes": "si", "pending": "TE TOCA"})
 ```
 
-The first ones are what an assistant sees of the port: the names of the included actions and their arguments, the keys of an answer and the codes. What your actions return stays as it is, and so does what each thing does. Where you name an included action, in `access` or in `can`, use its new name. To change `ai` and `mcp`, it is `start_words=("robot", "robot-mcp")`.
+The first ones are what an assistant sees of the port: the names of the included actions and their arguments, the keys of an answer and the codes. What your actions return stays as it is, and so does what each thing does. With `Memory`, what `result` brings keeps the usual keys inside `data`. Where you name an included action, in `access` or in `can`, use its new name. To change `ai` and `mcp`, it is `start_words=("robot", "robot-mcp")`.
 
 The second ones are what the console says to the person, for another language. They are also an argument of `desk.console`. Two that would be the same, or a `yes` called like another command, stop the start with an error that says which.
 
@@ -265,7 +265,7 @@ The second ones are what the console says to the person, for another language. T
 
 All of these are arguments of `Port`. Without them it works as the rest of this guide says.
 
-- **`history`** is `"fields"`: who, what, when and which fields. With `"values"`, `desk.history()` also has what was sent and the values before and after, except the secrets, and they stay in a file. With `"nothing"` there is no history: nobody can tell later what an assistant did.
+- **`history`** is `"fields"`: who, what, when and which fields. With `"values"`, `desk.history()` also has what was sent and the values before and after, except what you marked as secret, and they stay in a file. An argument such as `value`, which can carry a secret or something else, is written as it came: mark it with `Arg(secret=True)`. With `"nothing"` there is no history: nobody can tell later what an assistant did.
 - **`undo_details=lambda now, back: ...`** adds what undoing means to what the person reads, when an assistant wants to undo something that needed them: `{"played again": ["Night"]}`. They always see the fields. It gets your data as it is and as it would be. Leave secrets out.
 - **`undo`**, 30, is how many changes can be undone. With 0, none.
 - **`max_text`**, 4096 letters, is for each text that does not say its own `Arg(max=...)`. **`max_reason`**, 200, is what the person sees of the reason that an assistant gives. **`max_message`**, 1 MiB, is for each message.
@@ -288,8 +288,8 @@ Your actions stay as they are. An assistant starts another program, which cannot
 
 - **A slow action stops your window**, as a slow button would. For long work, start it, return at once, and tell in `status` how it goes.
 - **If the window is closed**, the assistant gets `window_closed`, and `status` says `closed`. If it does not serve for 5 seconds, `window_not_answering`: nothing was done. If the action takes more than 45, `still_running` and an id, and `result` gives the answer later. If it is cut in the middle, `window_cut`: what was in memory is gone. Nothing is done twice.
-- **Calls and answers go through the disk** for a moment, with what they carry, in the port's folder. They are deleted once read, and when the window closes. After a cut, what was left goes when the next window opens, or after ten minutes the next time an assistant calls. Deleting does not always erase the content from the disk. A secret argument is refused with `secret_not_carried`, unless you set `secrets_in_calls=True`. Requests and undo stay in memory. `desk.activity()` has only the calls that reached the window.
-- **The history stays on the disk**: who, which action, when and which fields changed, without their values. The keys of a `dict` are part of the name of a field, so they are there: do not use something private as a key.
+- **Calls and answers go through the disk** for a moment, with what they carry, in the port's folder. They are deleted once read, and when the window closes. After a cut, what was left goes when the next window opens, or after ten minutes the next time an assistant calls. Deleting does not always erase the content from the disk. A secret argument is refused with `secret_not_carried`, unless you set `secrets_in_calls=True`. Requests and undo stay in memory.
+- **The history and the activity stay on the disk**: who, which action, when and which fields changed, without their values unless you turned them on. The keys of a `dict` are part of the name of a field, so they are there: do not use something private as a key.
 - Change your data with `desk.change`, and look at it with `desk.read()`. One window at a time: a second one gets `window_open`.
 - If your data lives in objects of your own, use `State(load, save, in_memory=True)`. For a window that sleeps until something happens, there is `desk.on_call`. The times are `window_answers` and `call_lasts`.
 - Keep the folder out of what is shared or synchronised with a cloud: whoever can write there can make calls.
@@ -300,10 +300,11 @@ Your actions stay as they are. An assistant starts another program, which cannot
 - **`input` finds nothing** then: there is nobody at that keyboard. Ask with `@port.ask`.
 - **Keep the start light.** By command line, each call starts your app again. Import what is heavy inside the function that uses it, or connect by MCP, which starts it once.
 - **`pythonw` and windows without a console** work: put `pythonw.exe` in the command.
-- **PyInstaller**: the command is your `.exe` and the only argument is `mcp`. It also works with `--windowed`. Do not keep data beside `__file__`: with `--onefile` that folder is deleted at the end. `data_folder` is the same one before and after packing.
+- **PyInstaller**: the command is your `.exe` and the only argument is `mcp`. It also works with `--windowed`. Do not keep data beside `__file__`: with `--onefile` that folder is deleted at the end. `data_folder` is the same one before and after packing. If your app has a panel, add `--collect-data asobu_ia_port` when you pack it: without the files of the page, it does not start, and says so.
 - **Accents** go in and out well by MCP. On a command line they depend on the terminal, so the answers write them as `\u00e9`.
 - **Another way to keep your data**, such as a database: `Port("tasks", "1.0", State(load, save), folder=data_folder("tasks") / "port")`. `load` gives all your data and `save` keeps all of it, or nothing. If it is a list of objects, say it: `State(load, save, kind=list[Task])`.
 - **A new version of your app.** New fields only need a default. If you remove or change one, `Saved(path, Notes, upgrade=convert)` calls `convert` with the JSON of a file that does not fit any more, and it gives back one that does. If only the meaning of a value changes, give the field a new name.
+- **A new version of this library.** Close the window and connect the assistants again after updating. An old one and a new one at the same time can lose requests and what can be undone. They never give a yes by mistake.
 
 ## What it does not protect from
 
@@ -322,7 +323,7 @@ These are in the version for Rust:
 
 Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
 
-MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a tkinter window and a real assistant: Claude Code, over MCP. While it is 0.x, names can change.
+MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools, and the page of a panel. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a tkinter window and a real assistant: Claude Code, over MCP. While it is 0.x, names can change.
 
 ## License
 
