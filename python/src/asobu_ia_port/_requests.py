@@ -259,7 +259,7 @@ class Gate:
                         self.spend()
                 return
             if not r._is_by(self.by, self.via) and len(r._also) < ALSO_MAX:
-                # Only for `wait` to tell them too.
+                # So that `wait` tells them too, and the person sees who else asked.
                 r._also.append([self.by, self.via])
                 self.files.save_requests(found)
             raise Fail("needs_person", self.asked())

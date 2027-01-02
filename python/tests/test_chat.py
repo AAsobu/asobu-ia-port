@@ -200,7 +200,12 @@ class InTheChat(Case):
         q = chat("clear")
         time.sleep(0.2)
         self.asks(chat.back(q, YES, "clear"))
-        self.assertEqual(self.says(chat.back(chat("clear"), NO, "clear")), "rejected_by_person")
+        # A no counts also late, even if something else was called in between, but it does not last for ever.
+        q = chat("clear")
+        time.sleep(0.2)
+        chat("status")
+        self.assertEqual(self.says(chat.back(q, NO, "clear")), "rejected_by_person")
+        self.assertEqual(self.says(chat("clear")), "rejected_by_person")
         time.sleep(0.2)
         self.asks(chat("clear"))
         self.assertEqual(self.items(), ["a", "b"])

@@ -463,7 +463,7 @@ def _answer(port: "Port[Any]", box: Box, id: str, window: str) -> dict[str, Any]
             with contextlib.suppress(OSError, Fail):
                 same = box.window() == window
             if not same:
-                # Another window does not touch it.
+                # Another window does not do it: if it finds it first, it refuses it.
                 if box.take_back(id) or box.there(id, "call"):
                     raise _closed()
                 # It may have answered just before closing.

@@ -25,7 +25,8 @@ class Arg:
     """More about an argument: `text: Annotated[str, Arg(max=500)]`.
 
     `min` and `max` are included, and count letters or items where it is not a number. Mark a `secret` so that the
-    port never shows it nor writes it. `name` is for when the assistant should see another name.
+    port never shows it nor keeps it. With `secrets_in_calls`, it does go through the disk on its way. `name` is for when
+    the assistant should see another name.
     """
 
     help: str = ""

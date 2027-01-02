@@ -97,6 +97,7 @@ class Desk(Generic[T]):
 
     def close(self) -> None:
         if self._server is not None and self._server.open:
+            # The last answers are given before another window can open.
             self._server.stop()
             self._port._window = None
         self._open.close()

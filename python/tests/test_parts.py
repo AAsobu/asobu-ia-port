@@ -239,7 +239,7 @@ class Pair(NamedTuple):
 
 
 class Traps(Case):
-    """Found by reviewers."""
+    """What is easy to get wrong in an app or in its data."""
 
     def test_the_same_object_each_time(self):
         first = {"notes": ["a", "b"]}

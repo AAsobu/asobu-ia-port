@@ -168,7 +168,7 @@ class Following(Case):
         p = self.start("ai", "follow")
         self.assertEqual(json.loads(p.stdout.readline())["event"], "start")
         p.stdout.close()
-        self.ai("add", "text=a")  # At the latest, the line that says that it goes on.
+        self.ai("add", "text=a")  # It finds out when it has something to say.
         self.assertEqual(p.wait(20), 1)
         self.assertNotIn(b"Traceback", p.stderr.read())
 

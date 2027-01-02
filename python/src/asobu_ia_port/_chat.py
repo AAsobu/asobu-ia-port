@@ -16,6 +16,8 @@ QUESTION, FIELD = "permission", "answer"
 """Where the answer comes: a box, and only a tick in it is a yes."""
 LETTERS = 3000
 """Longer than this, a program could cut what the person has to read."""
+LATE = 3600.0
+"""Seconds more that a question is remembered, for a no that comes late. Not for ever: it can have secrets."""
 KEEP = 50
 """Questions without an answer yet, and refusals. Past this the oldest go, and it is asked again."""
 
@@ -115,10 +117,10 @@ class Chat:
 
     def call(self, able: bool, name: str, args: dict[str, Any], params: dict[str, Any]) -> Asking:
         """Starts a call. An answer counts only if this conversation asked, the call is the same one and it is still in
-        time; a no counts also later. Each question is good for one answer, whatever it is."""
+        time; a no counts also later, for an hour. Each question is good for one answer, whatever it is."""
         id = params.get("requestState")
         sent = next((s for s in self.sent if s.id == id), None)
-        self.sent = [s for s in self.sent if s is not sent and self._fresh(s.at)]
+        self.sent = [s for s in self.sent if s is not sent and time.monotonic() - s.at <= self.lasts + LATE]
         self.refused = [r for r in self.refused if self._fresh(r[1])]
         asking = Asking(able)
         if sent is not None and able and sent.name == name and _json.same(sent.args, args):

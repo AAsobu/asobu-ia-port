@@ -24,7 +24,6 @@ from ._undo import Undo
 
 if TYPE_CHECKING:
     from ._chat import Asking
-    from ._console import Command
     from ._desk import Desk
 
 T = TypeVar("T")
@@ -53,7 +52,7 @@ class Caller:
     via: str
     """`mcp`, `cli` or `call`."""
     read_only: bool = False
-    """It said that it only reads."""
+    """It said that it only reads, or the whole port is like that."""
     chat: "Asking | None" = dataclasses.field(default=None, repr=False, compare=False)
     """If this call can ask in the chat."""
     waits: bool = dataclasses.field(default=False, repr=False, compare=False)
@@ -116,8 +115,9 @@ class Port(Generic[T]):
     - `guide`: what an assistant should know, in your words.
     - `folder`: where the port keeps its own files. With `Saved` it goes beside your file, as `notes.ia-port`.
     - `status`: from your data, what `status` answers: some data, or a `Status`.
-    - `secrets`: fields that the port never writes in its files, such as `token` or `accounts.*.password`. A wrong name
-      does nothing, so check the spelling.
+    - `secrets`: fields that the port never keeps in its files, such as `token` or `accounts.*.password`. A wrong name
+      does nothing, so check the spelling. With `Memory`, what an action returns goes through the disk on its way, also
+      if it has one of them: do not return it.
     - `unwatched`: fields of your data that move by themselves, such as `percent` or `jobs.*.percent`. They do not make
       another `revision`, so an assistant can change the rest meanwhile.
     - `can_change`: raises `Fail` while assistants cannot change anything, for example during a job.
@@ -339,8 +339,8 @@ class Port(Generic[T]):
         sys.exit(0 if good else 1)
 
     def desk(self) -> "Desk[T]":
-        """The person's side, for your window. Only one can be open at a time, and nothing can be asked while there is
-        none. Use it with `with`, or call `close`."""
+        """The person's side, for your window. Only one can be open at a time. While there is none, nothing can be asked,
+        except in the chat if you turned on `yes_in_chat`. Use it with `with`, or call `close`."""
         from ._desk import Desk
 
         desk = Desk(self)
