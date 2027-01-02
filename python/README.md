@@ -123,7 +123,7 @@ An action gets your data first. Change it there, and return what the assistant s
 
 - **To refuse**, `raise Fail("no_such_note", "There is no note 7.")`. The assistant sees both, and nothing is saved.
 - **To say exactly what is asked**, give a function: `@port.ask(request=lambda app: Show(f"Remove {len(app.notes)} notes", app.notes))`. It can also take the arguments of the action, by their names. Leave secrets out of it.
-- **To ask only sometimes**, add a parameter `call: Call` to a `change`, and use `call.need_yes("Remove 12 notes")` before doing anything, and before starting any thread. If part of it can be done without the yes, `call.request(...)` does not stop your code: do the rest only if it gives `"accepted"`, and if it gives `"pending"`, say in your answer what is left. A question [in the chat](#a-yes-in-the-chat) only goes out if your action fails, so there use `need_yes`. `call.reason` is why the assistant wants it, in its own words.
+- **To ask only sometimes**, add a parameter `call: Call` to a `change`, and use `call.need_yes("Remove 12 notes")` before doing anything, and before starting any thread. If part of it can be done without the yes, `call.request(...)` does not stop your code: do what needs the yes only if it gives `"accepted"`, and if it gives `"pending"`, say in your answer what is left. A question [in the chat](#a-yes-in-the-chat) only goes out if your action fails, so there use `need_yes`. `call.reason` is why the assistant wants it, in its own words.
 - **For what is not in your data**, such as sending something or opening a program, use `outside=True`. There is no undo for it, so consider `ask`. Your data is not saved in it: note there what was sent with another action.
 - **Actions in a class**: declare them from an object, `port.change(self.add)`.
 - **Secrets**: mark the argument, `Arg(secret=True)`, and the field that keeps it, `Port(..., secrets=["token"])`. Your own file still has it. Mark both: with only one, the other way in can still show it.
@@ -178,7 +178,11 @@ It needs MCP 2026-07-28 and a program that can show forms. With another one the 
 
 ### A panel in the chat
 
-Some chats can show a small page of your app, to tick or move things in it. It is experimental, and it may change in a later version. Say what it has after your actions:
+Some chats can show a small page of your app, to tick or move things in it. It is experimental, and it may change in a later version.
+
+Panels came in version X.Y.Z. If yours is older, close what is using your app and run `.venv\Scripts\python -m pip install -U asobu-ia-port`.
+
+In the app above, add `Part` to what you import, change the `list` action for this one, and put the panel after all the actions, before `if __name__`:
 
 ```python
 @port.read("list")
@@ -193,6 +197,8 @@ port.panel("list", [
 ```
 
 When an assistant uses `list`, the chat shows the notes and a box to add another. The chat asks what your app has only when it connects: after changing the panel, connect it again. A chat that cannot show pages gives the same data as text.
+
+**To see that it works**, ask in a new conversation: "Show me my notes." If only text comes out, `.venv\Scripts\python notes.py ai help` has to say "came through the app's page" in its `rules`. If it does not, the panel is missing or the version is older. If it does, what is left is the chat: [what to look at](https://github.com/AAsobu/asobu-ia-port/blob/main/docs/panel.md#see-it-in-the-chat).
 
 - **A text with braces shows data**, `"{done} of {total}"`. In a list, a table or a board, the names are those of each row, so each row is a `dict` or a dataclass.
 - **A control is an action and one of its arguments**, with the limits and options that it already has. The other required arguments come from the data with the same name, or from `fixed={"done": True}`. Say which row with something that stays with it, such as a number of its own, never with its place in the list.

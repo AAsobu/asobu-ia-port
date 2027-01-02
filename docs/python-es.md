@@ -115,7 +115,7 @@ Una acción recibe primero tus datos. Cámbialos ahí, y devuelve lo que la IA d
 
 - **Para negarte**, `raise Fail("no_such_note", "There is no note 7.")`. La IA ve las dos cosas, y no se guarda nada.
 - **Para decir exactamente qué se pregunta**, da una función: `@port.ask(request=lambda app: Show(f"Remove {len(app.notes)} notes", app.notes))`. No pongas secretos ahí.
-- **Para preguntar solo a veces**, añade un parámetro `call: Call` a un `change` y usa `call.need_yes("Remove 12 notes")` antes de hacer nada. Si una parte se puede hacer sin el sí, `call.request(...)` no detiene tu código: haz el resto solo si da `"accepted"`. `call.reason` es para qué lo quiere la IA, con sus palabras.
+- **Para preguntar solo a veces**, añade un parámetro `call: Call` a un `change` y usa `call.need_yes("Remove 12 notes")` cuando haga falta, antes de hacer nada y de abrir ningún hilo. Si una parte se puede hacer sin el sí, `call.request(...)` no detiene tu código: haz lo que necesita el sí solo si da `"accepted"`, y si da `"pending"`, di en tu respuesta qué falta. `call.reason` es para qué lo quiere la IA, con sus palabras.
 - **Para lo que no está en tus datos**, como enviar algo o abrir un programa, usa `outside=True`. Eso no se puede deshacer, así que piensa si conviene `ask`.
 - **Secretos**: marca el argumento, `Arg(secret=True)`, y el campo que lo guarda, `Port(..., secrets=["token"])`. Marca los dos. En tu propio archivo sigue estando.
 
@@ -150,7 +150,11 @@ def tick():
 
 ## Un panel en el chat
 
-Algunos chats pueden mostrar una página pequeña de tu app, para marcar o mover cosas en ella. Es experimental, y puede cambiar en una versión posterior. En la app de arriba, añade `Part` a lo que importas, cambia `list` por esta versión y pon el panel después de las acciones:
+Algunos chats pueden mostrar una página pequeña de tu app, para marcar o mover cosas en ella. Es experimental, y puede cambiar en una versión posterior.
+
+Los paneles llegaron en la versión X.Y.Z. Si la tuya es anterior, cierra lo que esté usando tu app y ejecuta `.venv\Scripts\python -m pip install -U asobu-ia-port`.
+
+En la app de arriba, añade `Part` a lo que importas, cambia la acción `list` por esta y pon el panel después de todas las acciones, antes de `if __name__`:
 
 ```python
 @port.read("list")
@@ -165,6 +169,8 @@ port.panel("list", [
 ```
 
 Cuando la IA usa `list`, el chat muestra las notas y un cuadro para añadir otra. El chat pregunta qué tiene tu app solo al conectarse: después de cambiar el panel, vuelve a conectarla. Un chat que no puede mostrar páginas da los mismos datos como texto.
+
+**Para ver que funciona**, pide en una conversación nueva: "Muéstrame mis notas." Si solo sale texto, `.venv\Scripts\python notes.py ai help` tiene que decir "came through the app's page" (llegó por la página de la app) en sus `rules`. Si no lo dice, falta el panel o la versión es anterior. Si lo dice, falta mirar el chat: [qué comprobar](panel-es.md#verlo-en-el-chat).
 
 - **Un texto con llaves muestra datos**, `"{done} of {total}"`. En una lista, una tabla o un tablero, los nombres son los de cada fila, así que cada fila es un `dict` o una dataclass.
 - **Un control es una acción y uno de sus argumentos**, con los límites y las opciones que ya tiene. Los demás argumentos obligatorios salen de los datos con el mismo nombre, o de `fixed={"done": True}`. Di qué fila es con algo que no cambie, como un número propio, nunca con su lugar en la lista.
