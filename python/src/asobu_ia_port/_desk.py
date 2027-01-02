@@ -36,7 +36,7 @@ class Change:
 
 @dataclasses.dataclass(frozen=True)
 class HistoryEntry:
-    """A change that was made, or that failed. It never has values."""
+    """A change that was made, or that failed. It has no values, unless you turned them on."""
 
     at: float
     by: str
@@ -50,6 +50,11 @@ class HistoryEntry:
     error: str | None
     yes_in: str | None = None
     """Where they said it: `app` or `chat`."""
+    args: dict[str, Any] | None = None
+    """What was sent. Only with `Port(history="values")`. A secret one says `(hidden)`."""
+    values: list[dict[str, Any]] | None = None
+    """Each `field` with what there was `before` and `after`, and without them if it is `secret`. Only with
+    `Port(history="values")`."""
 
 
 @dataclasses.dataclass(frozen=True)

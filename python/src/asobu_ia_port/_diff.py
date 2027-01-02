@@ -29,6 +29,11 @@ class Field:
             return f"`{self.name}`"
         return ".".join(dumps(k, ascii=False) for k in self.path)
 
+    def told(self) -> dict[str, Any]:
+        """For the history."""
+        out = {"field": self.name} | {k: v for k, v in self.to_json().items() if k in ("before", "after")}
+        return out | {"secret": True} if self.secret else out
+
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"path": self.path, "secret": self.secret}
         for k in ("before", "after"):

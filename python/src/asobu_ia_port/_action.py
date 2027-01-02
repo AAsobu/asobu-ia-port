@@ -67,14 +67,16 @@ class Param:
     required: bool
     more: Arg = Arg()
     choices: list[str] | None = None
+    longest: int = MAX_TEXT
+    """Of a text that does not say it."""
 
     def schema(self) -> dict[str, Any]:
         out: dict[str, Any] = {"type": _SCHEMA[self.kind]}
         low, high = _LIMITS[self.kind]
         if self.kind == "text" and self.more.max is None:
-            out["maxLength"] = MAX_TEXT
+            out["maxLength"] = self.longest
         if self.kind == "texts":
-            out["items"] = {"type": "string", "maxLength": MAX_TEXT}
+            out["items"] = {"type": "string", "maxLength": self.longest}
         if self.more.min is not None:
             out[low] = self.more.min
         if self.more.max is not None:
@@ -93,7 +95,7 @@ class Param:
         if self.kind == "text":
             if not isinstance(v, str):
                 return "a text"
-            size, high, unit = len(v), MAX_TEXT if high is None else high, " letters"
+            size, high, unit = len(v), self.longest if high is None else high, " letters"
         elif self.kind == "choice":
             return None if isinstance(v, str) and v in self.choices else "one of: " + ", ".join(self.choices)
         elif self.kind == "flag":
@@ -101,8 +103,8 @@ class Param:
         elif self.kind == "texts":
             if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
                 return "a list of texts"
-            if any(len(x) > MAX_TEXT for x in v):
-                return f"a list of texts of at most {MAX_TEXT} letters"
+            if any(len(x) > self.longest for x in v):
+                return f"a list of texts of at most {self.longest} letters"
             size, unit = len(v), " items"
         else:
             if not number or (self.kind == "integer" and not isinstance(v, int)):
@@ -227,10 +229,10 @@ class _Revision(Param):
         return text
 
 
-def for_the_port(needed: bool, word: Callable[[str], str]) -> list[Param]:
+def for_the_port(revision: bool, needed: bool, word: Callable[[str], str]) -> list[Param]:
     why = Arg(help="Why, in one sentence. The person reads it if they have to accept this.")
     return [
-        _Revision(word("revision"), "", "revision", str, needed),
+        *([_Revision(word("revision"), "", "revision", str, needed)] if revision else []),
         Param(word("reason"), "", "text", str, False, why),
     ]
 

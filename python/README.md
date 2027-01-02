@@ -1,5 +1,7 @@
 # Asobu IA-Port for Python
 
+[Español](https://github.com/AAsobu/asobu-ia-port/blob/main/docs/python-es.md) · [简体中文](https://github.com/AAsobu/asobu-ia-port/blob/main/docs/python-zh.md)
+
 Let a person's AI assistant use your desktop app, under rules your app enforces.
 
 It is for programs that a person opens on their own computer: a window, a tool in a terminal, a packed `.exe`. **It is not for web pages or servers**: the person who gives permission is the one sitting in front of the program.
@@ -9,11 +11,11 @@ You say what an assistant may do. The port adds a command line and a local MCP s
 - **Permissions**: each action is free to use, needs the person's yes, or is only for the person.
 - **Not overwriting** what the person changed meanwhile.
 - **Undo**, field by field, without touching anything newer.
-- **History**, for your window to show.
+- **History** and a **list of activity**, for your window to show.
 
 It is written in Python only, with nothing else to install. There is no network code: the assistant starts your own program a second time. It works with any assistant that can run a command or speak MCP. Needs Python 3.11.
 
-This is version 0.1, younger than [the one for Rust](https://github.com/AAsobu/asobu-ia-port). See [what it does not have yet](#what-it-does-not-have-yet).
+It is younger than [the one for Rust](https://github.com/AAsobu/asobu-ia-port), and has nearly all that it has. See [what it does not have yet](#what-it-does-not-have-yet).
 
 ## Your app in 10 minutes
 
@@ -259,6 +261,17 @@ The first ones are what an assistant sees of the port: the names of the included
 
 The second ones are what the console says to the person, for another language. They are also an argument of `desk.console`. Two that would be the same, or a `yes` called like another command, stop the start with an error that says which.
 
+### Other limits
+
+All of these are arguments of `Port`. Without them it works as the rest of this guide says.
+
+- **`history`** is `"fields"`: who, what, when and which fields. With `"values"`, `desk.history()` also has what was sent and the values before and after, except the secrets, and they stay in a file. With `"nothing"` there is no history: nobody can tell later what an assistant did.
+- **`undo_details=lambda now, back: ...`** adds what undoing means to what the person reads, when an assistant wants to undo something that needed them: `{"played again": ["Night"]}`. They always see the fields. It gets your data as it is and as it would be. Leave secrets out.
+- **`undo`**, 30, is how many changes can be undone. With 0, none.
+- **`max_text`**, 4096 letters, is for each text that does not say its own `Arg(max=...)`. **`max_reason`**, 200, is what the person sees of the reason that an assistant gives. **`max_message`**, 1 MiB, is for each message.
+- **`max_requests`**, 10, is how many questions can wait for the person at once.
+- **`revision=False`** takes away the check of what the assistant last read: it can then write over what you or another assistant did meanwhile, and nobody notices. Use it only if that does not matter, or if an argument of yours has to be called `revision`. Not in an app with a panel: it is what stops an old click.
+
 ### Data that is only in your window
 
 If nothing should be saved, use `Memory` in place of `Saved`, and call `serve` many times each second from where your window draws:
@@ -275,7 +288,7 @@ Your actions stay as they are. An assistant starts another program, which cannot
 
 - **A slow action stops your window**, as a slow button would. For long work, start it, return at once, and tell in `status` how it goes.
 - **If the window is closed**, the assistant gets `window_closed`, and `status` says `closed`. If it does not serve for 5 seconds, `window_not_answering`: nothing was done. If the action takes more than 45, `still_running` and an id, and `result` gives the answer later. If it is cut in the middle, `window_cut`: what was in memory is gone. Nothing is done twice.
-- **Calls and answers go through the disk** for a moment, with what they carry, in the port's folder. They are deleted once read, and when the window closes. After a cut, what was left goes when the next window opens, or after ten minutes the next time an assistant calls. Deleting does not always erase the content from the disk. A secret argument is refused with `secret_not_carried`, unless you set `secrets_in_calls=True`. Requests and undo stay in memory.
+- **Calls and answers go through the disk** for a moment, with what they carry, in the port's folder. They are deleted once read, and when the window closes. After a cut, what was left goes when the next window opens, or after ten minutes the next time an assistant calls. Deleting does not always erase the content from the disk. A secret argument is refused with `secret_not_carried`, unless you set `secrets_in_calls=True`. Requests and undo stay in memory. `desk.activity()` has only the calls that reached the window.
 - **The history stays on the disk**: who, which action, when and which fields changed, without their values. The keys of a `dict` are part of the name of a field, so they are there: do not use something private as a key.
 - Change your data with `desk.change`, and look at it with `desk.read()`. One window at a time: a second one gets `window_open`.
 - If your data lives in objects of your own, use `State(load, save, in_memory=True)`. For a window that sleeps until something happens, there is `desk.on_call`. The times are `window_answers` and `call_lasts`.
@@ -301,7 +314,13 @@ Your actions stay as they are. An assistant starts another program, which cannot
 
 ## What it does not have yet
 
-These are in the version for Rust: the list of who is connected, and changing the words. Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
+These are in the version for Rust:
+
+- **Another place for the port's own lists**, such as your database (`Store`). Here they are files in its folder, or in memory with `Memory`.
+- **Carrying the messages of MCP yourself** (`Session`). Here `mcp` always talks through the standard input and output. To carry calls in a way of your own, there is `port.call`.
+- **An app that already undoes and checks by itself** (`impl State`, and its `validate`, `revision` and `undo`). Here `State` takes how you read and save, and `check` sees only how the data would be.
+
+Both speak the same way to assistants and pass [the same tests](https://github.com/AAsobu/asobu-ia-port/tree/main/conformance). They do not share a folder: if you write your app again in another language, the port starts a new one.
 
 MCP revision 2026-07-28, and clients from 2024-11-05 to 2025-11-25; only tools. Made for Windows, Linux and macOS. The automatic tests pass on the three. Only on Windows was it also tried by hand, with a real console, a tkinter window and a real assistant: Claude Code, over MCP. While it is 0.x, names can change.
 

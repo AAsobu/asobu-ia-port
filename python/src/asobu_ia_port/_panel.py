@@ -180,7 +180,7 @@ def page(port: "Port[Any]", p: Panel, read_only: bool) -> str:
         "version": port.version,
         "shown": p.shown,
         "can": {a.name: a.changes for a in actions(port) if a.name in p.uses},
-        "revision": port._said["revision"],
+        "revision": port._said["revision"] if port._checked else None,
         "readOnly": read_only,
         "asks": asks(port, read_only),
         "chat": port._yes_in_chat and not port._state.in_memory,

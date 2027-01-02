@@ -193,6 +193,7 @@ class Gate:
     files: Files
     lasts: float
     max_requests: int
+    max_reason: int
     action: str
     args: dict[str, Any]
     shown: dict[str, Any]
@@ -244,7 +245,7 @@ class Gate:
             )
         details = _json.to_json(show.details)
         new = Request(
-            random_id(), self.action, show.summary, details, self.shown, clip(self.reason, 200), self.by, "pending",
+            random_id(), self.action, show.summary, details, self.shown, clip(self.reason, self.max_reason), self.by, "pending",
             time.time(), self.via, "", _says=says, topic=topic,
         )  # fmt: skip
         if in_chat:

@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 MODERN = "2026-07-28"
 LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 META = "io.modelcontextprotocol/"
-MAX_MESSAGE = 1 << 20
 HELD = 64
 """How many messages are kept for after a `wait`. With more, it stops reading."""
 
@@ -222,6 +221,7 @@ class Inbox:
     """What another thread reads, so that a click does not have to wait until `wait` is over."""
 
     pipes: Pipes
+    longest: int
     lines: "queue.Queue[Line]" = dataclasses.field(default_factory=lambda: queue.Queue(HELD))
     held: "deque[Line]" = dataclasses.field(default_factory=deque)
     """Came while the assistant waited, and is not from a page."""
@@ -230,7 +230,7 @@ class Inbox:
         while True:
             line: Line
             try:
-                line = _next(self.pipes)
+                line = _next(self.pipes, self.longest)
             except OSError as e:
                 line = e
             self.lines.put(line)
@@ -262,9 +262,9 @@ def serve(port: "Port[Any]", args: list[str], pipes: Pipes) -> bool:
 
         print(f"Use: {port._words[1]} [--read-only], with somebody at the other end.", file=sys.stderr)
         return False
-    session, read = Session(port, bool(args)), lambda: _next(pipes)
+    session, read = Session(port, bool(args)), lambda: _next(pipes, port._max_message)
     if port._panels:
-        session.inbox = inbox = Inbox(pipes)
+        session.inbox = inbox = Inbox(pipes, port._max_message)
         threading.Thread(target=inbox.read, daemon=True).start()
         read = inbox.next
     # Being on the list is only to show it.
@@ -290,11 +290,11 @@ def _talk(session: Session, read: Callable[[], Line], pipes: Pipes) -> None:
             pipes.write(answer)
 
 
-def _next(pipes: Pipes) -> Line:
+def _next(pipes: Pipes, most: int) -> Line:
     assert pipes.input is not None
-    line = pipes.input.readline(MAX_MESSAGE + 1)
-    if len(line) > MAX_MESSAGE and not line.endswith(b"\n"):
+    line = pipes.input.readline(most + 1)
+    if len(line) > most and not line.endswith(b"\n"):
         while line and not line.endswith(b"\n"):
-            line = pipes.input.readline(MAX_MESSAGE)
-        return Wrong(-32600, f"A message takes at most {MAX_MESSAGE} bytes.")
+            line = pipes.input.readline(most)
+        return Wrong(-32600, f"A message takes at most {most} bytes.")
     return line or None

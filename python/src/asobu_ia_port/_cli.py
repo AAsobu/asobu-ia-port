@@ -13,7 +13,6 @@ from ._text import clip
 if TYPE_CHECKING:
     from ._port import Port
 
-MAX_INPUT = 1 << 20
 
 
 def serve(port: "Port[Any]", args: list[str], pipes: Pipes) -> bool:
@@ -54,7 +53,7 @@ def _parse(port: "Port[Any]", args: list[str], pipes: Pipes) -> tuple[Caller, st
     who = Caller(clip(name, 40) or "(no name)", "cli", read_only)
     left = list(rest)
     if left[:1] == ["--json"]:
-        return who, action, _object(left[1:], pipes)
+        return who, action, _object(left[1:], pipes, port._max_message)
     declared = port._find(action)
     known = {p.name: p for p in declared.params} if declared else {}
     out: dict[str, Any] = {}
@@ -83,7 +82,7 @@ def _parse(port: "Port[Any]", args: list[str], pipes: Pipes) -> tuple[Caller, st
     return who, action, out
 
 
-def _object(rest: list[str], pipes: Pipes) -> dict[str, Any]:
+def _object(rest: list[str], pipes: Pipes, most: int) -> dict[str, Any]:
     if len(rest) != 1:
         stop("`--json` takes one object, and nothing after it.")
     text: str | bytes = rest[0]
@@ -91,9 +90,9 @@ def _object(rest: list[str], pipes: Pipes) -> dict[str, Any]:
         # Somebody would have to type it, and an assistant would wait for ever.
         if pipes.input is None or os.isatty(pipes.input.fileno()):
             stop("`--json -` needs the object piped into it.")
-        text = pipes.input.read(MAX_INPUT + 1)
-        if len(text) > MAX_INPUT:
-            stop(f"What came through the standard input is longer than {MAX_INPUT} bytes.")
+        text = pipes.input.read(most + 1)
+        if len(text) > most:
+            stop(f"What came through the standard input is longer than {most} bytes.")
     try:
         out = _json.loads(text)
     except UnicodeDecodeError:
